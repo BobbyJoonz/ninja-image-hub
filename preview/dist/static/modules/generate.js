@@ -40,6 +40,7 @@ export function initGenerate() {
       quality_preference: $("qualityPreference").value,
       quality_rounds: Number($("qualityRounds").value || 0),
       text_overlay: $("textOverlay").checked,
+      independent_images: Boolean($("independentImages")?.checked),
       n: Number($("genCount").value),
     };
     const fileSignature = S.referenceFiles

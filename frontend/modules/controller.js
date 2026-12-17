@@ -16,12 +16,14 @@ export function showAuth() {
   $("authScreen").hidden = false;
   $("app").hidden = true;
   clearInterval(S.poll);
+  document.dispatchEvent(new Event("ninja:session-lost"));
 }
 
 export function showApp() {
   $("authScreen").hidden = true;
   $("app").hidden = false;
   startPolling();
+  document.dispatchEvent(new Event("ninja:session-ready"));
 }
 
 export function startPolling() {
@@ -78,7 +80,12 @@ export function switchView(name) {
       operations: "Operations",
       settings: "Settings",
     }[name] || name;
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  const reduceMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+  // Mission Control (alerts, queue rail, presets, onboarding, tour) reacts to the view change.
+  document.dispatchEvent(new CustomEvent("ninja:view", { detail: { view: name } }));
 }
 let pendingRefresh = null;
 let lastRefreshFailure = "";
@@ -89,6 +96,7 @@ const REFRESH_ENDPOINTS = [
   ["settings", "/api/settings"],
   ["queue", "/api/queue"],
   ["control", "/api/control"],
+  ["health", "/api/health"],
 ];
 export function refreshData(showToast = false) {
   if (pendingRefresh) return pendingRefresh;
@@ -144,6 +152,9 @@ export function refreshData(showToast = false) {
       }
     }
     renderAll();
+    // Let Mission Control (alerts, queue rail, activity, tour, an open job drawer) react
+    // to the freshly rendered data without duplicating the renderers here.
+    document.dispatchEvent(new CustomEvent("ninja:data"));
     // First successful refresh ends the skeleton phase (Bundle B).
     document.body.classList.remove("booting");
     const overviewAccounts = $("overviewAccounts");

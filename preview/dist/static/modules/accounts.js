@@ -37,10 +37,35 @@ function identityStateChip(state, a) {
   if (state === "verified" || state === "confirmed")
     return `<span class="chip good">${esc(state)}</span>`;
   if (state === "mismatch" || state === "workspace_changed")
-    return `<span class="chip warn">identity blocked</span> <span class="fine-print">${esc(state.replace("_", " "))}</span>`;
+    return `<span class="chip bad">identity blocked</span> <span class="fine-print">${esc(state.replace("_", " "))}</span>`;
   if (a && a.identity_email)
     return '<span class="chip muted">not verified</span> <span class="fine-print">no expected e-mail set</span>';
   return '<span class="chip muted">not checked yet</span>';
+}
+
+function expectedIdentityText(acc) {
+  const label = String(acc.email_label || "").trim();
+  if (label.includes("@"))
+    return `${esc(label)} <span class="fine-print">(email label)</span>`;
+  if (acc.auto_login_configured)
+    return 'saved auto-login e-mail <span class="fine-print">(not shown here)</span>';
+  return '<span class="fine-print">not configured — set an email label or save auto-login</span>';
+}
+
+function identityHelpText(acc) {
+  const state = acc.identity_state || "unknown";
+  if (state === "mismatch")
+    return "Dispatch for this account is blocked until the signed-in account matches the expected e-mail. Open Login, sign in with the right account, then Verify now.";
+  if (state === "workspace_changed")
+    return "The active workspace changed. Dispatch is blocked; confirm this is intended or sign in again.";
+  if (state === "unknown" && acc.identity_email)
+    return "The signed-in e-mail was detected but no expected e-mail is configured, so it cannot be verified. Set an email label or save auto-login for this account.";
+  if (state === "unknown")
+    return "No identity has been detected yet. Verify now reads it from the browser.";
+  if (state === "verified")
+    return "The signed-in e-mail matches the expected one; dispatch is allowed.";
+  if (state === "confirmed") return "You confirmed this is the right account.";
+  return "";
 }
 
 function cooldownDetail(a) {
@@ -122,9 +147,11 @@ export function openAccountDetails(id) {
       <section class="detail-section">
         <h3>Identity</h3>
         ${detailRow("Signed-in e-mail", `${detectedEmail}${expectedHint}`)}
+        ${detailRow("Expected e-mail", expectedIdentityText(a))}
         ${detailRow("Workspace", a.identity_workspace ? `<code>${esc(String(a.identity_workspace).slice(0, 8))}</code>` : "—")}
         ${detailRow("Checked", a.identity_checked_at ? esc(fmtDay(a.identity_checked_at)) : "never")}
         ${detailRow("State", identityStateChip(a.identity_state, a))}
+        ${identityHelpText(a) ? `<p class="fine-print">${esc(identityHelpText(a))}</p>` : ""}
         <div class="detail-actions detail-actions-inline">
           <button type="button" class="btn secondary btn-small" data-detail-action="verify-identity">Verify now</button>
           <button type="button" class="btn secondary btn-small" data-detail-action="confirm-identity"${confirmAttrs}>This is the right account</button>
@@ -290,6 +317,21 @@ export async function onAccountAction(action, id) {
     }
     if (action === "login") {
       openLoginDialog(id);
+      return;
+    }
+    if (action === "cancel-queued") {
+      const acc = S.accounts.find((a) => a.id === id);
+      if (
+        !confirm(
+          `Cancel every queued job for ${acc?.name || "this account"}? Running jobs are untouched and stay accounted for.`,
+        )
+      )
+        return;
+      const result = await api(`/api/accounts/${id}/cancel-queued`, {
+        method: "POST",
+      });
+      toast(`${result.canceled || 0} queued job(s) canceled.`);
+      await refreshData();
       return;
     }
     if (action === "pause-dispatch" || action === "resume-dispatch") {

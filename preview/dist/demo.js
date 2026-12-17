@@ -16,6 +16,9 @@
         dispatch_enabled: 1,
         autostart: 0,
         memory_mb: 864,
+        identity_state: "verified",
+        identity_email: "studio@example.test",
+        identity_workspace: "ws-preview",
         created_at: stamp(),
         archived_at: null,
       },
@@ -44,6 +47,9 @@
         dispatch_enabled: 1,
         autostart: 0,
         memory_mb: 728,
+        identity_state: "mismatch",
+        identity_email: "wrong-account@example.test",
+        identity_workspace: "ws-preview",
         created_at: stamp(),
         archived_at: null,
       },
@@ -59,6 +65,8 @@
         created_at: stamp(),
         images: [],
         image_count: 0,
+        queue_reason: "waiting",
+        queue_message: "Waiting for the next dispatch tick.",
       },
       {
         id: "55555555-5555-4555-8555-555555555555",
@@ -69,6 +77,8 @@
         created_at: stamp(),
         images: [],
         image_count: 0,
+        queue_reason: "account_paused",
+        queue_message: "Dispatch is paused for this account — resume it in Accounts.",
       },
     ],
     config: {
@@ -82,6 +92,22 @@
       target_images: 500,
       target_window_hours: 5,
     },
+    presets: [
+      {
+        id: "preset-news-banner",
+        name: "News banner · exact headline",
+        prompt:
+          'A dark navy 16:9 news banner with «خبر فوری ۱۵» and "AI NEWS" as crisp white type, subtle glow, no other text.',
+        aspect_ratio: "16:9",
+        quality_preference: "best",
+        n: 1,
+        independent_images: false,
+        quality_rounds: 1,
+        text_overlay: true,
+        created_at: stamp(),
+        updated_at: stamp(),
+      },
+    ],
     audit: [],
   };
   let data;
@@ -92,6 +118,7 @@
   } catch {
     data = structuredClone(defaults);
   }
+  if (!Array.isArray(data.presets)) data.presets = [];
   const save = () =>
     localStorage.setItem("ninja-preview-v5", JSON.stringify(data));
   const reply = (value, status = 200) =>
@@ -125,6 +152,122 @@
       return reply({ authenticated: true, csrf: "preview-only" });
     if (path === "/api/auth/login") return reply({ csrf: "preview-only" });
     if (path === "/api/auth/logout") return reply({ ok: true });
+    if (path === "/api/health") {
+      const active = data.accounts.filter((a) => !a.archived_at);
+      const queued = data.jobs.filter((j) => j.status === "queued");
+      return reply({
+        ok: true,
+        version: "preview",
+        gateway_installed: false,
+        accounts: active.length,
+        running_workers: active.filter((a) => a.runtime === "online").length,
+        idle_workers: 0,
+        worker_policy: "on-demand",
+        dispatch_paused: Boolean(data.config.dispatch_paused),
+        disk_free_mb: null,
+        disk_low: false,
+        accounts_free_plan: 0,
+        accounts_identity_blocked: active.filter((a) =>
+          ["mismatch", "workspace_changed"].includes(a.identity_state),
+        ).length,
+        accounts_plan_expiring: 0,
+        unresolved_unknown: 0,
+        effort_below_requested_24h: 0,
+        effort_mixed_24h: 0,
+        queued: queued.length,
+        queued_stuck: queued.filter((j) =>
+          active.some(
+            (a) =>
+              a.id === j.account_id &&
+              (Number(a.dispatch_enabled) === 0 ||
+                ["mismatch", "workspace_changed"].includes(a.identity_state)),
+          ),
+        ).length,
+        oldest_queued_age_sec: null,
+        running: 0,
+        completed: 0,
+        partial: 0,
+        failed: 0,
+        unknown: 0,
+        rate_limited: 0,
+      });
+    }
+    if (path === "/api/presets" || path.startsWith("/api/presets/")) {
+      const presetId = path.startsWith("/api/presets/") ? path.slice(14) : null;
+      const sorted = [...data.presets].sort((a, b) =>
+        String(b.updated_at).localeCompare(String(a.updated_at)),
+      );
+      if (method === "GET") return reply({ presets: sorted, max: 100 });
+      if (method === "POST" || method === "PUT") {
+        const name = String(body.name || "").trim();
+        if (!name) return failure("Preset name required.", 422);
+        if (name.length > 80)
+          return failure("Preset name is too long (max 80 characters).", 422);
+        if (String(body.prompt || "").trim().length < 3)
+          return failure("Prompt is required (min 3 characters).", 422);
+        if (
+          data.presets.some(
+            (p) =>
+              p.id !== presetId &&
+              p.name.toLowerCase() === name.toLowerCase(),
+          )
+        )
+          return failure("A preset with that name already exists.", 409);
+        if (body.independent_images && body.n > 4)
+          return failure("A single image turn supports at most four images.", 422);
+        if (body.independent_images && body.n > 1 && body.quality_rounds > 0)
+          return failure("Quality Loop is not supported with independent multi-image turns.", 422);
+        if (method === "POST") {
+          if (data.presets.length >= 100)
+            return failure("Preset limit reached (100).", 409);
+          const preset = {
+            id: randomId(),
+            name,
+            prompt: String(body.prompt).trim(),
+            aspect_ratio: body.aspect_ratio || "1:1",
+            quality_preference: body.quality_preference || "best",
+            n: Number(body.n) || 1,
+            independent_images: Boolean(body.independent_images),
+            quality_rounds: Number(body.quality_rounds) || 0,
+            text_overlay: Boolean(body.text_overlay),
+            created_at: stamp(),
+            updated_at: stamp(),
+          };
+          data.presets.unshift(preset);
+          save();
+          return reply(preset, 201);
+        }
+        const preset = data.presets.find((p) => p.id === presetId);
+        if (!preset) return failure("Preset not found.", 404);
+        Object.assign(preset, {
+          ...body,
+          name,
+          prompt: String(body.prompt).trim(),
+          updated_at: stamp(),
+        });
+        save();
+        return reply(preset);
+      }
+      if (method === "DELETE") {
+        const before = data.presets.length;
+        data.presets = data.presets.filter((p) => p.id !== presetId);
+        if (data.presets.length === before) return failure("Preset not found.", 404);
+        save();
+        return reply({ ok: true, preset_id: presetId });
+      }
+    }
+    if (path === "/api/quality/prompt") {
+      if (method === "GET")
+        return reply({
+          template:
+            "Preview only — this is a sample rubric. The real Quality Loop rubric lives in the local application and typesets the user's request at {request}.",
+          is_custom: false,
+          hash: "preview",
+          placeholder: "{request}",
+          max_bytes: 12000,
+        });
+      return reply({ ok: true, template: "", is_custom: false, hash: "preview" });
+    }
     if (path === "/api/overview")
       return reply({
         accounts: data.accounts.filter((a) => !a.archived_at).length,
@@ -179,6 +322,15 @@
           return failure("Confirmation did not match.", 422);
         data.accounts = data.accounts.filter((a) => a.id !== account.id);
         data.jobs = data.jobs.filter((j) => j.account_id !== account.id);
+      } else if (action === "cancel-queued") {
+        let canceled = 0;
+        for (const j of data.jobs)
+          if (j.account_id === account.id && j.status === "queued") {
+            j.status = "canceled";
+            canceled++;
+          }
+        save();
+        return reply({ ok: true, canceled });
       } else if (action?.startsWith("dispatch/")) {
         account.dispatch_enabled = action.endsWith("resume") ? 1 : 0;
         audit("account.dispatch", {
@@ -193,6 +345,36 @@
       return reply({ ok: true });
     }
     if (path === "/api/jobs") return reply(data.jobs);
+    const regenMatch = path.match(/^\/api\/jobs\/([^/]+)\/regenerate$/);
+    if (regenMatch && method === "POST") {
+      const src = data.jobs.find((j) => j.id === regenMatch[1]);
+      if (!src) return failure("Job not found.", 404);
+      const account = data.accounts.find((a) => a.id === src.account_id);
+      if (!account || account.archived_at)
+        return failure("Account for this job no longer exists or is archived.", 409);
+      const copy = {
+        ...src,
+        id: randomId(),
+        status: "queued",
+        created_at: stamp(),
+        started_at: null,
+        finished_at: null,
+        images: [],
+        image_count: 0,
+        error: "Preview only: this new job will not be sent to a provider.",
+        queue_reason: "waiting",
+        queue_message: "Waiting for the next dispatch tick.",
+        idempotency_key: undefined,
+      };
+      data.jobs.unshift(copy);
+      save();
+      return reply({ id: copy.id, status: "queued", n: copy.n, source_job_id: src.id, deduplicated: false }, 202);
+    }
+    const jobMatch = path.match(/^\/api\/jobs\/([^/]+)$/);
+    if (jobMatch && method === "GET") {
+      const j = data.jobs.find((x) => x.id === jobMatch[1]);
+      return j ? reply(j) : failure("Job not found.", 404);
+    }
     if (path.startsWith("/api/jobs/") && method === "DELETE") {
       const j = data.jobs.find((j) => j.id === path.split("/").pop());
       if (j?.status === "queued") j.status = "canceled";

@@ -1,9 +1,15 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {S} from '../frontend/modules/state.js';
 import {filterJobs, chartHasData, renderLatest, renderJobs, accountCards, identityBlocked, dispatchEnabled} from '../frontend/modules/views.js';
-import {uniqueId} from '../frontend/modules/dom.js';
-import {api} from '../frontend/modules/api.js';
+import {uniqueId, relativeTime} from '../frontend/modules/dom.js';
+import {api, formatApiDetail, extractFieldErrors} from '../frontend/modules/api.js';
+import {lintPrompt, extractOverlayLiterals} from '../frontend/modules/prompt_lint.js';
+import {
+  accountBlockCode, queueGroups, queueSummary, deriveAlerts, paletteEntries,
+  filterPaletteEntries, formatAge, VIEWS, REASONS,
+} from '../frontend/modules/command_model.js';
 
 const elements=new Map(['latestStatus','latestPreview','jobsTable','jobCount'].map(id=>[id,{textContent:'',innerHTML:''}]));
 globalThis.document={getElementById:id=>elements.get(id)};
@@ -108,4 +114,165 @@ test('api turns a FastAPI 422 array detail into readable text and field errors',
       return true;
     });
   }finally{globalThis.fetch=original;}
+});
+
+// ---------------------------------------------------------------- Phase 1: Mission Control model
+
+test('overlay literals mirror the server rules (quotes, labels, dedupe, cap)',()=>{
+  const prompt='A banner with «کد پیگیری ۷۳۹۲-الف» and "INV-2026/0042".\nHeadline: «آزمون کیفیت ۱۵»\nFooter: «تلفن: ۰۹۱۲۳۴۵۶۷۸۹»\nLabel: value one\nLabel: value one';
+  const lits=extractOverlayLiterals(prompt);
+  assert.equal(lits.length,5);
+  assert.equal(new Set(lits).size,5);
+  assert.ok(lits.includes('کد پیگیری ۷۳۹۲-الف'));
+  assert.ok(lits.includes('INV-2026/0042'));
+  assert.ok(lits.includes('تلفن: ۰۹۱۲۳۴۵۶۷۸۹'));
+  assert.ok(!lits.some(x=>x.includes('«')));
+  assert.equal(extractOverlayLiterals('no literals here').length,0);
+});
+
+test('prompt coach flags invalid option combinations before queueing',()=>{
+  const base={prompt:'A calm editorial photo of a mountain lake at dawn, soft light, wide framing.'};
+  assert.equal(lintPrompt(base).length,0);
+  const over4=lintPrompt({...base,independentImages:true,n:5});
+  assert.ok(over4.some(h=>h.tone==='error'&&/at most 4/.test(h.text)));
+  const combo=lintPrompt({...base,independentImages:true,n:2,qualityRounds:1});
+  assert.ok(combo.some(h=>h.tone==='error'&&/Quality Loop cannot/.test(h.text)));
+  const overlayNoLiteral=lintPrompt({...base,textOverlay:true});
+  assert.ok(overlayNoLiteral.some(h=>h.tone==='warn'&&/literal/.test(h.text)));
+  const overlayOk=lintPrompt({...base,prompt:'News banner with «EXACT 15» centered.',textOverlay:true});
+  assert.ok(overlayOk.some(h=>h.tone==='ok'&&/EXACT 15/.test(h.text)));
+  const textIntent=lintPrompt({...base,prompt:'A poster with the headline "FINAL SALE" and price 99'});
+  assert.ok(textIntent.some(h=>h.tone==='info'&&/Guaranteed text/.test(h.text)));
+  const short=lintPrompt({prompt:'a cat'});
+  assert.ok(short.some(h=>h.tone==='warn'));
+  const tooMany=lintPrompt({...base,n:9,maxBatch:4});
+  assert.ok(tooMany.some(h=>h.tone==='error'&&/at most 4 images/.test(h.text)));
+});
+
+test('account block precedence matches the dispatcher order',()=>{
+  const now=Date.parse('2026-12-01T12:00:00Z');
+  assert.equal(accountBlockCode({archived_at:'2026-01-01'},now),'archived');
+  assert.equal(accountBlockCode({dispatch_enabled:0,identity_state:'mismatch'},now),'account_paused');
+  assert.equal(accountBlockCode({dispatch_enabled:1,identity_state:'mismatch'},now),'identity_blocked');
+  assert.equal(accountBlockCode({dispatch_enabled:1,identity_state:'workspace_changed'},now),'identity_blocked');
+  assert.equal(accountBlockCode({dispatch_enabled:1,identity_state:'unknown',cooldown_until:'2026-12-01T12:30:00Z'},now),'cooldown');
+  assert.equal(accountBlockCode({dispatch_enabled:1,identity_state:'verified',cooldown_until:'2026-12-01T11:00:00Z'},now),null);
+  assert.equal(accountBlockCode({dispatch_enabled:1,identity_state:'unknown'},now),null);
+});
+
+test('queue groups use server reasons and fall back to account state',()=>{
+  const now=Date.now();
+  const accounts=[
+    {id:'a',name:'Alpha',dispatch_enabled:0,runtime:'online'},
+    {id:'b',name:'Beta',dispatch_enabled:1,runtime:'stopped'},
+    {id:'c',name:'Gamma',dispatch_enabled:1,runtime:'online',identity_state:'mismatch'},
+  ];
+  const jobs=[
+    {id:'j1',account_id:'a',status:'queued',queue_reason:'account_paused',queue_message:'Dispatch is paused for this account — resume it in Accounts.',prompt:'one'},
+    {id:'j2',account_id:'a',status:'queued',queue_reason:'account_paused',queue_message:'Dispatch is paused for this account — resume it in Accounts.',prompt:'two'},
+    {id:'j3',account_id:'b',status:'queued',prompt:'three'},
+    {id:'j4',account_id:'c',status:'queued',prompt:'four'},
+    {id:'j5',account_id:'c',status:'completed',prompt:'done'},
+    {id:'j6',account_id:'b',status:'running',prompt:'busy'},
+  ];
+  const groups=queueGroups(jobs,accounts,now);
+  assert.deepEqual(groups.map(g=>[g.code,g.jobs.length]),[['account_paused',2],['identity_blocked',1],['worker_stopped',1]]);
+  assert.equal(groups[0].tone,'bad');
+  const summary=queueSummary(jobs,accounts,now);
+  assert.equal(summary.total,4);
+  assert.equal(summary.blocked,4);
+});
+
+test('deriveAlerts surfaces actionable operator issues and stays quiet when healthy',()=>{
+  const healthy=deriveAlerts({health:{unresolved_unknown:0,queued_stuck:0,accounts_identity_blocked:0},accounts:[{id:'a',name:'A',archived_at:null,identity_state:'verified'}],jobs:[]});
+  assert.equal(healthy.length,0);
+  const accounts=[{id:'a',name:'A',archived_at:null,identity_state:'mismatch',dispatch_enabled:1,session:'connected'}];
+  const alerts=deriveAlerts({health:{dispatch_paused:true,disk_low:true,disk_free_mb:12,queued_stuck:1,unresolved_unknown:2,accounts_identity_blocked:1},accounts,jobs:[{id:'j',account_id:'a',status:'queued',queue_reason:'identity_blocked',queue_message:'Account identity needs verification before dispatch.',prompt:'p'}]});
+  const ids=alerts.map(a=>a.id);
+  assert.ok(ids.indexOf('disk_low')<ids.indexOf('dispatch_paused'));
+  assert.ok(ids.includes('identity_blocked'));
+  assert.ok(ids.includes('queued_stuck'));
+  assert.ok(ids.includes('unresolved_unknown'));
+  const idAlert=alerts.find(a=>a.id==='identity_blocked');
+  assert.ok(idAlert.actions.some(a=>a.kind==='ux'&&a.value==='verify-identity'&&a.id==='a'));
+  const unknown=alerts.find(a=>a.id==='unresolved_unknown');
+  assert.ok(unknown.actions.some(a=>a.ux==='open-problems'||a.value==='open-problems'));
+  const blockerAlert=deriveAlerts({health:{},accounts:[{id:'b',name:'B',archived_at:null,identity_state:'unknown',session:'unverified',session_blocker:'device_verification'}]});
+  assert.ok(blockerAlert.some(a=>a.id==='blocker:b'));
+});
+
+test('palette entries cover views, actions, presets, accounts and jobs; filter is case-insensitive',()=>{
+  const entries=paletteEntries({
+    accounts:[{id:'a1',name:'Main',runtime:'online',session:'connected'},{id:'a2',name:'Old',archived_at:'x'}],
+    jobs:[{id:'job-1234',prompt:'Neon samurai in rain',status:'completed'}],
+    presets:[{id:'p1',name:'News banner',prompt:'…'}],
+    dispatchPaused:true,view:'jobs',
+  });
+  assert.equal(entries.filter(e=>e.group==='Navigate').length,VIEWS.length);
+  assert.ok(entries.some(e=>e.id==='view:gallery'));
+  assert.ok(entries.some(e=>e.group==='Presets'&&e.id==='preset:p1'));
+  assert.ok(entries.some(e=>e.group==='Accounts'&&e.id==='account:a1'));
+  assert.ok(!entries.some(e=>e.id==='account:a2'),'archived account is not a palette target');
+  assert.ok(entries.some(e=>e.group==='Recent jobs'&&e.id==='job:job-1234'));
+  const toggle=entries.find(e=>e.id==='ux:toggle-dispatch');
+  assert.equal(toggle.label,'Resume dispatch');
+  const byView=filterPaletteEntries(entries,'GALLERY');
+  assert.ok(byView.length>=1&&byView[0].id==='view:gallery');
+  const byAccount=filterPaletteEntries(entries,'main');
+  assert.ok(byAccount.some(e=>e.id==='account:a1'));
+  assert.equal(filterPaletteEntries(entries,'zzz-no-match').length,0);
+});
+
+test('relative time and age formatting are stable',()=>{
+  const now=Date.parse('2026-12-01T12:00:00Z');
+  assert.equal(relativeTime('2026-12-01T11:59:30Z',now),'just now');
+  assert.equal(relativeTime('2026-12-01T11:55:00Z',now),'5m ago');
+  assert.equal(relativeTime('2026-12-01T09:00:00Z',now),'3h ago');
+  assert.equal(relativeTime('2026-11-29T12:00:00Z',now),'2d ago');
+  assert.equal(relativeTime(null,now),'—');
+  assert.equal(formatAge(45),'45s');
+  assert.equal(formatAge(125),'2m');
+  assert.equal(formatAge(7300),'2h 1m');
+});
+
+test('API error details become readable messages and field errors',()=>{
+  const detail=[{type:'string_too_short',loc:['body','name'],msg:'String should have at least 1 character'}];
+  assert.equal(formatApiDetail(detail),'name: String should have at least 1 character');
+  assert.deepEqual(extractFieldErrors(detail),[{field:'name',message:'String should have at least 1 character'}]);
+  assert.equal(formatApiDetail('Duplicate account name'),'Duplicate account name');
+  assert.equal(formatApiDetail({message:'boom'}),'boom');
+  assert.equal(formatApiDetail(undefined),'Request failed');
+});
+
+test('renderLatest shows queue reasons, errors and result actions',()=>{
+  S.jobs=[{id:'job-queue0001',status:'queued',n:1,prompt:'Queue me',queue_reason:'account_paused',queue_message:'Dispatch is paused for this account — resume it in Accounts.'}];
+  renderLatest();
+  assert.ok(elements.get('latestStatus').textContent.includes('Dispatch is paused'));
+  assert.ok(elements.get('latestPreview').innerHTML.includes('result-queued'));
+  assert.ok(elements.get('latestPreview').innerHTML.includes('account_paused')===false);
+  S.jobs=[{id:'job-failed001',status:'failed',n:1,prompt:'Fail me',error:'Gateway page_load_failed: ChatGPT page did not load'}];
+  renderLatest();
+  assert.ok(elements.get('latestStatus').textContent.includes('page_load_failed'));
+  assert.ok(elements.get('latestPreview').innerHTML.includes('result-error'));
+  assert.ok(elements.get('latestPreview').innerHTML.includes('regenerate'));
+  S.jobs=[{id:'job-done00001',status:'completed',n:1,image_count:1,prompt:'Done',images:[{position:0,url:'/api/images/job-done00001/0',preview_url:'/api/previews/job-done00001/0',image_width:10,image_height:10,image_format:'PNG'}]}];
+  renderLatest();
+  assert.ok(elements.get('latestPreview').innerHTML.includes('data-ux-action="use-reference"'));
+  assert.ok(elements.get('latestPreview').innerHTML.includes('/api/previews/job-done00001/0'));
+});
+
+test('modules import every helper they call (renderOperations regression)',()=>{
+  const root=new URL('../frontend/modules/',import.meta.url);
+  const ops=fs.readFileSync(new URL('operations_view.js',root),'utf8');
+  const analytics=fs.readFileSync(new URL('analytics_view.js',root),'utf8');
+  const domImports=(src)=>{
+    const m=src.match(/import\s*\{([^}]+)\}\s*from\s*"\.\/dom\.js"/);
+    return m?m[1].split(',').map(s=>s.trim()):[];
+  };
+  for(const name of ['compact','esc','uiIcon','toast','$']){
+    assert.ok(domImports(ops).includes(name),`operations_view must import ${name}`);
+  }
+  for(const name of ['fmtSec','relativeMinutes','compact','esc','uiIcon','$']){
+    assert.ok(domImports(analytics).includes(name),`analytics_view must import ${name}`);
+  }
 });

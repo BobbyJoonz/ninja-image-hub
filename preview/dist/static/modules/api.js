@@ -69,6 +69,10 @@ async function handleResponse(response, path) {
   return data;
 }
 
+// Backwards-compatible names used by the Mission Control unit tests/documentation.
+export const formatApiDetail = normalizeErrorDetail;
+export const extractFieldErrors = fieldErrorsFromDetail;
+
 export async function api(path, opts = {}) {
   const method = opts.method || "GET",
     headers = {

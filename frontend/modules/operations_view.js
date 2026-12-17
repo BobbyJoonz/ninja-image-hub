@@ -1,5 +1,5 @@
 import { S } from "./state.js";
-import { $, esc, uiIcon, toast } from "./dom.js";
+import { $, esc, uiIcon, toast, compact } from "./dom.js";
 import { api } from "./api.js";
 
 
@@ -35,7 +35,7 @@ export function renderOperations() {
       ? "Dispatch paused · low disk"
       : "Queue operational";
   $("opsStrip").innerHTML =
-    `<span class="live-indicator ${paused || diskBlocked ? "paused" : ""}"></span><strong>${statusText}</strong><span>${compact(S.queue.queued)} pending</span><span>${compact(S.queue.running)} active / ${compact(c.global_max_inflight)} slots</span><span>${S.settings.disk_free_mb == null ? "" : compact(S.settings.disk_free_mb) + " MB free"}</span><button class="text-button" data-go="operations">Adjust capacity ${uiIcon("arrow-right")}</button>`;
+    `<span class="live-indicator ${paused || diskBlocked ? "paused" : ""}"></span><strong>${statusText}</strong><span>${compact(S.queue.queued)} waiting${S.health?.queued_stuck ? ` · ${compact(S.health.queued_stuck)} blocked` : ""}</span><span>${compact(S.queue.running)} active / ${compact(c.global_max_inflight)} slots</span><span>${S.settings.disk_free_mb == null ? "" : compact(S.settings.disk_free_mb) + " MB free"}</span><button class="text-button" data-go="operations">Adjust capacity ${uiIcon("arrow-right")}</button>`;
   $("controlAudit").innerHTML = S.audit.length
     ? S.audit
         .map((x) => {

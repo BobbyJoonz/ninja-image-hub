@@ -142,6 +142,7 @@ export function initLoginDialog() {
       toast("Auto-login saved. Stop → Start the worker to apply it.");
       await refreshData();
     } catch (err) {
+      setAutoLoginError(err.message || "Credentials could not be saved.");
       toast(err.message, true);
     } finally {
       button.disabled = false;

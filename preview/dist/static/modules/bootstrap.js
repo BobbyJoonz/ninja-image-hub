@@ -11,6 +11,10 @@ import {
 } from "./accounts.js";
 import { initStudio } from "./studio.js";
 import { initQualityPrompt } from "./operations_view.js";
+import { initCommand } from "./command.js";
+import { initJobDetail } from "./job_detail.js";
+import { initPresets } from "./presets.js";
+import { initLightbox } from "./lightbox.js";
 
 // Same rule as hub/accounts.py::_clean_project_url: https chatgpt.com project URL only,
 // no user info, port, query, fragment or whitespace.
@@ -22,6 +26,17 @@ function setAccountFormError(message, fieldId = "") {
   if (el) {
     el.textContent = message || "";
     el.hidden = !message;
+  }
+  for (const id of ["accName", "accEmail", "accProject"]) {
+    const input = $(id);
+    if (!input) continue;
+    if (message && id === fieldId) {
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", "accountFormError");
+    } else {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    }
   }
   if (message && fieldId) {
     const field = $(fieldId);
@@ -65,6 +80,10 @@ export function initBootstrap() {
   initLoginDialog();
   initResolveDialog();
   initAccountDetails();
+  initJobDetail();
+  initCommand();
+  initPresets();
+  initLightbox();
 
   $("loginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -192,6 +211,7 @@ export function initBootstrap() {
             a.classList.toggle("active", active);
             a.setAttribute("aria-pressed", String(active));
           });
+        document.dispatchEvent(new Event("ninja:options"));
       });
     });
     $("genPrompt").addEventListener("input", () => {

@@ -86,10 +86,23 @@ def request_chat(
     )
 
 
-def request_edit(url, secret, image_bytes, mime, filename, prompt, n=1,
-                 thinking_mode=None, timeout=720.0):
+def request_edit(
+    url: str,
+    secret: str,
+    image_bytes: bytes,
+    mime: str,
+    filename: str,
+    prompt: str,
+    n: int = 1,
+    thinking_mode: str | None = None,
+    timeout: float = 720.0,
+) -> SimpleNamespace:
     """POST an image edit (multipart) to the gateway: primary image + prompt."""
-    data = {"prompt": prompt, "n": str(n), "response_format": "url"}
+    data: dict[str, str] = {
+        "prompt": prompt,
+        "n": str(n),
+        "response_format": "url",
+    }
     if thinking_mode:
         data["thinking_mode"] = thinking_mode
     with httpx.Client(

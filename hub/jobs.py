@@ -4,10 +4,16 @@ import threading
 import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+
 from fastapi import HTTPException
+from fastapi.responses import FileResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
-from .schemas import GenerateBody, ResolveBody
+
+from .accounts import IDENTITY_BLOCKED_STATES
+from .schemas import GenerateBody, RegenerateBody, ResolveBody
 
 
 IDENTITY_BLOCKED_STATES = ("mismatch", "workspace_changed")
@@ -247,7 +253,12 @@ def agent_generate(ctx, body: GenerateBody):
     return ctx.queue_image(body)
 
 
-def serialize_job(ctx, row, agent=False, image_rows=None):
+def serialize_job(
+    ctx,
+    row,
+    agent=False,
+    image_rows=None,
+):
     if image_rows is None:
         with ctx.engine.connect() as conn:
             image_rows = (
@@ -337,6 +348,7 @@ def serialize_job(ctx, row, agent=False, image_rows=None):
     } | {
         "queue_reason": queue_reason_key,
         "queue_reason_text": queue_reason_text,
+        "queue_message": queue_reason_text,
         "images": outputs,
         "image_count": len(outputs),
         "image_url": outputs[0]["url"] if outputs else None,
@@ -434,7 +446,9 @@ def list_jobs(ctx, limit: int = 100):
                 .order_by(ctx.job_images.c.job_id, ctx.job_images.c.position)
             ).mappings():
                 grouped[image["job_id"]].append(image)
-    return [ctx.serialize_job(r, image_rows=grouped[r["id"]]) for r in rows]
+    return [
+        ctx.serialize_job(r, image_rows=grouped[r["id"]]) for r in rows
+    ]
 
 
 def job_detail(ctx, job_id: str):
@@ -485,6 +499,205 @@ def _job_row(ctx, job_id: str):
             .mappings()
             .first()
         )
+
+
+def cancel_queued_for_account(ctx, account_id: str):
+    """Cancel every queued job of one account; running/finished jobs are untouched.
+
+    Runs under the per-account mutation lock and the queue guard, and trusts the
+    conditional UPDATE's returning rows: a job that becomes ``running`` concurrently is
+    never canceled and its reference upload is never released. Only changed rows count.
+    """
+    with ctx.account_mutation_locks.setdefault(account_id, threading.RLock()):
+        with ctx.queue_guard:
+            if not ctx.query_account(account_id):
+                raise HTTPException(404, "Account not found.")
+            with ctx.engine.begin() as conn:
+                changed = conn.execute(
+                    update(ctx.jobs)
+                    .where(
+                        ctx.jobs.c.account_id == account_id,
+                        ctx.jobs.c.status == "queued",
+                    )
+                    .values(status="canceled", finished_at=ctx.now())
+                    .returning(ctx.jobs.c.id, ctx.jobs.c.reference_upload_id)
+                ).all()
+    upload_ids = []
+    seen = set()
+    for _job_id, upload_id in sorted(changed, key=lambda item: item[0]):
+        if upload_id and upload_id not in seen:
+            seen.add(upload_id)
+            upload_ids.append(upload_id)
+    for upload_id in upload_ids:
+        ctx.release_upload(upload_id)
+    count = len(changed)
+    ctx.record_audit(
+        "account.cancel_queued", {"account_id": account_id, "count": count}
+    )
+    return {"ok": True, "canceled": count}
+
+
+def regenerate_job(ctx, job_id: str, body: RegenerateBody | None = None):
+    """Queue a new job from an existing job's prompt and options. Never mutates source."""
+    body = body or RegenerateBody()
+    source = _job_row(ctx, job_id)
+    if not source:
+        raise HTTPException(404, "Job not found.")
+    account = ctx.query_account(source["account_id"])
+    if not account:
+        raise HTTPException(
+            409, "Account for the original job no longer exists; cannot regenerate."
+        )
+    if account.get("archived_at"):
+        raise HTTPException(
+            409, "Account is archived; restore it before regenerating."
+        )
+    upload_id = source["reference_upload_id"] or None
+    if upload_id and not ctx.load_upload(upload_id):
+        raise HTTPException(
+            409,
+            "Reference images from the original job expired; re-attach them in Studio.",
+        )
+    payload = GenerateBody(
+        account_id=source["account_id"],
+        prompt=source["prompt"],
+        aspect_ratio=source["aspect_ratio"],
+        quality_preference=source["quality_preference"] or "best",
+        n=source["n"] or 1,
+        independent_images=bool(source["independent_images"]),
+        idempotency_key=body.idempotency_key,
+        quality_rounds=source["quality_rounds"] or 0,
+        text_overlay=bool(source["text_overlay"]),
+        upload_id=upload_id,
+    )
+    queue = getattr(ctx, "queue_image", None)
+    try:
+        result = queue(payload) if callable(queue) else queue_image(ctx, payload)
+    except HTTPException as exc:
+        # A race can delete the upload between the pre-check and queue_image; surface the
+        # same operator-facing 409 as an already-expired reference workspace.
+        if exc.status_code == 422 and "Reference upload" in str(exc.detail):
+            raise HTTPException(
+                409,
+                "Reference images from the original job expired; re-attach them in Studio.",
+            ) from exc
+        raise
+    new_id = result["id"]
+    deduplicated = bool(result.get("deduplicated", False))
+    if not deduplicated:
+        ctx.record_audit(
+            "job.regenerate", {"source_job_id": job_id, "new_job_id": new_id}
+        )
+    return {
+        "id": new_id,
+        "status": result.get("status") or "queued",
+        "n": result.get("n", payload.n),
+        "source_job_id": job_id,
+        "deduplicated": deduplicated,
+    }
+
+
+_ORIGINAL_PATH_RE = re.compile(
+    r"^/images/([0-9a-fA-F-]{36}\.(?:png|jpg|jpeg|webp))$"
+)
+_ORIGINAL_MEDIA_TYPES = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+}
+
+
+def job_original_image(ctx, job_id: str, position: int = 0):
+    """Serve the pre-optimization original for a job's before/after quality compare.
+
+    The URL stored in ``quality_meta.original_urls`` is untrusted JSON, so it is never
+    fetched: it must be plain ``http://127.0.0.1|localhost:<account port>/images/
+    <36 hex/dash chars>.(png|jpg|jpeg|webp)`` and is mapped to the account's gateway
+    public images directory. Path resolution rejects traversal and escaping symlinks.
+    """
+    row = _job_row(ctx, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found.")
+    try:
+        meta = json.loads(row["quality_meta"] or "{}")
+        if not isinstance(meta, dict):
+            meta = {}
+    except (TypeError, ValueError):
+        meta = {}
+    original_urls = meta.get("original_urls") or []
+    unavailable = HTTPException(404, "The original image is not available for this job.")
+    if not isinstance(original_urls, list):
+        raise unavailable
+    if (
+        not isinstance(position, int)
+        or isinstance(position, bool)
+        or position < 0
+        or position >= len(original_urls)
+    ):
+        raise unavailable
+    account_id = row["account_id"]
+    if (
+        not account_id
+        or len(account_id) > 100
+        or account_id in (".", "..")
+        or "/" in account_id
+        or "\\" in account_id
+        or "\x00" in account_id
+    ):
+        raise unavailable
+    account = ctx.query_account(account_id)
+    if not account:
+        raise HTTPException(
+            404, "The original image is no longer available on this worker."
+        )
+    url = original_urls[position]
+    if not isinstance(url, str):
+        raise unavailable
+    try:
+        parts = urlsplit(url)
+        url_port = parts.port
+    except ValueError:
+        raise unavailable
+    if (
+        parts.scheme != "http"
+        or parts.hostname not in ("127.0.0.1", "localhost")
+        or url_port is None
+        or url_port != int(account["port"])
+        or parts.username is not None
+        or parts.password is not None
+    ):
+        raise unavailable
+    match = _ORIGINAL_PATH_RE.fullmatch(parts.path)
+    if not match:
+        raise unavailable
+    filename = match.group(1)
+    if (
+        "/" in filename
+        or "\\" in filename
+        or filename != Path(filename).name
+        or ".." in filename
+    ):
+        raise unavailable
+    accounts_root = (ctx.DATA / "accounts").resolve()
+    base = (accounts_root / account_id / "gateway" / "public" / "images").resolve()
+    target = (base / filename).resolve()
+    if (
+        not base.is_relative_to(accounts_root)
+        or target.parent != base
+        or not target.is_relative_to(base)
+        or not target.is_file()
+    ):
+        raise HTTPException(
+            404, "The original image is no longer available on this worker."
+        )
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return FileResponse(
+        target,
+        media_type=_ORIGINAL_MEDIA_TYPES[extension],
+        headers={"Cache-Control": "private, no-store"},
+        filename=filename,
+    )
 
 
 def delete_job(ctx, job_id: str):

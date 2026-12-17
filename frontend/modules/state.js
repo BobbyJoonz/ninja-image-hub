@@ -22,4 +22,9 @@ export const S = {
   jobQuery: "",
   referenceFiles: [],
   optimizeReferences: false,
+  health: {},
+  presets: [],
+  presetMax: 100,
+  live: "off",
+  drawerJobId: null,
 };
