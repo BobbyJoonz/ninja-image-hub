@@ -25,6 +25,7 @@ PATCH_ORDER = (
     "_patch_quality_gate",
     "_patch_quality_gate_v2",
     "_patch_refine_no_stale_extract",
+    "_patch_refine_text_reply_fastfail",
     "_patch_reference_output_scope",
     "_patch_single_image_turn",
     "_patch_ready_image",
@@ -55,6 +56,7 @@ PATCH_MARKERS = {
     "single_image_turn": "ninja:single-image-turn",
     "ready_image": "ninja:ready-image",
     "refine_no_stale": "ninja:refine-no-stale-extract",
+    "refine_text_reply": "ninja:refine-text-reply-fastfail",
     "password_fallback": "ninja:password-fallback",
     "totp_all_frames": "ninja:totp-all-frames",
     "totp_all_frames_v2": "ninja:totp-all-frames-v2",
@@ -957,6 +959,8 @@ def _patch_quality_gate_v2(worker):
 
 REFINE_NO_STALE_MARKER = "ninja:refine-no-stale-extract"
 REFINE_NO_STALE_JS = _asset("refine_no_stale_extract.js")
+REFINE_TEXT_REPLY_MARKER = "ninja:refine-text-reply-fastfail"
+REFINE_TEXT_REPLY_JS = _asset("refine_text_reply_fastfail.js")
 
 _REFINE_CONTEXT_RE = re.compile(
     r"  (?:const |let )?result = await waitAndExtractImage\(p, beforeState, \{\n"
@@ -995,6 +999,12 @@ def _patch_refine_no_stale_extract(worker):
     container and otherwise raises ``no_new_image`` (the Hub then performs a real image
     edit). Fresh chats keep the historical fallback. Upgrade-aware: a v1 worker already
     carries the marker and the wait branch, so the guard is repaired in place.
+
+    Also installs the text-reply fast-fail (same verdict class): when the LAST assistant
+    turn in an existing chat newly asks for the image to be uploaded, the model will never
+    produce a new image, so waiting the full generation window only ends in an uncertain
+    504 that blocks the Hub's deterministic edit fallback. The predicate reports
+    ``text_reply`` and this patch maps it to the typed 422 ``no_new_image``.
     """
     chatgpt_path = pathlib.Path(worker) / "src" / "chatgpt.js"
     route_path = pathlib.Path(worker) / "src" / "routes" / "images.js"
@@ -1073,6 +1083,102 @@ def _patch_refine_no_stale_extract(worker):
             route_changed = True
             route_path.write_text(route, encoding="utf-8")
     return changed or route_changed
+
+
+def _patch_refine_text_reply_fastfail(worker):
+    """Fast-fail a reuse turn whose model replies with text asking for the image upload.
+
+    Live evidence (v0.18.1): in a reused chat after a review turn, ChatGPT sometimes
+    answers the correction prompt with "Please upload the previously generated banner…"
+    and never renders a new image. The gateway then waited the full 240 s generation
+    window and returned 504 (timeout = uncertain), which correctly blocked the Hub's
+    Image-Edit fallback and kept the original. That outcome is actually deterministic:
+    no new image was produced. ``imageOutcomePredicate`` now reports ``text_reply`` when
+    the LAST assistant turn in a chat with an existing image newly asks for an upload;
+    this patch maps it to the typed 422 ``no_new_image`` (already known to the Hub as a
+    certain no-image result that permits the deterministic edit fallback).
+    Idempotent; fail-open when anchors drift.
+    """
+    chatgpt_path = pathlib.Path(worker) / "src" / "chatgpt.js"
+    if not chatgpt_path.is_file():
+        return False
+    content = chatgpt_path.read_text(encoding="utf-8")
+    if REFINE_TEXT_REPLY_MARKER in content:
+        return False
+    initial = content
+
+    predicate_anchor = (
+        "  if (tailChanged && refusalPatterns.some(pattern => isNew(pattern))) return 'refused';\n"
+        "\n"
+        "  return false;\n"
+        "}"
+    )
+    if content.count(predicate_anchor) != 1:
+        return False
+    content = content.replace(
+        predicate_anchor,
+        REFINE_TEXT_REPLY_JS.rstrip() + "\n\n  return false;\n}",
+        1,
+    )
+
+    # Read the last assistant message for logging/model_message on text_reply too.
+    old_cond = "if (result_type === 'policy' || result_type === 'refused') {"
+    old_cond_gen = (
+        "if (result_type === 'policy' || result_type === 'refused'"
+        " || result_type === 'generation_failed') {"
+    )
+    if old_cond_gen in content:
+        content = content.replace(
+            old_cond_gen,
+            "if (result_type === 'policy' || result_type === 'refused'"
+            " || result_type === 'generation_failed' || result_type === 'text_reply') {",
+            1,
+        )
+    elif old_cond in content:
+        content = content.replace(
+            old_cond,
+            "if (result_type === 'policy' || result_type === 'refused'"
+            " || result_type === 'text_reply') {",
+            1,
+        )
+    else:
+        return False
+
+    err_anchor = "      refused: 'ChatGPT refused to generate this image',\n"
+    if content.count(err_anchor) != 1:
+        return False
+    content = content.replace(
+        err_anchor,
+        err_anchor
+        + "      text_reply:\n"
+        + "        'ChatGPT replied with text asking for the image upload instead of generating a new image (no new image produced).',\n",
+        1,
+    )
+
+    code_map_re = re.compile(r"    const codeMap = \{([^}]*)\};")
+    match = code_map_re.search(content)
+    if not match:
+        return False
+    if "text_reply:" not in match.group(1):
+        new_map = match.group(1).rstrip()
+        if not new_map.endswith(","):
+            new_map += ","
+        new_map += " text_reply: 'no_new_image' "
+        content = content[: match.start(1)] + new_map + content[match.end(1) :]
+
+    model_anchor = "      refused: tail || '',\n"
+    if content.count(model_anchor) != 1:
+        return False
+    content = content.replace(
+        model_anchor,
+        model_anchor + "      text_reply: tail || '',\n",
+        1,
+    )
+
+    if REFINE_TEXT_REPLY_MARKER not in content:
+        return False
+    chatgpt_path.write_text(content, encoding="utf-8")
+    return content != initial
 
 
 PASSWORD_FALLBACK_MARKER = "ninja:password-fallback"

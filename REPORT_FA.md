@@ -451,3 +451,22 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 `_download_image_bytes`, `_image_digest`, `request_edit` قبلاً فقط با mock تست شده بودند.
 
 **تست‌ها:** `python -m pytest -q` → **۴۳۳ passed، ۲ skipped** (TEMP روی D:)؛ ruff/node/preview/seal پس از کامیت.
+
+## v0.18.2 — تأیید زندهٔ Quality Loop: بررسی کار می‌کند، اصلاح same-chat با پاسخ متنی مدل گیر می‌کرد؛ fast-fail ایمن به Edit
+
+پس از رفع باگ `httpx.Timeout` (v0.18.1)، دو Job زندهٔ Quality Loop (روی اکانت متصل، `quality_rounds=1`) اجرا شد:
+
+| Job | بررسی | اصلاح same-chat | نتیجه |
+|---|---|---|---|
+| `ec33f753…` | نمرهٔ ۵، `fix` (رویین تستیِ جامانده در override) | درخواست بازتولید با `conversation_url` همان چت؛ مدل به‌جای تصویر متن فرستاد → گیت‌وی ۳۰۴s صبر کرد و ۵۰۴ داد | `completed` با تصویر اصلی؛ `refine_uncertain=true`، `refined=false`، `attempts=0` — **بدون تولید دوم** |
+| `845ae1d2…` | نمرهٔ ۷، `fix` (رویین پیش‌فرض؛ نقد درست متن فارسی و عدد ۱۰) | همان اتفاق: «Please upload the previously generated banner so I can correct the Persian text» → ۵۰۴ پس از ۲۴۰s | `completed` با تصویر اصلی؛ `refine_uncertain=true` — **بدون تولید دوم** |
+
+یافته‌ها:
+1. **بازبینی Quality Loop زنده سالم است** (همان چت، خروجی JSON سخت‌گیرانه، نقد متن/عدد).
+2. **پاسخ متنی مدل به درخواست اصلاح در چت reuse یک «هیچ تصویر جدیدی تولید نشد» قطعی است، نه timeout نامعلوم.** رفتار fail-safe موجود (حفظ تصویر اصلی + `refine_uncertain`) درست بود اما fallback واقعی Image Edit را می‌بست و ۲۴۰–۳۰۴ ثانیه هدر می‌داد.
+3. **پچ جدید `ninja:refine-text-reply-fastfail`** (در `_patch_refine_text_reply_fastfail`): فقط در چت دارای تصویر قبلی (`previousImageIds/previousLargeImages` ناتهی)، اگر آخرین نوبت assistant **جدیداً** درخواست آپلود تصویر کند («please upload the previously generated banner…» / «I can't see the image…» / «I need the original image to…»)، `imageOutcomePredicate` مقدار `text_reply` برمی‌گرداند و مسیر آن را به ۴۲۲ `no_new_image` (خطای قطعی از قبل شناخته‌شدهٔ Hub) نقشه می‌کند. نتیجه: `_apply_quality_gate` بی‌درنگ fallback واقعی Edit را مجاز می‌داند.
+4. **بدون تأثیر روی تولید معمولی:** در چت تازه (`previousImageIds` خالی) یا درخواست قدیمی (در tail قبلی موجود) هرگز فعال نمی‌شود; صرفاً reuse با تصویر موجود. idempotent/upgrade-aware (روی کپی worker موجود اعمال و `node --check` شد)؛ fail-open با anchor drift.
+5. **محدودیت تست:** تست‌های واحد/Node با DOM ساختگی این predicate و نقشهٔ خطا را پوشش می‌دهند. تأیید زندهٔ نهاییِ «اصلاح واقعی از مسیر Edit» **در این گزارش نیست** چون از این لحظه (به دستور کاربر) استفاده از اکانت‌های فعلی که پلن‌شان Free است متوقف شده تا اکانت مجاز مشخص شود. پیش‌نیازهای مسیر Edit (دانلود تصویر، POST `/v1/images/edits`، `_edit_refinement`) در `tests/test_timeout_regression.py` با HTTP server محلی و بدون mock تأیید شده‌اند.
+6. **درخت/تست:** `python -m pytest -q` → **۴۳۷ passed، ۲ skipped**؛ `node --test` ۹/۹؛ ruff/node --check پاک؛ `doctor` طبق انتظار برای workerهای متوقف هشدار marker می‌دهد و روی workerهای تازه‌شروع‌شده همهٔ markerها (از جمله `refine_text_reply`) اعمال می‌شود.
+
+> وضعیت اپراتوری: در پاسخ به هشدار کاربر دربارهٔ اکانت‌های «فری‌شده»، همهٔ workerها Stopped، `dispatch_enabled=0` برای هر ۴ حساب و `dispatch_paused=true` سراسری شد؛ هیچ Job زنده‌ای تا مشخص‌شدن اکانت‌های مجاز اجرا نمی‌شود.

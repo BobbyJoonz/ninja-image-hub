@@ -323,3 +323,18 @@
 - نمرهٔ Quality Loop برای `n>1` یک نمرهٔ batch است، نه per-image.
 - تشخیص/کلیک‌های gateway مبتنی بر DOM غیررسمی ChatGPT است؛ پچ‌ها fail-open و تست‌شده روی کپی vendor و DOM ساختگی‌اند، نه تضمین UI آینده.
 - روی این میزبان C: پر است؛ تست‌ها فقط با `TEMP` روی D: اجرا می‌شوند (مستند در P0).
+
+---
+
+## موج ۵ — تأیید زنده و رفع باگ‌های واقعی (v0.18.1 / v0.18.2)
+
+| یافته | رفع |
+|---|---|
+| `httpx.Timeout(read=…, connect=…)` در `_download_image_bytes`، `_image_digest` و `request_edit` در httpx 0.28 `ValueError` می‌داد و داخل `except` بی‌صدا `None` می‌شد (Overlay همیشه failed، هش همیشه unverifiable، Edit fallback هرگز کار نمی‌کرد) | زمان‌ها با default/چهار فیلد اصلاح شد؛ تست بدون mock با HTTP server محلی (`tests/test_timeout_regression.py`) |
+| تست زندهٔ Overlay+Quality: ۴۳s `completed`، Quality صریحاً `skipped`، تصویر نهایی با `overlay_originals` متفاوت | تأیید زنده (v0.18.1) |
+| تست زندهٔ Quality Loop: بازبینی سالم؛ درخواست اصلاح same-chat با پاسخ متنی مدل («Please upload the previously generated banner…») به ۲۴۰s timeout/504 می‌رسید و fallback Edit را می‌بست | پچ `ninja:refine-text-reply-fastfail` (۴۲۲ `no_new_image` سریع در reuse با تصویر موجود) + تست Node/واحد؛ fallback Edit ایمن |
+| Overlay + Quality هم‌زمان | `quality_verdict=skipped` صریح (موج ۴) |
+
+**وضعیت زنده:** پس از هشدار کاربر دربارهٔ استفاده‌نکردن از اکانت‌های فری‌شدهٔ قبلاً Plus، همهٔ
+workerها Stopped، `dispatch_enabled=0` و `dispatch_paused=true` است؛ تأیید زندهٔ نهایی مسیر Edit
+تا تعیین اکانت‌های مجاز متوقف است. تست‌های mock (۴۳۷ passed، ۲ skipped) هیچ اکانت/provider واقعی را لمس نمی‌کنند.
