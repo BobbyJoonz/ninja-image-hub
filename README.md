@@ -634,6 +634,7 @@ Credentials from the iframe form are stored only in `data/accounts/<id>/auto-log
 | [docs/HARDENING_PHASES_FA.md](docs/HARDENING_PHASES_FA.md) | Strict P0–P7 hardening plan, executed waves, evidence and honest remaining limits |
 | [docs/QUALITY_LOOP_FA.md](docs/QUALITY_LOOP_FA.md) | Quality Loop: per-job review/repair rounds, strict text/number rubric, master prompt + `{request}` customization, API |
 | [docs/UX_MISSION_CONTROL_FA.md](docs/UX_MISSION_CONTROL_FA.md) | Mission Control + Studio Pro + Craft: live SSE feed, alerts, queue reasons, job drawer, command palette, prompt presets/coach, before/after compare, lightbox, reference reuse, regenerate-as-new-job, onboarding checklist/guided tour, help, locale-aware numbers/dates, contrast/density/motion preferences, axe accessibility |
+| [docs/UX_GALLERY_FA.md](docs/UX_GALLERY_FA.md) | Screenshot gallery of the new UX (desktop views, job drawer, palette, help, tour, Persian locale, high contrast, mobile) captured from a seeded fake-gateway demo |
 | [docs/OPERATIONS_FA.md](docs/OPERATIONS_FA.md) | Capacity, failure modes, monitoring, on-demand workers |
 | [docs/MEASUREMENTS_FA.md](docs/MEASUREMENTS_FA.md) | Measured capacities, 10-account method, soak procedure, current honest status |
 | [docs/DEPLOY_LINUX_FA.md](docs/DEPLOY_LINUX_FA.md) | Linux deployment, Xvfb, systemd, headless login, reuse in other automations |

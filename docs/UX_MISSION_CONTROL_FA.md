@@ -6,7 +6,8 @@
 
 > جهت طراحی و تصمیم‌های بصری در [UX_DIRECTION_FA.md](UX_DIRECTION_FA.md) است. قابلیت‌های
 > سخت‌سازی (هویت، صف، Quality Loop، نشست) در [HARDENING_PHASES_FA.md](HARDENING_PHASES_FA.md)
-> و [OPERATIONS_FA.md](OPERATIONS_FA.md) مستند شده‌اند.
+> و [OPERATIONS_FA.md](OPERATIONS_FA.md) مستند شده‌اند. تصاویر همهٔ نماها و حالت‌ها در
+> [UX_GALLERY_FA.md](UX_GALLERY_FA.md) است.
 
 ---
 
