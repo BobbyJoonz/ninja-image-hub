@@ -597,7 +597,7 @@ Guardrails:
 ## Verification
 
 ```bash
-python -m pytest -q --cov=hub --cov-fail-under=83   # 415 passed, 2 skipped, coverage gate
+python -m pytest -q --cov=hub --cov-fail-under=83   # 429 passed, 2 skipped, coverage gate
 node --test tests/frontend.test.mjs                 # 9 passed
 node --check frontend/app.js                        # + all modules + preview/demo.js
 node tests/browser_smoke.mjs                        # headless: 8 views, 0 exceptions, artifacts

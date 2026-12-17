@@ -231,7 +231,7 @@
   "scripts/watch.py": "c1d6e09dc818d81317871bc5d2ec21fceed266b59c065e1424e86aebadb82618",
   "start_linux.sh": "6222c4ceb3985d2e8ae7c1fd7ca64bb552e53e04f7abd22b7f85f215df582bf5",
   "start_windows.bat": "af3cab102eddee352a50a8f7c927ec39de8f94a5ddbdb140743f41006f0bd145",
-  "tests/browser_smoke.mjs": "20101630ffed28c4e053a72aaa801f30d6ffd1ffd9c18d94ee4756bfc049bd8f",
+  "tests/browser_smoke.mjs": "776590f58fc15a723cbcb4d8e24b1bd84b98a55cce4cf10c2949ff5690494020",
   "tests/conftest.py": "82480c2615a67aab1f89a3cdd0b8df52f43df642c1b23e4f584914263342403e",
   "tests/fixtures/reference.png": "d9027c38b90b77aee9dcb1645548c034b8a90bf0f6d5874e1f19b73a541af4af",
   "tests/frontend.test.mjs": "4db5991b726ee794c955ff82b6814a6cd2be2b9ac1cc8b4deeabfe54eedfa664",

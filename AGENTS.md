@@ -194,7 +194,7 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 415 passed, 2 skipped (skips: symlink test and POSIX file-mode test on Windows)
+python -m pytest -q          # 429 passed, 2 skipped (skips: symlink test and POSIX file-mode test on Windows)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js
 python scripts/doctor.py     # exit 0 = ready
