@@ -9,12 +9,22 @@ let loginAccountId = null;
 
 function loginIdentityText(acc) {
   if (!acc) return "Identity: not checked yet";
-  if (!acc.identity_email)
-    return "Identity: not checked yet — press Verify after signing in.";
+  const expected = (acc.email_label || "").trim();
+  const expectedHint =
+    expected && acc.identity_email && expected.toLowerCase() !== acc.identity_email.toLowerCase()
+      ? ` · expected ${expected}`
+      : "";
+  if (!acc.identity_email) {
+    return (
+      "Identity: not checked yet — press Verify after signing in." +
+      (expected ? ` Expected: ${expected}` : "")
+    );
+  }
   const state = acc.identity_state || "unknown";
+  const blocked = state === "mismatch" || state === "workspace_changed";
   return `Identity: ${acc.identity_email}${
     acc.identity_workspace ? ` · workspace ${String(acc.identity_workspace).slice(0, 8)}` : ""
-  } · ${state.replace("_", " ")}`;
+  } · ${blocked ? `identity blocked (${state.replace("_", " ")})` : state.replace("_", " ")}${expectedHint}`;
 }
 
 function autoLoginStateText(configured) {

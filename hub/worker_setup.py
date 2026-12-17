@@ -64,6 +64,9 @@ def ensure_worker_copy(ctx: SetupContext, acc: Mapping[str, Any]) -> Path:
     return worker
 
 
+# OS/runtime variables only: never add a Hub secret (APP_SECRET, ADMIN_PASSWORD,
+# AGENT_API_KEY, DATABASE_URL, ...) or an account credential here. Per-account
+# auto-login values are injected explicitly by worker_env() below.
 WORKER_ENV_ALLOWLIST = frozenset(
     {
         "PATH",

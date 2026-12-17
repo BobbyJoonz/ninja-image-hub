@@ -31,8 +31,42 @@ CERTAIN_GATEWAY_FAILURE_KINDS: frozenset[str] = frozenset(
         # The requested conversation could not be opened (404) — deterministic, nothing
         # was submitted to the model, so a quality fallback to a real edit is safe.
         "conversation_not_found",
+        # Playwright could not launch/keep the browser (500 server_error with a
+        # browserType.launch / "Target page, context or browser has been closed" body).
+        # The request never reached the provider, so it is a certain pre-send failure.
+        "browser_launch_failed",
     }
 )
+
+# Operator guidance for the gateway login blockers surfaced as ``session_blocker``.
+# Persian, because the operator-facing docs are Persian; UI labels stay in English.
+BLOCKER_GUIDANCE: dict[str, str] = {
+    "device_verification": (
+        "OpenAI تأیید ایمیل (e-mail verification) را خواسته است — در صفحهٔ ورود "
+        "«Continue with password» را بزنید یا ایمیل را تأیید کنید"
+    ),
+    "mfa_required": (
+        "کد 2FA خواسته یا رد شده است — رمز TOTP ذخیره‌شده را بررسی کنید "
+        "یا MFA را در صفحهٔ ورود کامل کنید"
+    ),
+    "cloudflare_challenge": "چالش Cloudflare — /login را باز کنید و آن را دستی کامل کنید",
+    "credentials_rejected": (
+        "ایمیل/رمز ذخیره‌شده رد شد — اطلاعات ورود خودکار (auto-login) را به‌روزرسانی کنید"
+    ),
+    "session_unverifiable": (
+        "نشست تأیید نشد — «Refresh status» را بزنید یا دوباره وارد شوید"
+    ),
+}
+
+BLOCKER_GUIDANCE_GENERIC: str = (
+    "علت مسدود بودن ورود مشخص نیست — صفحهٔ /login را باز کنید و وضعیت را بررسی کنید"
+)
+
+
+def blocker_guidance(blocker: str | None) -> str:
+    """Short operator hint for a login blocker; unknown/empty falls back to generic."""
+    normalized = str(blocker or "").strip().lower()
+    return BLOCKER_GUIDANCE.get(normalized, BLOCKER_GUIDANCE_GENERIC)
 
 
 class GatewayFailure(TypedDict):
@@ -62,6 +96,16 @@ def parse_gateway_failure(status: int, data: object) -> GatewayFailure:
         kind = "image_generation_failed"
     if kind in {"", "server_error"} and "no new image was generated" in message.lower():
         kind = "no_new_image"
+    if kind in {"", "server_error"} and message:
+        lowered_message = message.lower()
+        if (
+            "browsertype.launch" in lowered_message
+            or "browser has been closed" in lowered_message
+            or "target page, context or browser has been closed" in lowered_message
+        ):
+            # Playwright launch/close failure: nothing was sent upstream, so the Hub can
+            # mark the job failed (safe to re-submit) instead of unknown.
+            kind = "browser_launch_failed"
     if not kind and message:
         lowered = message.lower()
         if "page did not load" in lowered or "content failed to load" in lowered:

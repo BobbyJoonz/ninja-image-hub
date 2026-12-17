@@ -3,10 +3,122 @@ import re
 import threading
 import uuid
 from collections import defaultdict
+from datetime import datetime, timezone
 from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from .schemas import GenerateBody, ResolveBody
+
+
+IDENTITY_BLOCKED_STATES = ("mismatch", "workspace_changed")
+
+
+def _queue_unavailable():
+    return "unknown", "Queue reason unavailable."
+
+
+def _cooldown_active(value):
+    """True when ``cooldown_until`` is a timestamp in the future (malformed = not active)."""
+    if not value:
+        return False
+    try:
+        until = datetime.fromisoformat(str(value).strip())
+    except (TypeError, ValueError):
+        return False
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=timezone.utc)
+    return until > datetime.now(timezone.utc)
+
+
+def queue_reason(ctx, row):
+    """Why a queued job is still waiting, computed from the same gates dispatch uses.
+
+    Order mirrors the dispatcher and the operator's mental model: global switches first,
+    then account gates (paused / identity blocked / worker stopped) before a cooldown,
+    then worker readiness and finally capacity. ``ctx`` may be minimal in tests, so every
+    external lookup is guarded and an unanswerable state falls back to ``unknown``.
+    """
+    try:
+        if row.get("status") != "queued":
+            return None, None
+        aid = row.get("account_id")
+
+        setting = getattr(ctx, "setting", None)
+        if not callable(setting):
+            return _queue_unavailable()
+        try:
+            dispatch_paused = setting("dispatch_paused")
+        except Exception:
+            return _queue_unavailable()
+        if dispatch_paused:
+            return (
+                "dispatch_paused",
+                "Dispatch is paused in Settings; queued jobs wait until it is resumed.",
+            )
+        if getattr(ctx, "disk_low", False):
+            return (
+                "disk_low",
+                "Disk space is low; new dispatch is paused until space is freed.",
+            )
+        query = getattr(ctx, "query_account", None)
+        if not callable(query):
+            return _queue_unavailable()
+        try:
+            acc = query(aid)
+        except Exception:
+            return _queue_unavailable()
+        if not acc or acc.get("archived_at"):
+            return (
+                "account_archived",
+                "Account is missing or archived; restore it before jobs can dispatch.",
+            )
+        if not acc.get("dispatch_enabled", 1):
+            return (
+                "account_paused",
+                "Account queue dispatch is paused; resume it to dispatch queued jobs.",
+            )
+        identity_state = acc.get("identity_state")
+        if identity_state in IDENTITY_BLOCKED_STATES:
+            if identity_state == "workspace_changed":
+                text = (
+                    "Identity blocked: the signed-in workspace changed; "
+                    "confirm the right account in Details."
+                )
+            else:
+                text = (
+                    "Identity blocked: the signed-in e-mail does not match the expected "
+                    "account; confirm the right account in Details."
+                )
+            return "identity_blocked", text
+        process_state = getattr(ctx, "process_state", None)
+        if not callable(process_state):
+            return _queue_unavailable()
+        try:
+            worker_state = process_state(acc)
+        except Exception:
+            return _queue_unavailable()
+        if worker_state != "running":
+            return (
+                "worker_stopped",
+                "Worker is not running (stopped); start it to dispatch queued jobs.",
+            )
+        cooldown = acc.get("cooldown_until")
+        if _cooldown_active(cooldown):
+            return "cooldown", f"Account cooldown active until {cooldown}."
+        health = getattr(ctx, "health_cache", None)
+        if not isinstance(health, dict):
+            return _queue_unavailable()
+        if not health.get(aid):
+            return (
+                "worker_starting",
+                "Worker is starting; waiting for the first health check to succeed.",
+            )
+        return (
+            "waiting_capacity",
+            "Waiting for a free dispatch slot or account capacity.",
+        )
+    except Exception:
+        return _queue_unavailable()
 
 
 def queue_image(ctx, body: GenerateBody):
@@ -185,6 +297,7 @@ def serialize_job(ctx, row, agent=False, image_rows=None):
                 },
             }
         ]
+    queue_reason_key, queue_reason_text = queue_reason(ctx, row)
     return {
         k: row.get(k)
         for k in [
@@ -222,6 +335,8 @@ def serialize_job(ctx, row, agent=False, image_rows=None):
             "reference_count",
         ]
     } | {
+        "queue_reason": queue_reason_key,
+        "queue_reason_text": queue_reason_text,
         "images": outputs,
         "image_count": len(outputs),
         "image_url": outputs[0]["url"] if outputs else None,

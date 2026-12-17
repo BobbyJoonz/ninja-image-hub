@@ -18,6 +18,7 @@ PATCH_ORDER = (
     "_patch_settings_probe",
     "_patch_live_view",
     "_patch_launch_args",
+    "_patch_browser_env",
     "_patch_image_failure_detect",
     "_patch_gateway_error_kinds",
     "_patch_fast_prompt_insert",
@@ -56,6 +57,8 @@ PATCH_MARKERS = {
     "refine_no_stale": "ninja:refine-no-stale-extract",
     "password_fallback": "ninja:password-fallback",
     "totp_all_frames": "ninja:totp-all-frames",
+    "totp_all_frames_v2": "ninja:totp-all-frames-v2",
+    "browser_clean_env": "ninja:browser-clean-env",
 }
 
 
@@ -76,6 +79,7 @@ PASSWORD_FALLBACK_V2_JS = _asset("password_fallback_v2.js")
 PASSWORD_FALLBACK_V3_JS = _asset("password_fallback_v3.js")
 PASSWORD_FALLBACK_V5_JS = _asset("password_fallback_v5.js")
 TOTP_ALL_FRAMES_JS = _asset("totp_all_frames.js")
+BROWSER_CLEAN_ENV_JS = _asset("browser_clean_env.js")
 
 
 POPUP_FOLLOW_MARKER = "ninja:popup-follow"
@@ -333,6 +337,92 @@ def _patch_launch_args(worker):
         "}"
     )
     path.write_text(content.replace(old, new, 1), encoding="utf-8")
+    return True
+
+
+BROWSER_CLEAN_ENV_MARKER = "ninja:browser-clean-env"
+
+_BROWSER_ENV_HELPER_RE = re.compile(
+    r"(?ms)^// ninja:browser-clean-env\n.*?^function cleanEnv\(source\) \{\n.*?^}\n"
+)
+
+
+def _patch_browser_env(worker):
+    """Keep gateway secrets out of the environment Playwright hands to Chrome children.
+
+    Playwright launches inherit ``process.env`` unless an explicit ``env`` is passed, so
+    Chrome (and every renderer) used to receive API_KEY / CHATGPT_PASSWORD /
+    CHATGPT_TOTP_SECRET / APP_SECRET and friends from the gateway process. Both launch
+    call sites now pass a filtered copy. Guarded, idempotent and upgrade-aware: an
+    upstream shape change simply skips the patch (fail-open).
+    """
+    path = pathlib.Path(worker) / "src" / "browser.js"
+    if not path.is_file():
+        return False
+    content = path.read_text(encoding="utf-8")
+    initial = content
+    asset = BROWSER_CLEAN_ENV_JS.rstrip()
+
+    if BROWSER_CLEAN_ENV_MARKER in content:
+        content, replaced = _BROWSER_ENV_HELPER_RE.subn(
+            lambda match: asset + "\n", content, count=1
+        )
+        if replaced != 1:
+            return False
+    else:
+        top_anchor = "const os = require('os');\n"
+        if content.count(top_anchor) != 1:
+            return False
+        content = content.replace(top_anchor, top_anchor + "\n" + asset + "\n", 1)
+
+    # Mode 3: default Playwright Chromium launch.
+    launch_anchor = (
+        "  browser = await getChromium().launch({\n"
+        "    headless,\n"
+        "    args: launchArgs(browserEngine()),\n"
+    )
+    launch_at = content.find(launch_anchor)
+    if launch_at == -1:
+        return False
+    launch_end = content.find("  });", launch_at)
+    if launch_end == -1:
+        return False
+    if "env: cleanEnv(process.env)" not in content[launch_at:launch_end]:
+        content = (
+            content[: launch_at + len(launch_anchor)]
+            + "    // ninja:browser-clean-env — do not hand gateway secrets to the browser child.\n"
+            + "    env: cleanEnv(process.env),\n"
+            + content[launch_at + len(launch_anchor) :]
+        )
+
+    # Mode 2: persistent Chrome profile launch.
+    persistent_anchor = (
+        "    context = await getChromium().launchPersistentContext(tmpUserDataDir, {\n"
+    )
+    persistent_at = content.find(persistent_anchor)
+    if persistent_at == -1:
+        return False
+    persistent_end = content.find("    });\n    browser = context;", persistent_at)
+    if persistent_end == -1:
+        return False
+    if "env: cleanEnv(process.env)" not in content[persistent_at:persistent_end]:
+        viewport_anchor = "      viewport: { width: 1280, height: 800 },\n"
+        viewport_at = content.find(viewport_anchor, persistent_at, persistent_end)
+        if viewport_at == -1:
+            return False
+        insert_at = viewport_at + len(viewport_anchor)
+        content = (
+            content[:insert_at]
+            + "      // ninja:browser-clean-env — do not hand gateway secrets to the browser child.\n"
+            + "      env: cleanEnv(process.env),\n"
+            + content[insert_at:]
+        )
+
+    if BROWSER_CLEAN_ENV_MARKER not in content or "function cleanEnv(source)" not in content:
+        return False
+    if content == initial:
+        return False
+    path.write_text(content, encoding="utf-8")
     return True
 
 
@@ -1196,34 +1286,82 @@ def _patch_password_fallback_v5(worker):
 
 
 TOTP_ALL_FRAMES_MARKER = "ninja:totp-all-frames"
+TOTP_ALL_FRAMES_V2_MARKER = "ninja:totp-all-frames-v2"
+
+_TOTP_FIELD_ANCHOR = "async function findCodeField(page) {"
+_TOTP_ASSET_RE = re.compile(
+    r"(?ms)^// ninja:totp-all-frames\n.*?(?=^async function findCodeField\(page\) \{)"
+)
+_TOTP_SINGLE_LEGACY = "  const single = await findSingleField(page);"
+_TOTP_SINGLE_PATCHED = (
+    "  // ninja:totp-all-frames — look in every frame, not just the main one\n"
+    "  const single = await ninjaFindCodeField(page) || await findSingleField(page);"
+)
+_TOTP_SUBMIT_ANCHOR = (
+    "async function submitCode(page, lastField) {\n"
+    "  const buttons = page.locator('button[type=\"submit\"]');"
+)
+_TOTP_SUBMIT_PATCHED = (
+    "async function submitCode(page, lastField, frame) {\n"
+    "  // ninja:totp-all-frames-v2 — submit through the frame that owns the code field.\n"
+    "  if (await ninjaSubmitCode(page, lastField, frame)) return;\n"
+    "  const buttons = page.locator('button[type=\"submit\"]');"
+)
+_TOTP_ENTER_ANCHOR = "  await submitCode(page, found.fields[found.fields.length - 1]);"
+_TOTP_ENTER_PATCHED = (
+    "  // ninja:totp-all-frames-v2 — pass the owning frame through to submitCode.\n"
+    "  await submitCode(page, found.fields[found.fields.length - 1], found.frame);"
+)
 
 
 def _patch_totp_all_frames(worker):
-    """Search all frames for the MFA code field (it can be inside an iframe)."""
+    """Find/fill the MFA code field in any frame, including six-segment inputs.
+
+    v2 extends the v1 all-frames single-field search with six visible maxlength=1
+    inputs in a row and submits through the owning frame (its own submit button, then
+    Enter on the last segment and its form button) instead of only the main frame.
+    v1 copies are upgraded in place; every step is guarded so an upstream restructure
+    leaves the worker untouched (fail-open).
+    """
     path = pathlib.Path(worker) / "src" / "totp-step.js"
     if not path.is_file():
         return False
     content = path.read_text(encoding="utf-8")
+    initial = content
+    asset = TOTP_ALL_FRAMES_JS.rstrip()
+
     if TOTP_ALL_FRAMES_MARKER in content:
+        content, replaced = _TOTP_ASSET_RE.subn(lambda match: asset + "\n\n", content, count=1)
+        if replaced != 1:
+            return False
+    else:
+        if content.count(_TOTP_FIELD_ANCHOR) != 1:
+            return False
+        content = content.replace(_TOTP_FIELD_ANCHOR, asset + "\n\n" + _TOTP_FIELD_ANCHOR, 1)
+
+    if _TOTP_SINGLE_PATCHED not in content:
+        if content.count(_TOTP_SINGLE_LEGACY) != 1:
+            return False
+        content = content.replace(_TOTP_SINGLE_LEGACY, _TOTP_SINGLE_PATCHED, 1)
+
+    if "async function submitCode(page, lastField, frame) {" not in content:
+        if content.count(_TOTP_SUBMIT_ANCHOR) != 1:
+            return False
+        content = content.replace(_TOTP_SUBMIT_ANCHOR, _TOTP_SUBMIT_PATCHED, 1)
+
+    if _TOTP_ENTER_PATCHED not in content:
+        if content.count(_TOTP_ENTER_ANCHOR) != 1:
+            return False
+        content = content.replace(_TOTP_ENTER_ANCHOR, _TOTP_ENTER_PATCHED, 1)
+
+    if (
+        TOTP_ALL_FRAMES_MARKER not in content
+        or TOTP_ALL_FRAMES_V2_MARKER not in content
+        or "ninjaSubmitCode(page, lastField, frame)" not in content
+        or "function frameUrlSafe(" not in content
+    ):
         return False
-    anchor = "async function findCodeField(page) {"
-    if content.count(anchor) != 1:
-        return False
-    content = content.replace(
-        anchor,
-        TOTP_ALL_FRAMES_JS.rstrip() + "\n\n" + anchor,
-        1,
-    )
-    old = "  const single = await findSingleField(page);"
-    if content.count(old) != 1:
-        return False
-    content = content.replace(
-        old,
-        "  // ninja:totp-all-frames — look in every frame, not just the main one\n"
-        "  const single = await ninjaFindCodeField(page) || await findSingleField(page);",
-        1,
-    )
-    if TOTP_ALL_FRAMES_MARKER not in content:
+    if content == initial:
         return False
     path.write_text(content, encoding="utf-8")
     return True

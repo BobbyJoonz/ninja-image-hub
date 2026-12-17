@@ -9,6 +9,80 @@ import { renderLatest } from "./latest_view.js";
 export { chartHasData, renderAnalytics, renderOperations, renderLatest };
 
 export { filterJobs } from "./jobs.js";
+
+export const IDENTITY_BLOCKED_STATES = ["mismatch", "workspace_changed"];
+
+export function identityBlocked(a) {
+  return Boolean(a) && IDENTITY_BLOCKED_STATES.includes(a.identity_state);
+}
+
+/** dispatch_enabled is an integer 0/1 from the API; never compare it to false. */
+export function dispatchEnabled(a) {
+  if (!a || a.dispatch_enabled === undefined || a.dispatch_enabled === null)
+    return true;
+  return Boolean(Number(a.dispatch_enabled));
+}
+
+function cooldownActive(a) {
+  if (!a || !a.cooldown_until) return false;
+  const until = new Date(a.cooldown_until);
+  return !Number.isNaN(until.getTime()) && until.getTime() > Date.now();
+}
+
+function cooldownLabel(a) {
+  if (!a || !a.cooldown_until) return "";
+  const until = new Date(a.cooldown_until);
+  if (Number.isNaN(until.getTime())) return String(a.cooldown_until);
+  return until.toLocaleString();
+}
+
+function blockedIdentityTitle(a) {
+  const state = String(a.identity_state || "unknown").replace("_", " ");
+  const detected = a.identity_email
+    ? `signed in as ${a.identity_email}`
+    : "no signed-in e-mail detected yet";
+  const expected = a.email_label ? `; expected ${a.email_label}` : "";
+  return `Identity blocked (${state}): ${detected}${expected}. Confirm the right account in Details.`;
+}
+
+function pickDefaultAccount(active) {
+  const usable = (a) => !identityBlocked(a) && dispatchEnabled(a);
+  return (
+    active.find(
+      (a) =>
+        a.runtime === "online" && a.session === "connected" && usable(a),
+    ) ||
+    active.find((a) => a.runtime === "online" && usable(a)) ||
+    active.find((a) => a.runtime === "starting" && usable(a)) ||
+    active.find((a) => a.runtime === "online" && a.session === "connected") ||
+    active.find((a) => a.runtime === "online") ||
+    active.find((a) => a.runtime === "starting") ||
+    active.find(usable) ||
+    active[0]
+  );
+}
+
+function renderGenAccountHint(a) {
+  const hint = $("genAccountHint");
+  if (!hint) return;
+  if (!a) {
+    hint.hidden = true;
+    hint.textContent = "";
+    return;
+  }
+  if (identityBlocked(a)) {
+    hint.hidden = false;
+    hint.textContent = `Heads-up: “${a.name}” is blocked by an identity mismatch. Jobs stay queued until you confirm this is the right account in Details.`;
+    return;
+  }
+  if (!dispatchEnabled(a)) {
+    hint.hidden = false;
+    hint.textContent = `Heads-up: “${a.name}” has queue dispatch paused. New jobs stay queued until you resume the queue.`;
+    return;
+  }
+  hint.hidden = true;
+  hint.textContent = "";
+}
 export function renderAll() {
   const active = S.accounts.filter((a) => !a.archived_at),
     archived = S.accounts.filter((a) => a.archived_at);
@@ -32,8 +106,9 @@ export function renderAll() {
   $("accountList").innerHTML = accountCards(active);
   $("archivedList").innerHTML = accountCards(archived, true);
   $("archivedList").hidden = !$("showArchived").checked;
-  const selected = $("genAccount").value;
-  $("genAccount").innerHTML =
+  const select = $("genAccount");
+  const selected = select.value;
+  select.innerHTML =
     '<option value="">Select an account</option>' +
     active
       .map(
@@ -41,15 +116,20 @@ export function renderAll() {
           `<option value="${a.id}">${esc(a.name)} (${esc(a.session)})</option>`,
       )
       .join("");
-  if (active.some((a) => a.id === selected)) $("genAccount").value = selected;
-  else if (!selected && active.length) {
-    // Convenience: default to a connected account so Generate is one click away.
-    const preferred =
-      active.find((a) => a.session === "connected" && a.runtime === "running") ||
-      active.find((a) => a.session === "connected") ||
-      active[0];
-    $("genAccount").value = preferred.id;
+  let current = active.find((a) => a.id === selected) || null;
+  if (!current && active.length) {
+    // Convenience: prefer an online (then starting) account that can actually dispatch.
+    // account_status reports online/starting/stopped/archived, never "running".
+    current = pickDefaultAccount(active);
+    select.value = current.id;
+  } else if (current) {
+    select.value = current.id;
   }
+  renderGenAccountHint(current);
+  select.onchange = () => {
+    const picked = active.find((a) => a.id === select.value) || null;
+    renderGenAccountHint(picked);
+  };
   const uploadCaps = S.settings.upload_limits;
   if (uploadCaps && $("fileLimits"))
     $("fileLimits").textContent =
@@ -97,13 +177,23 @@ export function accountCards(arr, archived = false) {
         : "— not detected yet";
       const planTone = p ? (p.is_free ? "warn" : "good") : "muted";
       const project = projectLabel(a.project_url);
+      const blocked = identityBlocked(a);
+      const canDispatch = dispatchEnabled(a);
+      const dispatchFact = blocked
+        ? '<span class="chip warn">blocked by identity</span>'
+        : canDispatch
+          ? "dispatching"
+          : "paused";
+      const cooldownChip = cooldownActive(a)
+        ? `<span class="chip warn" title="Cooldown until ${esc(cooldownLabel(a))}">cooldown</span>`
+        : "";
       const buttons = archived
         ? `<button class="small-action accent" data-action="restore" data-id="${a.id}">${uiIcon("restore")} Restore</button><button class="small-action danger" data-action="purge" data-id="${a.id}">${uiIcon("trash")} Delete forever</button>`
         : `<button class="small-action primary-soft" data-action="details" data-id="${a.id}">${uiIcon("logs")} Details</button><button class="small-action" data-action="edit" data-id="${a.id}">${uiIcon("pencil")} Edit</button>${
             a.runtime === "stopped"
               ? `<button class="small-action accent" data-action="start" data-id="${a.id}">${uiIcon("play")} Start</button>`
               : `<button class="small-action" data-action="stop" data-id="${a.id}">${uiIcon("stop")} Stop</button>`
-          }<button class="small-action accent" data-action="login" data-id="${a.id}">${uiIcon("login")} Login</button><details class="action-menu"><summary aria-label="More actions for ${esc(a.name)}" title="More actions">${uiIcon("more")}</summary><div class="action-menu-list"><button class="small-action" data-action="${a.dispatch_enabled ? "pause-dispatch" : "resume-dispatch"}" data-id="${a.id}">${a.dispatch_enabled ? uiIcon("pause") + " Pause queue" : uiIcon("play") + " Resume queue"}</button><button class="small-action" data-action="logs" data-id="${a.id}">${uiIcon("logs")} Logs</button><button class="small-action danger" data-action="archive" data-id="${a.id}">${uiIcon("archive")} Archive</button></div></details>`;
+          }<button class="small-action accent" data-action="login" data-id="${a.id}">${uiIcon("login")} Login</button><details class="action-menu"><summary aria-label="More actions for ${esc(a.name)}" title="More actions">${uiIcon("more")}</summary><div class="action-menu-list"><button class="small-action" data-action="${canDispatch ? "pause-dispatch" : "resume-dispatch"}" data-id="${a.id}">${canDispatch ? uiIcon("pause") + " Pause queue" : uiIcon("play") + " Resume queue"}</button><button class="small-action" data-action="logs" data-id="${a.id}">${uiIcon("logs")} Logs</button><button class="small-action danger" data-action="archive" data-id="${a.id}">${uiIcon("archive")} Archive</button></div></details>`;
       return `<article class="account-card" data-account="${a.id}">
         <div class="account-top">
           <div class="account-icon">${uiIcon("account")}</div>
@@ -111,14 +201,14 @@ export function accountCards(arr, archived = false) {
             <div class="account-name">${esc(a.name)}</div>
             <div class="account-email">${esc(a.email_label || "No email label")}</div>
           </div>
-          <div class="account-pill"><span class="pill ${esc(a.runtime)}">● ${esc(a.runtime)}</span><span class="pill ${esc(a.session)}">${esc(a.session)}</span></div>
+          <div class="account-pill"><span class="pill ${esc(a.runtime)}">● ${esc(a.runtime)}</span><span class="pill ${esc(a.session)}">${esc(a.session)}</span>${cooldownChip}</div>
         </div>
         <dl class="account-facts">
           <div class="account-fact"><dt>Plan</dt><dd><span class="chip ${planTone}">${esc(planText)}</span></dd></div>
-          <div class="account-fact"><dt>Parallel</dt><dd>${a.parallel_limit || 1} job(s) · ${a.dispatch_enabled ? "dispatching" : "paused"}</dd></div>
+          <div class="account-fact"><dt>Parallel</dt><dd>${a.parallel_limit || 1} job(s) · ${dispatchFact}</dd></div>
           <div class="account-fact"><dt>Project</dt><dd>${esc(project)}</dd></div>
           <div class="account-fact"><dt>Login</dt><dd>${a.auto_login_configured ? "Auto-login saved" : "Manual / remote"}${a.session_blocker ? ` · <span class="chip warn">${esc(a.session_blocker)}</span>` : ""}</dd></div>
-          <div class="account-fact"><dt>Identity</dt><dd>${identityChip(a)}</dd></div>
+          <div class="account-fact"><dt>Identity</dt><dd>${identityChip(a)}${a.identity_email && a.identity_email !== a.email_label ? ` <span class="fine-print">detected: ${esc(a.identity_email)}</span>` : ""}</dd></div>
         </dl>
         <div class="account-buttons">${buttons}</div>
       </article>`;
@@ -128,10 +218,18 @@ export function accountCards(arr, archived = false) {
 
 function identityChip(a) {
   const state = a.identity_state || "unknown";
+  if (identityBlocked(a))
+    return `<span class="chip warn" title="${esc(blockedIdentityTitle(a))}">identity blocked</span>`;
   if (state === "verified" || state === "confirmed")
     return `<span class="chip good">${state}${a.identity_email ? ` · ${esc(a.identity_email)}` : ""}</span>`;
-  if (state === "mismatch" || state === "workspace_changed")
-    return `<span class="chip warn">${state.replace("_", " ")} — confirm it</span>`;
+  if (a.identity_email) {
+    // A detected e-mail with state "unknown" means there was no expected address to
+    // compare against (or the check never ran) — do not claim it was never checked.
+    const hint = a.email_label
+      ? `detected ${a.identity_email}; expected ${a.email_label}`
+      : "No expected e-mail set: add an e-mail label or auto-login e-mail to verify identity.";
+    return `<span class="chip muted" title="${esc(hint)}">not verified · ${esc(a.identity_email)}</span>`;
+  }
   return '<span class="chip muted">not checked yet</span>';
 }
 
@@ -220,7 +318,11 @@ export function renderJobs() {
                   : ""
               }</span>`
             : "";
-          return `<tr><td data-label="JOB / PROMPT"><div class="job-prompt" title="${esc(j.prompt)}">${esc(trunc(j.prompt, 90))}</div><div class="job-id">${esc(j.id.slice(0, 8))}${j.reference_count ? " · " + j.reference_count + " ref image(s)" : ""}</div></td><td data-label="ACCOUNT">${esc(map[j.account_id] || "Deleted account")}</td><td data-label="STATUS">${statusPill(j.status)}<div class="job-id">${j.image_count || 0}/${j.n || 1} images</div>${resolution}${effortBadge(j)}${qualityBadge(j)}</td><td data-label="CREATED">${esc(new Date(j.created_at).toLocaleString())}</td><td data-label="OUTPUT">${j.image_url ? `<a href="${j.image_url}" target="_blank" rel="noopener">${uiIcon("external")} View ${j.image_count || 1} image(s)</a>` : esc(trunc(j.error || "—", 60))}</td><td data-label="ACTION">${action}</td></tr>`;
+          const queueReason =
+            j.status === "queued"
+              ? `<span class="fine-print" title="${esc(j.queue_reason_text || j.queue_reason || "Queued; reason not reported")}">${esc(j.queue_reason_text || j.queue_reason || "waiting for dispatch")}</span>`
+              : "";
+          return `<tr><td data-label="JOB / PROMPT"><div class="job-prompt" title="${esc(j.prompt)}">${esc(trunc(j.prompt, 90))}</div><div class="job-id">${esc(j.id.slice(0, 8))}${j.reference_count ? " · " + j.reference_count + " ref image(s)" : ""}</div></td><td data-label="ACCOUNT">${esc(map[j.account_id] || "Deleted account")}</td><td data-label="STATUS">${statusPill(j.status)}${queueReason}<div class="job-id">${j.image_count || 0}/${j.n || 1} images</div>${resolution}${effortBadge(j)}${qualityBadge(j)}</td><td data-label="CREATED">${esc(new Date(j.created_at).toLocaleString())}</td><td data-label="OUTPUT">${j.image_url ? `<a href="${j.image_url}" target="_blank" rel="noopener">${uiIcon("external")} View ${j.image_count || 1} image(s)</a>` : esc(trunc(j.error || "—", 60))}</td><td data-label="ACTION">${action}</td></tr>`;
         })
         .join("")
     : `<tr><td colspan="6" class="jobs-empty">${

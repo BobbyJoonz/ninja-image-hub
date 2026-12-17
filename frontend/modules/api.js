@@ -1,5 +1,49 @@
 import { S } from "./state.js";
 
+const FIELD_LOC_PREFIXES = new Set(["body", "query", "path", "header", "cookie"]);
+
+function fieldName(item) {
+  if (!item || !Array.isArray(item.loc)) return "";
+  const parts = item.loc.filter((part, index) => !(index === 0 && FIELD_LOC_PREFIXES.has(part)));
+  return parts.join(".");
+}
+
+/** FastAPI 422 bodies carry `detail` as an array; render "field: message" text. */
+function normalizeErrorDetail(detail, fallback = "Request failed") {
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (item && typeof item === "object") {
+          const field = fieldName(item);
+          const message = item.msg || item.message || JSON.stringify(item);
+          return field ? `${field}: ${message}` : String(message);
+        }
+        return String(item);
+      })
+      .filter((part) => part && part !== "undefined");
+    if (parts.length) return parts.join("; ");
+    return fallback;
+  }
+  if (typeof detail === "string" && detail) return detail;
+  if (detail && typeof detail === "object") {
+    const message = detail.msg || detail.message;
+    if (message) return String(message);
+    return JSON.stringify(detail);
+  }
+  return fallback;
+}
+
+function fieldErrorsFromDetail(detail) {
+  if (!Array.isArray(detail)) return [];
+  return detail
+    .filter((item) => item && typeof item === "object")
+    .map((item) => ({
+      field: fieldName(item),
+      message: String(item.msg || item.message || ""),
+    }))
+    .filter((item) => item.message);
+}
+
 async function handleResponse(response, path) {
   let data;
   try {
@@ -7,13 +51,20 @@ async function handleResponse(response, path) {
   } catch {
     data = { detail: "Unexpected server response." };
   }
+  const payload = data && typeof data === "object" ? data : {};
   if (response.status === 401 && path !== "/api/auth/login") {
     document.dispatchEvent(new Event("session-expired"));
-    throw Error("Session expired. Please sign in.");
+    const error = Error("Session expired. Please sign in.");
+    error.status = 401;
+    throw error;
   }
   if (!response.ok) {
-    const detail = data.detail || data.error || "Request failed";
-    throw Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    const detail = payload.detail ?? payload.error ?? "Request failed";
+    const error = Error(normalizeErrorDetail(detail));
+    error.status = response.status;
+    error.detail = detail;
+    error.fieldErrors = fieldErrorsFromDetail(detail);
+    throw error;
   }
   return data;
 }

@@ -4,6 +4,7 @@ from . import plans
 import psutil
 
 from .accounts import _expected_identity_email, _identity_state, read_auto_login
+from .gateway_errors import blocker_guidance
 
 from .worker_process import (  # re-exported: one import surface for the runtime/tests
     WORKER_ENV_ALLOWLIST,
@@ -274,14 +275,18 @@ def account_status(ctx, acc):
             "display": None,
         }
     snapshot = ctx.session_snapshot(acc)
-    return {
+    blocker = snapshot.get("blocker")
+    status = {
         "runtime": "online",
         "session": snapshot["state"],
-        "session_blocker": snapshot.get("blocker"),
+        "session_blocker": blocker,
         "memory_mb": ctx.worker_rss_mb(acc["id"]),
         "restart_required": drift,
         "display": worker_display(ctx, acc),
     }
+    if blocker:
+        status["session_blocker_hint"] = blocker_guidance(blocker)
+    return status
 
 
 

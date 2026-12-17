@@ -699,6 +699,7 @@
                   <label for="genAccount">GENERATE WITH</label
                   ><select id="genAccount" required>
                     <option value="">Select an account</option></select
+                  ><p class="fine-print" id="genAccountHint" hidden></p
                   ><label for="genPrompt">YOUR PROMPT</label
                   ><textarea
                     id="genPrompt"
@@ -1034,12 +1035,23 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
           id="accEmail"
           maxlength="160"
           placeholder="name@example.com"
-        /><label for="accProject">ChatGPT project URL (optional)</label
+          aria-describedby="accEmailHint"
+        />
+        <p class="fine-print" id="accEmailHint">
+          Expected account e-mail; used to detect the wrong signed-in account.
+          The auto-login e-mail wins when set.
+        </p>
+        <label for="accProject">ChatGPT project URL (optional)</label
         ><input
           id="accProject"
           maxlength="500"
           placeholder="https://chatgpt.com/g/g-p-.../project"
+          aria-describedby="accProjectHint"
         />
+        <p class="fine-print" id="accProjectHint">
+          Format: https://chatgpt.com/g/g-p-.../project — no query string,
+          fragment, port or other host. A wrong format is rejected before saving.
+        </p>
         <p class="fine-print">
           Create a ChatGPT project named “Ninja Image Hub”, open it and paste the
           address-bar URL here. New generations for this account then appear inside
@@ -1069,6 +1081,7 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
           ><input id="accAutostart" type="checkbox" /> Automatically start this
           account when the panel runs</label
         >
+        <p class="error-text" id="accountFormError" role="alert" hidden></p>
         <div class="modal-actions">
           <button type="button" class="btn secondary" id="cancelModal2">
             Cancel</button

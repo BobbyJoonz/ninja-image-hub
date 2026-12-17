@@ -2,8 +2,17 @@ import { S } from "./state.js";
 import { $, toast } from "./dom.js";
 import { api } from "./api.js";
 import { renderAll, renderGallery } from "./views.js";
+
+function closeOpenDialogs() {
+  if (typeof document.querySelectorAll !== "function") return;
+  document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+}
+
 export function showAuth() {
   S.csrf = "";
+  S.accounts = [];
+  S.jobs = [];
+  closeOpenDialogs();
   $("authScreen").hidden = false;
   $("app").hidden = true;
   clearInterval(S.poll);
@@ -72,28 +81,87 @@ export function switchView(name) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 let pendingRefresh = null;
+let lastRefreshFailure = "";
+const REFRESH_ENDPOINTS = [
+  ["overview", "/api/overview"],
+  ["accounts", "/api/accounts"],
+  ["jobs", "/api/jobs?limit=100"],
+  ["settings", "/api/settings"],
+  ["queue", "/api/queue"],
+  ["control", "/api/control"],
+];
 export function refreshData(showToast = false) {
   if (pendingRefresh) return pendingRefresh;
   pendingRefresh = (async () => {
-    const [overview, accounts, jobs, settings, queue, control] =
-      await Promise.all([
-        api("/api/overview"),
-        api("/api/accounts"),
-        api("/api/jobs?limit=100"),
-        api("/api/settings"),
-        api("/api/queue"),
-        api("/api/control"),
-      ]);
-    Object.assign(S, { overview, accounts, jobs, settings, queue, control });
-    if (S.view === "analytics" || !S.analytics.series)
-      S.analytics = await api("/api/analytics?hours=" + S.analyticsHours);
-    if (S.view === "operations")
-      S.audit = await api("/api/control/audit?limit=12");
+    // One broken endpoint must not hide the others: settle every core request, then
+    // render whatever succeeded. Auth failures are handled by showAuth (401 -> session-
+    // expired event), so stale/partial data is never painted after a logout.
+    const settled = await Promise.allSettled(
+      REFRESH_ENDPOINTS.map(([, path]) => api(path)),
+    );
+    const fresh = {};
+    const failures = [];
+    settled.forEach((result, index) => {
+      const [key, path] = REFRESH_ENDPOINTS[index];
+      if (result.status === "fulfilled") fresh[key] = result.value;
+      else
+        failures.push({
+          key,
+          path,
+          status: result.reason && result.reason.status,
+          message: (result.reason && result.reason.message) || "Request failed",
+        });
+    });
+    if (failures.some((failure) => failure.status === 401)) {
+      // api.js already dispatched session-expired; calling showAuth here as well keeps
+      // the state clean even when no listener is wired (e.g. unit tests).
+      showAuth();
+      return;
+    }
+    Object.assign(S, fresh);
+    if (S.view === "analytics" || !S.analytics.series) {
+      try {
+        S.analytics = await api("/api/analytics?hours=" + S.analyticsHours);
+      } catch (err) {
+        failures.push({
+          key: "analytics",
+          path: "/api/analytics",
+          status: err.status,
+          message: err.message,
+        });
+      }
+    }
+    if (S.view === "operations") {
+      try {
+        S.audit = await api("/api/control/audit?limit=12");
+      } catch (err) {
+        failures.push({
+          key: "audit",
+          path: "/api/control/audit",
+          status: err.status,
+          message: err.message,
+        });
+      }
+    }
     renderAll();
     // First successful refresh ends the skeleton phase (Bundle B).
     document.body.classList.remove("booting");
     const overviewAccounts = $("overviewAccounts");
     if (overviewAccounts) overviewAccounts.setAttribute("aria-busy", "false");
+    if (failures.length) {
+      const summary = failures.map((failure) => failure.key).join(", ");
+      // Polling every 7.5s must not spam the same error toast; a changed failure set or a
+      // manual refresh surfaces it immediately.
+      if (showToast || summary !== lastRefreshFailure) {
+        toast(
+          `Some data could not be refreshed (${summary}): ${failures[0].message}`,
+          true,
+        );
+        lastRefreshFailure = summary;
+      }
+      return;
+    }
+    lastRefreshFailure = "";
     if (showToast) toast("Everything is up to date.");
   })().finally(() => {
     pendingRefresh = null;

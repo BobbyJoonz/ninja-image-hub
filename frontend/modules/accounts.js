@@ -1,7 +1,11 @@
 import { S } from "./state.js";
 import { $, esc, toast } from "./dom.js";
 import { api } from "./api.js";
-import { projectLabel } from "./views.js";
+import {
+  projectLabel,
+  identityBlocked,
+  dispatchEnabled,
+} from "./views.js";
 import { refreshData, switchView } from "./controller.js";
 import { initLoginDialog, openLoginDialog } from "./account_login.js";
 import { initResolveDialog, openResolveDialog } from "./resolve_dialog.js";
@@ -21,14 +25,31 @@ function detailRow(label, valueHtml) {
   return `<div class="detail-row"><span class="detail-label">${label}</span><span class="detail-value">${valueHtml}</span></div>`;
 }
 
+function clearAccountFormError() {
+  const el = $("accountFormError");
+  if (!el) return;
+  el.textContent = "";
+  el.hidden = true;
+}
 
-function identityStateChip(state) {
+function identityStateChip(state, a) {
   state = state || "unknown";
   if (state === "verified" || state === "confirmed")
     return `<span class="chip good">${esc(state)}</span>`;
   if (state === "mismatch" || state === "workspace_changed")
-    return `<span class="chip warn">${esc(state.replace("_", " "))}</span>`;
+    return `<span class="chip warn">identity blocked</span> <span class="fine-print">${esc(state.replace("_", " "))}</span>`;
+  if (a && a.identity_email)
+    return '<span class="chip muted">not verified</span> <span class="fine-print">no expected e-mail set</span>';
   return '<span class="chip muted">not checked yet</span>';
+}
+
+function cooldownDetail(a) {
+  if (!a.cooldown_until) return "—";
+  const until = new Date(a.cooldown_until);
+  if (Number.isNaN(until.getTime())) return esc(String(a.cooldown_until));
+  if (until.getTime() > Date.now())
+    return `<span class="chip warn">cooldown active until ${esc(until.toLocaleString())}</span>`;
+  return `<span class="fine-print">expired ${esc(until.toLocaleString())}</span>`;
 }
 
 function planSourceText(plan) {
@@ -76,6 +97,14 @@ export function openAccountDetails(id) {
   detailsAccountId = id;
   $("accountDetailsTitle").textContent = a.name;
   const plan = a.plan || null;
+  const blocked = identityBlocked(a);
+  const detectedEmail = a.identity_email ? esc(a.identity_email) : "not checked yet";
+  const expectedHint = a.email_label
+    ? `<div class="fine-print">expected: ${esc(a.email_label)}</div>`
+    : "";
+  const confirmAttrs = a.identity_email
+    ? ' title="Confirm this is the intended account"'
+    : ' disabled title="Verify the account first: no signed-in e-mail detected yet"';
   $("accountDetailsBody").innerHTML = `
     <div class="detail-grid">
       <section class="detail-section">
@@ -92,13 +121,13 @@ export function openAccountDetails(id) {
       </section>
       <section class="detail-section">
         <h3>Identity</h3>
-        ${detailRow("Signed-in e-mail", a.identity_email ? esc(a.identity_email) : "not checked yet")}
+        ${detailRow("Signed-in e-mail", `${detectedEmail}${expectedHint}`)}
         ${detailRow("Workspace", a.identity_workspace ? `<code>${esc(String(a.identity_workspace).slice(0, 8))}</code>` : "—")}
         ${detailRow("Checked", a.identity_checked_at ? esc(fmtDay(a.identity_checked_at)) : "never")}
-        ${detailRow("State", identityStateChip(a.identity_state))}
+        ${detailRow("State", identityStateChip(a.identity_state, a))}
         <div class="detail-actions detail-actions-inline">
           <button type="button" class="btn secondary btn-small" data-detail-action="verify-identity">Verify now</button>
-          <button type="button" class="btn secondary btn-small" data-detail-action="confirm-identity">This is the right account</button>
+          <button type="button" class="btn secondary btn-small" data-detail-action="confirm-identity"${confirmAttrs}>This is the right account</button>
         </div>
       </section>
       <section class="detail-section detail-section-wide">
@@ -106,8 +135,8 @@ export function openAccountDetails(id) {
         ${detailRow("Status", `<span class="pill ${esc(a.runtime)}">● ${esc(a.runtime)}</span>`)}
         ${detailRow("Memory", a.memory_mb == null ? "—" : esc(`${a.memory_mb} MiB`))}
         ${detailRow("Parallel jobs", esc(String(a.parallel_limit || 1)))}
-        ${detailRow("Dispatch", a.dispatch_enabled ? "on" : "paused")}
-        ${detailRow("Cooldown", a.cooldown_until ? esc(a.cooldown_until) : "—")}
+        ${detailRow("Dispatch", blocked ? '<span class="chip warn">blocked by identity</span>' : dispatchEnabled(a) ? "on" : "paused")}
+        ${detailRow("Cooldown", cooldownDetail(a))}
         ${detailRow("Autostart", a.autostart ? "on" : "off")}
         ${detailRow("Display", a.display ? `<code>${esc(a.display)}</code>` : "—")}
         ${detailRow("Restart required", a.restart_required ? '<span class="chip warn">yes</span>' : "no")}
@@ -143,6 +172,13 @@ async function detailAction(action) {
       return openAccountDetails(detailsAccountId);
     }
     if (action === "confirm-identity") {
+      if (!acc || !acc.identity_email) {
+        toast(
+          "Verify the account identity first: no signed-in e-mail has been detected yet.",
+          true,
+        );
+        return;
+      }
       await api(`/api/accounts/${detailsAccountId}/identity/confirm`, {
         method: "POST",
       });
@@ -204,7 +240,15 @@ function statusChips(acc) {
   }
   if (acc.project_url) chips.push('<span class="chip muted">project</span>');
   if (acc.auto_login_configured) chips.push('<span class="chip muted">auto-login</span>');
-  if (acc.dispatch_enabled === false)
+  if (identityBlocked(acc)) {
+    chips.push('<span class="chip warn">identity blocked</span>');
+  } else if (
+    acc.identity_state === "verified" ||
+    acc.identity_state === "confirmed"
+  ) {
+    chips.push(`<span class="chip good">identity ${esc(acc.identity_state)}</span>`);
+  }
+  if (!dispatchEnabled(acc))
     chips.push('<span class="chip muted">dispatch paused</span>');
   return chips.join("");
 }
@@ -322,6 +366,7 @@ export async function onAccountAction(action, id) {
 
 export function openAdd() {
   S.editingAccountId = null;
+  clearAccountFormError();
   $("addForm").reset();
   $("accAutostart").checked = false;
   $("accParallel").value = "2";
@@ -340,6 +385,7 @@ export function openEdit(id) {
   const a = S.accounts.find((x) => x.id === id);
   if (!a) return;
   S.editingAccountId = id;
+  clearAccountFormError();
   $("addForm").reset();
   $("accName").value = a.name;
   $("accEmail").value = a.email_label || "";

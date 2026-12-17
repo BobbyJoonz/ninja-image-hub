@@ -1,8 +1,10 @@
+import getpass
 import json
 import os
 import re
 import secrets
 import shutil
+import subprocess
 import threading
 import uuid
 from urllib.parse import urlsplit
@@ -18,6 +20,44 @@ IDENTITY_BLOCKED_STATES = ("mismatch", "workspace_changed")
 
 def _auto_login_path(ctx, account_id):
     return ctx.DATA / "accounts" / account_id / AUTO_LOGIN_FILENAME
+
+
+def _restrict_file_permissions(path, directory: bool = False) -> None:
+    """Best-effort owner-only permissions for credentials and the account directory.
+
+    On POSIX ``chmod`` 0600/0700 is enough. On Windows ``os.chmod`` only toggles the
+    read-only bit, so the file would keep inheriting the account directory's ACL; there
+    we run ``icacls`` (no shell, 5 s timeout) to remove inheritance and grant full
+    control to the current user only. Never raises and never logs the command or its
+    output: a missing/broken ``icacls`` must not stop credentials from being saved.
+    The command line carries only a path, never an e-mail, password or TOTP secret.
+    """
+    try:
+        if os.name != "nt":
+            os.chmod(path, 0o700 if directory else 0o600)
+            return
+        user = (os.getenv("USERNAME") or "").strip()
+        if not user:
+            try:
+                user = (getpass.getuser() or "").strip()
+            except Exception:
+                user = ""
+        if not user:
+            return
+        subprocess.run(
+            [
+                "icacls",
+                str(path),
+                "/inheritance:r",
+                "/grant:r",
+                f"{user}:(F)",
+            ],
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+    except Exception:
+        pass
 
 
 def read_auto_login(ctx, account_id):
@@ -97,6 +137,7 @@ def set_auto_login(ctx, account_id, body: AutoLoginBody):
         stored_totp = previous if re.fullmatch(r"[A-Z2-7]{16,64}", previous) else ""
     folder = ctx.DATA / "accounts" / account_id
     folder.mkdir(parents=True, exist_ok=True)
+    _restrict_file_permissions(folder, directory=True)
     path = _auto_login_path(ctx, account_id)
     temporary = folder / (AUTO_LOGIN_FILENAME + ".tmp")
     payload = {
@@ -106,15 +147,9 @@ def set_auto_login(ctx, account_id, body: AutoLoginBody):
         "updated_at": ctx.now(),
     }
     temporary.write_text(json.dumps(payload), encoding="utf-8")
-    try:
-        os.chmod(temporary, 0o600)
-    except OSError:
-        pass
+    _restrict_file_permissions(temporary)
     os.replace(temporary, path)
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    _restrict_file_permissions(path)
     ctx.record_audit(
         "account.auto_login", {"account_id": account_id, "has_totp": bool(stored_totp)}
     )
@@ -408,7 +443,9 @@ def add_account(ctx, body: AccountBody):
     }
     with ctx.engine.begin() as c:
         c.execute(ctx.accounts.insert().values(**acc))
-    (ctx.DATA / "accounts" / aid).mkdir(parents=True, exist_ok=True)
+    folder = ctx.DATA / "accounts" / aid
+    folder.mkdir(parents=True, exist_ok=True)
+    _restrict_file_permissions(folder, directory=True)
     if acc["autostart"] and ctx.runtime_installed():
         ctx.start_worker_async(acc)
     return ctx.safe_account(acc)

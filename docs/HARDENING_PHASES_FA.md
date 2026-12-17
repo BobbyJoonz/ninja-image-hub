@@ -172,12 +172,12 @@
 | فاز | وضعیت | یادداشت |
 |---|---|---|
 | P0 | تقریباً کامل | baseline commit (`6b09467`)؛ README رفع شد؛ پنل بالا؛ REPORT و seal مانده |
-| P1 | ✅ کامل (موج ۱ + ممیزی موج ۲) | گیت هویت، verified مشروط، رفرش پس از auto-login، یکتایی، project URL سخت، purge overlay؛ ۴۴ تست |
-| P2 | بخش‌های P1 انجام؛ صف/UX مانده | موج ۲: رقابت DELETE/resolve، requeue `queue_full`، رد ترکیب independent+quality، ثبت skip؛ دلایل صف و UX هنوز نیست |
-| P3 | ✅ هسته (موج ۲) | fallback فقط برای شکست قطعی، پچ `refine_no_stale`، scope متن، رد هش نامعلوم، Overlay غیرخاموش، کیفیت چندتصویری؛ باقی: نمره per-image، collectHubGallery scroll، ready-image fast path |
-| P4 | بخشی | TOTP با فیلد خالی حفظ می‌شود + خطای فایل خراب؛ باقی: تست ثبت‌شدهٔ انقضا، تاکسونومی blocker، TOTP سگمنتی iframe |
-| P5 | بخش ۱ | doctor از DB زنده و marker کامل؛ باقی: طبقه‌بندی `browserType.launch`، reclaim/race، RAM زنده |
-| P6 | در انتظار | ویندوز ACL/DPAPI، env فرزندان مرورگر، لاگ frame.url، rate-limit ورود، بکاپ |
+| P1 | ✅ کامل (موج ۱ + ۲) | گیت هویت، verified مشروط، رفرش پس از auto-login، یکتایی، project URL سخت، purge overlay؛ ۴۴ تست |
+| P2 | ✅ هسته + UX (موج ۲/۳) | رقابت DELETE/resolve، requeue `queue_full`، رد ترکیب independent+quality، ثبت skip؛ `queue_reason` سروری + نمایش دلیل صف/هویت مسدود در UI؛ باقی: reaper Job گیر در `running` |
+| P3 | ✅ هسته (موج ۲/۳) | fallback فقط برای شکست قطعی، پچ `refine_no_stale`، scope متن، رد هش نامعلوم، Overlay غیرخاموش، کیفیت چندتصویری؛ باقی: نمره per-image، `collectHubGallery` scroll، ready-image fast path |
+| P4 | ✅ بخش عمده (موج ۳) | TOTP خالی حفظ می‌شود + خطای فایل خراب؛ TOTP سگمنتی iframe + submit فریم؛ تاکسونومی `login_blocker` + راهنمای فارسی؛ باقی: اسکریپت تست انقضای ثبت‌شده |
+| P5 | ✅ بخش عمده (موج ۳) | doctor از DB زنده + همهٔ markerها؛ طبقه‌بندی `browserType.launch` قطعی؛ reclaim موجود و تست‌شده؛ RAM وابسته به میزبان |
+| P6 | ✅ بخش عمده (موج ۳) | ACL مالک‌محور ویندوز (icacls) برای `auto-login.json`/پوشه؛ env تمیز برای فرزندان Chrome؛ URL فریم بدون query در لاگ؛ throttling ورود با Retry-After و prune؛ باقی: یادداشت امنیتی بکاپ |
 | P7 | در انتظار | soak، هشدارها، REPORT/seal، بازبینی نهایی |
 
 ---
@@ -202,7 +202,32 @@
 
 **خروجی تست موج ۲:** ۳۲۹+ تست سبز (جزئیات در گزارش کامیت)؛ `node --test` ۶/۶؛ ruff پاک.
 
-### باقی‌ماندهٔ ممیزی (موج ۳)
+### باقی‌ماندهٔ ممیزی (موج ۴)
+- P2: reaper زمان اجرا برای Job گیرکرده در `running` (شکست نوشتن وضعیت نهایی).
+- P3: `collectHubGallery` با scrollIntoView/کلیک عنصری و `first.url` از download؛ ready-image fast path پیش از انتظار Stop/A-B؛ نمرهٔ per-image یا شفافیت batch؛ Quality+Overlay با پرامپت no-text.
+- P4: اسکریپت/تست ثبت‌شدهٔ انقضا (session.json جابه‌جا → auto-login خودکار) و README آن.
+- P6: یادداشت امنیتی و رفتار بکاپ برای `auto-login.json`/session (رمزنگاری یا هشدار و priv).
+- P7: soak ۲۴–۴۸h، شمارنده/هشدارهای `watch.py` برای هویت مسدود و blocker، REPORT/seal/release، بازبینی دشمنانهٔ نهایی.
+
+---
+
+## موج ۳ — انجام‌شده
+
+| یافته | رفع |
+|---|---|
+| دلیل صف نامشخص؛ حساب identity-blocked شبیه blocked نبود | `hub/jobs.py::queue_reason` سروری (`queue_reason`/`queue_reason_text`) برای هر Job صف‌شده + نمایش در جدول Jobs؛ چیپ «identity blocked» و «blocked by identity» در کارت/جزئیات؛ انتخاب حساب Studio بر اساس `online/starting`؛ دکمهٔ confirm فقط با ایمیل تشخیص‌داده‌شده |
+| خطاهای 409/422 گذرا و غیرقابل‌فهم؛ double-submit | `accountFormError` درون‌فرم + فوکوس فیلد مربوطه + غیرفعال‌کردن دکمه حین ارسال + اعتبارسنجی سمت کاربر `project_url`؛ `api.js` خطای آرایه‌ای FastAPI را خوانا می‌کند؛ `refreshData` با `allSettled`؛ `showAuth` دیالوگ‌ها را می‌بندد |
+| TOTP سگمنتی در iframe و submit فریم | `ninja:totp-all-frames-v2`: اسکن ۶ فیلد `maxlength=1` در همهٔ frameها + submit در فریم مالک (یا Enter)؛ upgrade-aware |
+| طبقه‌بندی `browserType.launch` | `browser_launch_failed` در `CERTAIN_GATEWAY_FAILURE_KINDS` با fallback پیام (failed قطعی، بدون retry) |
+| راهنمای `login_blocker` | `blocker_guidance()` فارسی برای device_verification/mfa_required/cloudflare_challenge/credentials_rejected/session_unverifiable + `session_blocker_hint` در `account_status` |
+| env حساس به فرزندان Chrome | پچ `ninja:browser-clean-env` روی `launch`/`launchPersistentContext` با حذف `API_KEY`، `CHATGPT_*`، `APP_SECRET`، `ADMIN_PASSWORD`، `AGENT_API_KEY`، `DATABASE_URL` |
+| لاگ URL خام فریم | `frameUrlSafe()` فقط origin+pathname (بدون query/hash) |
+| امنیت فایل روی ویندوز | `_restrict_file_permissions()`: روی POSIX 0600/0700؛ روی ویندوز `icacls /inheritance:r /grant:r "<user>:(F)"` برای پوشه، tmp و فایل (best-effort، بدون لاگ) |
+| throttle ورود ادمین | ۶ شکست/۶۰۰s، `Retry-After` دقیق، prune و سقف ۱۰۰۰ IP، `unknown` برای بدون client، پاک‌شدن با ورود موفق |
+
+**خروجی تست موج ۳:** `393 passed, 1 skipped` (TEMP روی D: چون C: پر است)؛ `node --test` ۹/۹؛ ruff/node --check/preview parity پاک.
+
+### باقی‌ماندهٔ ممیزی (موج ۳ قدیمی — انجام شد در بالا)
 - P2: شکست نوشتن وضعیت نهایی/Job گیر در `running`؛ دلایل صف و لغو گروهی؛ UI هویت مسدود و دلیل صف؛ Quality+Overlay prompt no-text؛ ready-image fast path پیش از Stop/A-B؛ `collectHubGallery` بدون scrollIntoView و first.url از download.
 - P4: تست خودکار انقضا، تاکسونومی `login_blocker` و متن راهنما، TOTP سگمنتی/iframe و دکمهٔ submit در frame.
 - P5: طبقه‌بندی `browserType.launch` پیش از ارسال، reclaim/پورت، هم‌ترازی RAM.
