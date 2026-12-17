@@ -35,7 +35,10 @@ class Panel:
     def __init__(self, base_url, password, timeout=30):
         self.base_url = str(base_url).rstrip("/")
         self.password = password
-        self.client = httpx.Client(base_url=self.base_url, timeout=timeout)
+        # The panel is local/loopback: never route it through an environment proxy.
+        self.client = httpx.Client(
+            base_url=self.base_url, timeout=timeout, trust_env=False
+        )
         self.headers = {}
 
     def close(self):

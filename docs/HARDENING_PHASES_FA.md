@@ -171,14 +171,14 @@
 
 | فاز | وضعیت | یادداشت |
 |---|---|---|
-| P0 | تقریباً کامل | baseline commit (`6b09467`)؛ README رفع شد؛ پنل بالا؛ REPORT و seal مانده |
+| P0 | ✅ کامل | baseline (`6b09467`)، README، پنل، REPORT و seal؛ در v0.20.0 بازبینی و seal نهایی شد |
 | P1 | ✅ کامل (موج ۱ + ۲) | گیت هویت، verified مشروط، رفرش پس از auto-login، یکتایی، project URL سخت، purge overlay؛ ۴۴ تست |
-| P2 | ✅ کامل (موج ۲/۳/۴) | رقابت DELETE/resolve، requeue `queue_full`، رد ترکیب independent+quality، ثبت skip؛ `queue_reason` سروری + نمایش دلیل صف/هویت مسدود در UI؛ reaper زمان اجرا برای Job گیرکرده در `running` (۱۲۰s → `unknown`) + `_settle_job` با retry محدود |
+| P2 | ✅ کامل (موج ۲/۳/۴/۷) | رقابت DELETE/resolve، requeue `queue_full`، رد ترکیب independent+quality، ثبت skip؛ `queue_reason` سروری + نمایش دلیل صف/هویت مسدود در UI؛ reaper زمان اجرا برای Job گیرکرده در `running` (۱۲۰s → `unknown`) + `_settle_job` با retry محدود؛ TTL ۲۴h پلن (`plan_stale`) + رفع حذف اشتباه اکانت Plus |
 | P3 | ✅ کامل (موج ۲/۳/۴) | fallback فقط برای شکست قطعی، پچ `refine_no_stale`، scope متن، رد هش نامعلوم، Overlay غیرخاموش، کیفیت چندتصویری؛ `collectHubGallery` با scrollIntoView و کلیک post-scroll + تشخیص تصویر اول از download-URL؛ ready-image محافظه‌کار (بدون preview ۵۱۲px/A-B/Stop)؛ Overlay+Quality صریحاً skip؛ نمره per-image هنوز نیست (batch-level) |
-| P4 | ✅ کامل (موج ۳/۴) | TOTP خالی حفظ می‌شود + خطای فایل خراب؛ TOTP سگمنتی iframe + submit فریم؛ تاکسونومی `login_blocker` + راهنمای فارسی؛ تست انقضای نشست به‌صورت دستی تأیید و مستند شد (session.json جابه‌جا → auto-login خودکار → connected) |
-| P5 | ✅ بخش عمده (موج ۳) | doctor از DB زنده + همهٔ markerها؛ طبقه‌بندی `browserType.launch` قطعی؛ reclaim موجود و تست‌شده؛ RAM وابسته به میزبان (گارد ۶۰۰MB) |
+| P4 | ✅ کامل (موج ۳/۴/۷) | TOTP خالی حفظ می‌شود + خطای فایل خراب؛ TOTP سگمنتی iframe + submit فریم؛ تاکسونومی `login_blocker` + راهنمای فارسی؛ چرخهٔ انقضای نشست زنده در ۷۲s با انتخاب خودکار ورک‌اسپیس Personal تأیید شد؛ fallback مودال لاگین unit/JS تست شده (نه زنده) |
+| P5 | ✅ کامل (موج ۳/۷) | doctor از DB زنده + همهٔ markerها؛ طبقه‌بندی `browserType.launch` قطعی؛ reclaim موجود و تست‌شده؛ رفع حلقهٔ idle-reap/supervisor (`idle_stopped` دیگر revive نمی‌شود)؛ vendor با upstream v2.16.11 pin و هات‌فیکس مستند؛ RAM وابسته به میزبان (هشدار محیطی) |
 | P6 | ✅ کامل (موج ۳/۴) | ACL مالک‌محور ویندوز (icacls) برای `auto-login.json`/پوشه؛ env تمیز برای فرزندان Chrome؛ URL فریم بدون query در لاگ؛ throttling ورود با Retry-After و prune؛ بکاپ: `--exclude-credentials`، هشدار اسرار، مجوز آرشیو ۰۶۰۰/ACL |
-| P7 | ✅ بخش عمده (موج ۴) | هشدار `identity_blocked` در watch؛ REPORT/seal؛ **soak ۲۴–۴۸h اجرا نشده** و بازبینی زندهٔ provider محدود است |
+| P7 | 🟡 بخش عمده (موج ۴/۷) | watch/هشدارها، selftest زنده، audit_integrity، browser smoke + axe (۰ تخلف)، coverage ۸۶٫۷۸٪، REPORT/seal/انتشار؛ **soak ۲۴–۴۸h هنوز اجرا نشده** |
 
 ---
 
@@ -354,3 +354,22 @@ workerها Stopped، `dispatch_enabled=0` و `dispatch_paused=true` است؛ ت�
 | شواهد زنده | Thomas Plus: auto-login کامل + انتخاب Personal + `plan=plus/paid` + `identity=verified` + Job `fa5e3772…` completed در ۵۹s با forced Chat؛ حذف خودکار Main/Deen با حفظ تاریخچه |
 
 **تست:** full suite پس از رفع vendor ناقص → **۴۵۹ passed، ۲ skipped**؛ Node ۲۶/۲۶؛ ruff/node/seal پاک.
+
+---
+
+## موج ۷ — سه فاز سخت‌گیرانه (v0.20.0)
+
+| فاز | کارها | شواهد |
+|---|---|---|
+| ۱. زیرساخت و اعتماد | `C:` ۰٫۴۲GB→~۲۰٫۵GB (junction کش‌های HuggingFace/Codex به D:، پاک‌سازی کش ۳۳ پروفایل Chrome، Temp/Update/Logs)؛ vendor pin به upstream `v2.16.11` (`40dca726…`) + ثبت هات‌فیکس محلی `chatgpt.js`؛ نصب مجدد `node_modules` با `npm ci` روی D: | `doctor`: `[PASS] gateway revision`، ۲۴ pass/۱ warn (RAM)؛ `PINNED_COMMIT.txt` + `LOCAL_PATCH_chatgpt_inUserTurn.diff` |
+| ۲. ایمنی و تأیید زنده | رفع حذف اشتباه اکانت Plus (Settings-confirmed Free + retry Settings + None در نبود تأیید؛ supervisor دیگر `idle_stopped` را زنده نمی‌کند)؛ TTL ۲۴h پلن؛ چرخهٔ انقضای نشست زنده؛ Quality Loop زنده (review 10/10 و fault-injected same-chat refine ۹۳s + review دوم ۶۴s)؛ `scripts/selftest.py` | حساب بازیابی‌شده با همان id/تاریخچه؛ selftest زنده **۱۴ PASS/۱ WARN/۰ FAIL**؛ تست‌های جدید `test_plan_policy`/`test_idle_supervision`/`test_selftest` |
+| ۳. ممیزی و انتشار | `scripts/audit_integrity.py`؛ اجرای browser smoke + axe روی پنل زنده؛ coverage gate؛ نسخه `0.20.0` + seal + push | audit زنده **۱۰ PASS/۲ WARN/۰ FAIL**؛ browser smoke: ۸ ویو، axe **۰**، overlap **۰**؛ `482 passed`، coverage **۸۶٫۷۸٪** |
+
+### حادثهٔ واقعی ثبت‌شده (برای آیندگان)
+در `2026-12-17T20:46:10Z` حساب workspace-Plus به‌خاطر snapshot «Free» که فقط از entitlement شخصی
+(guest) آمده بود و Settings در آن لحظه خوانده نشد، خودکار حذف شد. حالا: Free فقط با `settings_confirmed`
+تازه حذف می‌شود؛ entitlement-only فقط «blocked» است؛ `plan_snapshot` در نبود Settings `None` می‌دهد؛
+supervisor دیگر `idle_stopped` را revive نمی‌کند. رگرسیون‌تست‌ها این سه مسیر را قفل کرده‌اند.
+
+**باقی‌مانده:** soak ۲۴–۴۸h، ۱۰۲ unknown، تک‌اکانت بودن/مقیاس ۱۰ اکانتی، هشدار RAM میزبان، و
+مسیرهای fallback که فقط unit تست شده‌اند (مودال لاگین، fast-fail متن→Edit).

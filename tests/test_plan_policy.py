@@ -7,7 +7,7 @@ purge sweep run (the shared fixture disables the gate for unrelated legacy tests
 
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -48,6 +48,7 @@ def _free_meta(signed_in=True, session_expires="2027-03-17T16:58:54.613Z"):
         "signed_in": signed_in,
         "session_expires": session_expires if signed_in else None,
         "source": "chatgpt-account-entitlement",
+        "settings_confirmed": True,
         "checked_at": _now(),
     }
 
@@ -121,6 +122,9 @@ def test_plan_status_and_free_confirmation():
     legacy = dict(FREE)  # pre-signed_in snapshot that proved a session (session_expires)
     legacy.pop("signed_in")
     assert plans.free_confirmed(legacy) is True
+    no_settings = dict(FREE)
+    no_settings.pop("settings_confirmed")
+    assert plans.free_confirmed(no_settings) is False  # entitlement-only Free never removes
     legacy_no_session = dict(legacy)
     legacy_no_session["session_expires"] = None
     legacy_no_session["source"] = "other"
@@ -165,7 +169,21 @@ def test_parse_entitlement_requires_signed_in_proof():
     }
     parsed_signed = plans.parse_entitlement(signed)
     assert parsed_signed["signed_in"] is True
-    assert plans.free_confirmed(parsed_signed) is True
+    # Entitlement-only guest/Free is NOT enough (the personal endpoint can report guest
+    # for a workspace-Plus member) — it must never trigger auto-removal.
+    assert plans.free_confirmed(parsed_signed) is False
+
+    settings_free = plans.merge(
+        parsed_signed,
+        {
+            "plan": "free",
+            "label": "Free",
+            "source": "chatgpt-settings-page",
+            "checked_at": _now(),
+        },
+    )
+    assert settings_free["settings_confirmed"] is True
+    assert plans.free_confirmed(settings_free) is True
 
     # Workspace settings override: a personal Free reading + Plus workspace plan = paid.
     merged = plans.merge(
@@ -351,8 +369,66 @@ def test_plan_snapshot_skips_logged_out_probe(monkeypatch):
         return _FakeResponse({"error": "x"}, status=500)
 
     monkeypatch.setattr(workers.httpx, "get", fake_get_signed)
+    # Entitlement guest + unavailable Settings page: never persist an entitlement-only Free
+    # snapshot (that exact path auto-removed a live Plus account on 2026-12-17).
+    assert workers.plan_snapshot(ctx, acc) is None
+
+
+def test_plan_snapshot_free_needs_settings_confirmation(monkeypatch):
+    """Settings page must explicitly confirm Free; retries cover a transient miss."""
+    entitlement_guest = {
+        "me": {"status": 200, "body": {"id": "ua-1", "email": ""}},
+        "check": {
+            "status": 200,
+            "body": {
+                "accounts": {
+                    "default": {
+                        "account": {
+                            "plan_type": "guest",
+                            "plan_display_name": "Free",
+                            "structure": "personal",
+                        },
+                        "entitlement": {
+                            "subscription_plan": "chatgptguestplan",
+                            "has_active_subscription": False,
+                        },
+                    }
+                }
+            },
+        },
+        "session": {
+            "status": 200,
+            "expires": "2027-03-17T18:57:31.270Z",
+            "user": {"id": "user-1", "email": "person@example.test"},
+        },
+    }
+    settings_free = {
+        "page": {
+            "workspaceId": "personal",
+            "url": "https://chatgpt.com/settings/account",
+            "title": "Settings",
+            "text": "Plan\nThe plan for your current workspace\nFree\nEmail\nperson@example.test\n",
+        }
+    }
+    calls = []
+
+    def fake_get(url, **kwargs):
+        if url.endswith("/login/plan"):
+            return _FakeResponse(entitlement_guest)
+        calls.append(url)
+        if len(calls) == 1:
+            return _FakeResponse({"error": "transient"}, status=502)  # first settings try fails
+        return _FakeResponse(settings_free)
+
+    monkeypatch.setattr(workers.httpx, "get", fake_get)
+    ctx = type("Ctx", (), {"upstream": lambda self, acc: "http://127.0.0.1:41000"})()
+    acc = {"id": "acc-1", "api_secret": "secret", "port": 41000}
     plan = workers.plan_snapshot(ctx, acc)
-    assert plan is not None and plan["signed_in"] is True
+    assert len(calls) == 2  # retried the Settings page once
+    assert plan is not None
+    assert plan["plan"] == "free"
+    assert plan["settings_confirmed"] is True
+    assert plan["identity"]["email"] == "person@example.test"
     assert plans.free_confirmed(plan) is True
 
 
@@ -609,3 +685,91 @@ def test_enforce_plan_policy_interval_and_errors_are_fail_open(hub, monkeypatch)
 
     broken = type("Ctx", (), {"engine": _BrokenEngine(), "plan_policy_at": 0.0})()
     assert scheduler._enforce_plan_policy(broken) == 0
+
+# ---------------------------------------------------------------- plan staleness (24h TTL)
+def _stale(meta, hours=48):
+    out = dict(meta)
+    out["checked_at"] = (
+        datetime.now(timezone.utc) - timedelta(hours=hours)
+    ).isoformat()
+    return out
+
+
+def test_stale_snapshots_are_not_trusted():
+    stale_paid = _stale(PAID)
+    stale_free = _stale(FREE)
+    assert plans.plan_status(stale_paid) == "paid"  # pure classification ignores age
+    assert plans.plan_status(stale_free) == "free"
+    assert plans.plan_is_stale(stale_paid) is True
+    assert plans.plan_is_stale(_stale(FREE, hours=1)) is False
+    assert plans.account_plan_status({"plan_meta": json.dumps(stale_paid)}) == "unknown"
+    assert plans.account_plan_stale({"plan_meta": json.dumps(stale_paid)}) is True
+    assert plans.free_confirmed(stale_free) is False  # never delete on a stale Free reading
+    assert plans.free_confirmed(_stale(FREE, hours=1)) is True
+    # Missing timestamps: a plan summary without a check time is treated as stale.
+    no_time = {k: v for k, v in PAID.items() if k != "checked_at"}
+    assert plans.plan_is_stale(no_time) is True
+    assert plans.account_plan_status({"plan_meta": json.dumps(no_time)}) == "unknown"
+    # No snapshot at all is "unknown", not "stale".
+    assert plans.account_plan_stale({"plan_meta": ""}) is False
+
+
+def test_stale_paid_snapshot_blocks_dispatch_and_wake(hub, monkeypatch):
+    http, ctx = hub
+    h = auth(http)
+    aid = _add(http, h, "Stale paid")
+    _set_plan(ctx, aid, _stale(PAID))
+    jid = _queue(http, h, aid)
+
+    ctx.health_cache[aid] = True
+    submitted = []
+    monkeypatch.setattr(ctx.pool, "submit", lambda *a, **k: submitted.append(a))
+    woken = []
+    monkeypatch.setattr(
+        ctx, "wake_worker_async", lambda acc, **k: woken.append(acc["id"]) or True
+    )
+
+    assert ctx._dispatch_available() == 0
+    assert submitted == []
+    assert ctx._wake_for_queue() == 0
+    assert woken == []
+    assert _job(http, jid)["status"] == "queued"
+    assert _job(http, jid)["queue_reason"] == "plan_stale"
+
+    account = [a for a in http.get("/api/accounts", headers=h).json() if a["id"] == aid][0]
+    assert account["plan_status"] == "unknown"
+    assert account["plan_stale"] is True
+    health = http.get("/api/health").json()
+    assert health["accounts_paid"] == 0
+    assert health["accounts_plan_stale"] == 1
+    assert health["no_paid_accounts"] is True
+
+    # A fresh signed-in reading restores dispatchability.
+    _set_plan(ctx, aid, PAID)
+    assert ctx._dispatch_available() == 1
+    assert len(submitted) == 1
+    assert _job(http, jid)["status"] == "running"
+    health = http.get("/api/health").json()
+    assert health["accounts_paid"] == 1
+    assert health["accounts_plan_stale"] == 0
+    assert health["no_paid_accounts"] is False
+
+
+def test_stale_free_snapshot_is_not_auto_removed(hub):
+    http, ctx = hub
+    h = auth(http)
+    aid = _add(http, h, "Stale free")
+    _set_plan(ctx, aid, _stale(FREE))
+    jid = _queue(http, h, aid)
+
+    assert _sweep(ctx) == 0
+    assert aid in [a["id"] for a in http.get("/api/accounts", headers=h).json()]
+    assert _job(http, jid)["queue_reason"] == "plan_stale"
+    health = http.get("/api/health").json()
+    assert health["accounts_plan_stale"] == 1
+    assert health["accounts_paid"] == 0
+
+    # Once refreshed, a confirmed Free account is removed as usual.
+    _set_plan(ctx, aid, FREE)
+    assert _sweep(ctx) == 1
+    assert http.get("/api/accounts", headers=h).json() == []

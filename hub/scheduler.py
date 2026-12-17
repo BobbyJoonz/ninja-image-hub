@@ -287,6 +287,11 @@ def _supervise_workers(ctx):
         aid = acc["id"]
         if acc["archived_at"] or aid in ctx.suppressed_workers:
             continue
+        if aid in ctx.idle_stopped:
+            # The idle reaper stopped this worker to save RAM; it is woken on demand by a
+            # queued job or the login page. Reviving it here would defeat on-demand
+            # workers and churn a browser every idle window.
+            continue
         process = ctx.processes.get(aid)
         if process is not None and process.poll() is None:
             ctx.worker_restart_state.pop(aid, None)

@@ -21,6 +21,14 @@ PLAN_MATCHERS = (
 PAID_PLANS = frozenset({"plus", "pro", "team", "business", "enterprise"})
 FREE_PLANS = frozenset({"free", "guest"})
 
+# A paid snapshot older than this is not trusted for dispatch: the account may have
+# downgraded since. Running workers are refreshed every 6h and every session connect
+# triggers a signed-in plan probe, so a live account stays fresh; a stopped account whose
+# snapshot is older than this waits for a fresh signed-in plan check instead of generating
+# on stale data (and a stale Free reading is never used to auto-remove an account that may
+# have been upgraded since).
+PLAN_MAX_AGE_SECONDS = 24 * 60 * 60
+
 
 def _parse_dt(value):
     if not value or not isinstance(value, str):
@@ -235,6 +243,11 @@ def merge(base, detected):
                     "workspace_plan": bool(detected.get("workspace_plan")),
                     "workspace_id": detected.get("workspace_id") or base.get("workspace_id"),
                     "settings_checked_at": detected.get("checked_at"),
+                    # The Settings page is the only place that shows the active workspace
+                    # plan; the personal entitlement endpoint can report guest/Free for a
+                    # member whose workspace is actually Plus. Only a Settings-confirmed
+                    # reading may prove Free (and trigger automatic removal).
+                    "settings_confirmed": True,
                 }
             )
     return base
@@ -267,29 +280,82 @@ def plan_status(meta) -> str:
     return "unknown"
 
 
-def account_plan_status(account) -> str:
-    """Plan status from a stored account row (``plan_meta``, else ``plan_label``)."""
+def plan_checked_time(meta):
+    """Latest plan-check timestamp in a summary (``checked_at``/``settings_checked_at``)."""
+    if not isinstance(meta, dict) or not meta:
+        return None
+    latest = None
+    for key in ("checked_at", "settings_checked_at"):
+        parsed = _parse_dt(meta.get(key))
+        if parsed is not None and (latest is None or parsed > latest):
+            latest = parsed
+    return latest
+
+
+def plan_is_stale(meta, max_age_seconds=None) -> bool:
+    """True when a plan summary exists but its latest check is older than the TTL."""
+    if not isinstance(meta, dict) or not meta:
+        return False
+    limit = PLAN_MAX_AGE_SECONDS if max_age_seconds is None else max_age_seconds
+    checked = plan_checked_time(meta)
+    if checked is None:
+        return True
+    return (datetime.now(timezone.utc) - checked).total_seconds() > limit
+
+
+def account_plan_stale(account, max_age_seconds=None) -> bool:
+    """True when the account's stored plan reading is too old to trust."""
     meta = summary(account)
     if isinstance(meta, dict) and meta:
-        return plan_status(meta)
+        return plan_is_stale(meta, max_age_seconds)
+    checked = _parse_dt((account or {}).get("plan_checked_at"))
+    if checked is None:
+        return False  # no reading at all: unknown, not stale
+    limit = PLAN_MAX_AGE_SECONDS if max_age_seconds is None else max_age_seconds
+    return (datetime.now(timezone.utc) - checked).total_seconds() > limit
+
+
+def account_plan_status(account, max_age_seconds=None) -> str:
+    """Plan status from a stored account row (``plan_meta``, else ``plan_label``).
+
+    A stale paid/free snapshot returns ``"unknown"`` so dispatch waits for a fresh
+    signed-in check. Callers that want to tell "stale" from "never verified" use
+    ``account_plan_stale``.
+    """
+    meta = summary(account)
+    if isinstance(meta, dict) and meta:
+        status = plan_status(meta)
+        if status != "unknown" and plan_is_stale(meta, max_age_seconds):
+            return "unknown"
+        return status
     label = str((account or {}).get("plan_label") or "").strip().lower()
-    if label in PAID_PLANS:
-        return "paid"
-    if label in FREE_PLANS:
-        return "free"
+    if label in PAID_PLANS or label in FREE_PLANS:
+        checked = _parse_dt((account or {}).get("plan_checked_at"))
+        limit = PLAN_MAX_AGE_SECONDS if max_age_seconds is None else max_age_seconds
+        if checked is None or (datetime.now(timezone.utc) - checked).total_seconds() > limit:
+            return "unknown"
+        return "paid" if label in PAID_PLANS else "free"
     return "unknown"
 
 
-def free_confirmed(meta) -> bool:
-    """True only when a plan snapshot proves a signed-in Free/Guest plan.
+def free_confirmed(meta, max_age_seconds=None) -> bool:
+    """True only when a FRESH plan snapshot proves a signed-in Free/Guest plan.
 
     A logged-out probe also answers with the guest entitlement, so legacy snapshots
     (before ``signed_in`` existed) need the account-level session expiry recorded by the
-    same probe. That proof is what makes automatic removal of a Free account safe.
+    same probe. Stale readings are not proof either: an account upgraded since must never
+    be auto-removed on an old Free snapshot. Most importantly, the personal entitlement
+    endpoint can report guest/Free while the active workspace is Plus (live 2026-12-17),
+    so Free must be confirmed by the Settings page (``settings_confirmed``); an
+    entitlement-only Free reading stays blocked but is never auto-removed.
     """
     if not isinstance(meta, dict):
         return False
     if plan_status(meta) != "free":
+        return False
+    if plan_is_stale(meta, max_age_seconds):
+        return False
+    if meta.get("settings_confirmed") is not True:
         return False
     if meta.get("signed_in") is True:
         return True

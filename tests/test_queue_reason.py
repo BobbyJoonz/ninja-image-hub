@@ -319,7 +319,7 @@ def test_minimal_ctx_with_only_account_lookup_is_unknown():
                 "id": account_id,
                 "dispatch_enabled": 1,
                 "identity_state": "unknown",
-                "plan_meta": json.dumps({"plan": "plus", "active": True, "is_free": False, "signed_in": True}),
+                "plan_meta": json.dumps({"plan": "plus", "active": True, "is_free": False, "signed_in": True, "checked_at": datetime.now(timezone.utc).isoformat()}),
             }
 
     # Missing setting/process_state/health_cache: do not invent a "waiting_capacity".
@@ -342,7 +342,7 @@ def test_sparse_ctx_with_all_required_helpers_reaches_waiting_capacity():
                 "id": account_id,
                 "dispatch_enabled": 1,
                 "identity_state": "unknown",
-                "plan_meta": json.dumps({"plan": "plus", "active": True, "is_free": False, "signed_in": True}),
+                "plan_meta": json.dumps({"plan": "plus", "active": True, "is_free": False, "signed_in": True, "checked_at": datetime.now(timezone.utc).isoformat()}),
             }
 
         def process_state(self, acc):
@@ -367,7 +367,7 @@ def test_missing_process_state_falls_back_to_unknown():
                 "id": account_id,
                 "dispatch_enabled": 1,
                 "identity_state": "unknown",
-                "plan_meta": json.dumps({"plan": "plus", "active": True, "is_free": False, "signed_in": True}),
+                "plan_meta": json.dumps({"plan": "plus", "active": True, "is_free": False, "signed_in": True, "checked_at": datetime.now(timezone.utc).isoformat()}),
             }
 
     serialized = jobs_module.serialize_job(Ctx(), row, image_rows=[])

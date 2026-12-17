@@ -280,6 +280,14 @@ Hub در هر Start، یک وصلهٔ کوچک و محافظت‌شده روی g
 - تصاویر باید در **چت عادی** ساخته شوند نه بخش Work؛ `project_url` را خالی بگذارید. UI adapter هنگام تولید
   «Chat/Work switcher: forced Chat» را اعمال می‌کند.
 
+- **تأیید زندهٔ 2026-12-18:** پس از کنار گذاشتن `session.json` و ری‌استارت worker، auto-login کامل
+  (ایمیل → Continue with password → رمز → TOTP → انتخاب خودکار «Personal account» در Choose a workspace →
+  chat → Session saved) در **۷۲ ثانیه** `connected` شد و پلن `paid`/identity `verified` تأیید شد.
+- هشدار: fallback مودال صفحهٔ اصلی (وقتی `/auth/login` خالی برمی‌گردد) در تست زنده trigger نشد و فقط
+  با تست‌های JS/کد پوشش داده شده؛ اگر در عمل `/auth/login` خالی ماند و auto-login شکست خورد، یک‌بار دستی
+  از `/login` وارد شوید.
+- پلن فقط با تأیید Settings معتبر است (Free فقط با `settings_confirmed` حذف می‌شود؛ TTL ۲۴h).
+
 ## روش‌های پیشرفته (اختیاری)
 
 ### الف) VNC روی سرور لینوکس

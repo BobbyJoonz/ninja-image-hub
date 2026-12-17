@@ -86,6 +86,7 @@ def safe_account(ctx, acc):
     } | ctx.account_status(acc)
     account["plan"] = plans.summary(acc)
     account["plan_status"] = plans.account_plan_status(acc)
+    account["plan_stale"] = plans.account_plan_stale(acc)
     # A corrupt/hand-edited file does not configure auto-login (read_auto_login would
     # return None and the worker would start without credentials), so the card must not
     # claim it is saved just because a file exists. The dialog surfaces the error.
@@ -213,7 +214,16 @@ def plan_snapshot(ctx, acc):
         # A logged-out page answers with the guest entitlement; never record that as the
         # account's plan (it would look like Free and auto-remove a paid account).
         return None
-    detected = settings_plan(ctx, acc)  # always: identity + workspace plan live here
+    # The personal entitlement endpoint can report guest/Free for a member whose active
+    # workspace is Plus (live 2026-12-17). Ask the Settings page (the active workspace
+    # plan) — retry once because it is the authority for a Free verdict; if it cannot be
+    # read, never persist an entitlement-only Free snapshot (a transient failure there
+    # must never auto-remove a paid account).
+    detected = None
+    for _attempt in range(2):
+        detected = settings_plan(ctx, acc)
+        if detected:
+            break
     if detected:
         base = plans.merge(base, detected)
         base["identity"] = {
@@ -221,6 +231,9 @@ def plan_snapshot(ctx, acc):
             "workspace": detected.get("workspace_id"),
             "checked_at": detected.get("checked_at"),
         }
+        return base
+    if plans.plan_status(base) == "free":
+        return None
     return base
 
 

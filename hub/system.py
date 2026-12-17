@@ -115,15 +115,24 @@ def health(ctx):
             select(ctx.accounts.c.plan_label, ctx.accounts.c.plan_meta)
         ).all()
         usable_plan_rows = conn.execute(
-            select(ctx.accounts.c.plan_label, ctx.accounts.c.plan_meta).where(
-                ctx.accounts.c.archived_at.is_(None)
-            )
+            select(
+                ctx.accounts.c.plan_label,
+                ctx.accounts.c.plan_meta,
+                ctx.accounts.c.plan_checked_at,
+            ).where(ctx.accounts.c.archived_at.is_(None))
         ).all()
         accounts_paid = sum(
             1
-            for label, meta in usable_plan_rows
+            for label, meta, _checked in usable_plan_rows
             if plans.account_plan_status({"plan_meta": meta, "plan_label": label})
             == "paid"
+        )
+        accounts_plan_stale = sum(
+            1
+            for label, meta, checked in usable_plan_rows
+            if plans.account_plan_stale(
+                {"plan_meta": meta, "plan_label": label, "plan_checked_at": checked}
+            )
         )
         identity_blocked = conn.execute(
             select(func.count())
@@ -195,6 +204,7 @@ def health(ctx):
         # Confirmed paid accounts that may actually generate. Free accounts are never
         # dispatched and get removed automatically; the owner is notified when this is 0.
         "accounts_paid": accounts_paid,
+        "accounts_plan_stale": accounts_plan_stale,
         "no_paid_accounts": accounts_paid == 0,
         "notices_unread": notices_unread,
         "accounts_identity_blocked": identity_blocked,

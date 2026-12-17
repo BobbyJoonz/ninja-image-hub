@@ -232,6 +232,63 @@ python scripts/watch.py --once --panel http://127.0.0.1:8081   --webhook https:/
 - `login_blocker` در `/api/health` شمارنده ندارد (`session_blocker` فقط در وضعیت هر حساب است)؛ بنابراین `watch.py` هشدار جداگانه‌ای برای آن ندارد.
 - payload: `{"text": "...", "alerts": [...], "health": {...}}` — برای Slack/Telegram یک آداپتور کوچک کافی است.
 
+## ممیزی زنده، TTL پلن و یکپارچگی داده (v0.20.0)
+
+### TTL ۲۴ ساعتهٔ پلن و محافظت از حذف خودکار
+- snapshot پلن **۲۴ ساعت** اعتبار دارد؛ قدیمی‌تر از آن برای dispatch «unknown» است
+  (`queue_reason: plan_stale`، `accounts_plan_stale` در health، `plan_stale` در API اکانت). یک snapshot
+  Free کهنه هرگز باعث حذف نمی‌شود.
+- حذف خودکار Free فقط با **تأیید صفحهٔ Settings** (`settings_confirmed`) + تازه + signed-in انجام می‌شود.
+  entitlement شخصی ممکن است برای عضو workspace-Plus مقدار `guest/Free` بدهد؛ چنین خوانشی فقط
+  dispatch را می‌بندد و **هرگز** حساب را حذف نمی‌کند. اگر Settings خوانده نشود، `plan_snapshot` مقدار
+  قبلی را دست‌نخورده می‌گذارد (`None`).
+- **حادثهٔ 2026-12-17 20:46 UTC:** یک حساب Plus به‌علت snapshot فقط-entitlement حذف شد. اصلاحات بالا +
+  توقف revive شدن `idle_stopped` توسط supervisor این مسیر را بسته‌اند؛ حساب با همان id و تاریخچه بازیابی شد
+  (Job `fa5e3772…`). تست‌های `tests/test_plan_policy.py` و `tests/test_idle_supervision.py` این رگرسیون را
+  پوشش می‌دهند.
+- workerهای idle-reaped (`idle_stopped`) فقط با صف کار، صفحهٔ Login یا Start دستی بیدار می‌شوند؛
+  supervisor آن‌ها را به‌خاطر autostart دوباره استارت نمی‌کند.
+
+### `scripts/selftest.py` — چک آمادگی زنده (read-only)
+```bash
+python scripts/selftest.py --password "$ADMIN_PASSWORD"
+python scripts/selftest.py --password "$ADMIN_PASSWORD" --json
+```
+بررسی‌ها: سلامت پنل، نصب gateway، دیسک، dispatch، identity-blocked، تازگی پلن‌ها، هر حساب فعال
+(پلن paid و تازه، session متصل برای worker آنلاین، نبود identity block)، وجود حساب قابل‌استفاده،
+نبود notice باز `no_paid_accounts`، پاسخ gallery، صف و unknownها (WARN). خروجی ۰ فقط وقتی هیچ FAIL نباشد.
+خروجی زندهٔ مرجع (2026-12-18): `14 passed, 1 warnings, 0 failures` (WARN = ۱۰۲ unknown).
+
+### `scripts/audit_integrity.py` — ممیزی یکپارچگی DB/فایل (read-only)
+```bash
+python scripts/audit_integrity.py            # human
+python scripts/audit_integrity.py --json
+python scripts/audit_integrity.py --strict   # warnings هم خروجی ۱
+```
+- **FAIL:** فایل گالری گم‌شده برای Job تصویری/ردیف `job_images`، ردیف `job_images` با Job ناموجود،
+  پورت تکراری/خارج از بازه، نام تکراری اکانت، باز نبودن DB.
+- **WARN:** Jobهای تاریخیِ اکانت‌های حذف‌شده (طبق سیاست حفظ تاریخچه؛ «Deleted account»)، Jobهای `unknown`
+  حل‌نشده، Jobهای `running` قدیمی (reaper باید تبدیل کند)، صف، فایل گالری بی‌ارجاع، `overlay_originals`
+  یا upload بدون Job.
+- خروجی زندهٔ مرجع: `10 passed, 2 warnings, 0 failures` (۵۶۳ Job تاریخچهٔ اکانت‌های حذف‌شده، ۱۰۲ unknown).
+
+### ورک‌اسپیس/لاگین (تأیید زندهٔ 2026-12-18)
+- چرخهٔ انقضای نشست: `session.json` کنار گذاشته شد → auto-login کامل در **۷۲s** (ایمیل → Continue with
+  password → رمز → TOTP → **Workspace chooser: Personal account** → chat → Session saved) → `connected`
+  و `plan=paid`. (fallback مودال `/auth/login` خالی، فقط unit/JS تست شده است.)
+- Quality Loop: بازبینی ۱۰/۱۰ (pass) روی دو Job زنده؛ با rubric تزریقیِ موقت (reset شد) verdict=fix →
+  بازتولید same-chat در ۹۳s + بازبینی دوم ۶۴s، `attempts=1`، `refine_method=same_chat`؛ چون نمرهٔ
+  تزریقی ثابت بود تصویر اصلی حفظ شد (`refined=false`). مسیر fast-fail متن→Edit هنوز زنده trigger نشده.
+
+### سلامت میزبان و vendor
+- کش‌های `.cache/huggingface` و `.cache/codex-runtimes` به `D:\AAA\caches` منتقل و با junction در جای
+  قبلی نگه داشته شدند؛ کش پروفایل‌های Chrome پاک شد. Chrome کاربر با مرور مجدد کش می‌سازد؛ **`C:` را
+  زیر نظر بگیرید (هدف: ≥۵GB آزاد)**. `TEMP/TMP` تست‌ها روی `D:` باشد.
+- `vendor/PINNED_COMMIT.txt` = tag `v2.16.11` (commit `40dca726…`)؛ هات‌فیکس محلی `src/chatgpt.js` در
+  `vendor/LOCAL_PATCH_chatgpt_inUserTurn.diff` ثبت شده و نباید هنگام بازنصب `prepare_gateway.py` گم شود
+  (نصب تازه از upstream این هات‌فیکس را ندارد؛ پیش از upgrade بررسی کنید). `doctor` باید gateway revision
+  را PASS نشان دهد.
+
 ## سیاست پلن: فقط اکانت غیرفری (v0.19.0)
 
 - **قانون:** هیچ Jobی روی اکانت Free/Guest (از جمله اکانتی که قبلاً Plus بوده و الان Free شده) اجرا نمی‌شود.

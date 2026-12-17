@@ -79,6 +79,12 @@ def queue_reason(ctx, row):
                 "account_archived",
                 "Account is missing or archived; restore it before jobs can dispatch.",
             )
+        if plans.account_plan_stale(acc):
+            return (
+                "plan_stale",
+                "Account plan check is older than 24h; waiting for a fresh signed-in "
+                "plan check before anything can dispatch.",
+            )
         plan_state = plans.account_plan_status(acc)
         if plan_state == "free" and plans.free_confirmed(plans.summary(acc)):
             return (

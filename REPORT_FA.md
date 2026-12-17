@@ -537,3 +537,72 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 - **مرتبط با محدودیت‌ها:** `unknown`های قدیمی (۱۰۲) هنوز حل‌نشده‌اند؛ DMS/…؛ soak ۲۴–۴۸ ساعته همچنان
   انجام نشده؛ C: میزبان در طول کار پر شد و با پاک‌سازی کش‌های موقت (Temp/npm/SoftwareDistribution) به
   ~۱٫۶GB آزاد رسید.
+
+## v0.20.0 — سه فاز سخت‌گیرانه: زیرساخت/اعتماد، ایمنی و تأیید زنده، ممیزی و انتشار
+
+### فاز ۱ — زیرساخت و زنجیرهٔ اعتماد
+- **فضای دیسک:** `C:` از **۰٫۴۲GB آزاد** به **~۲۰٫۵GB** رسید: انتقال `.cache/huggingface` (۸٫۳۶GB) و
+  `.cache/codex-runtimes` (۱٫۴۳GB) به `D:\AAA\caches` با junction (داده دست‌نخورده و در دسترس)، پاک‌سازی
+  کش‌های Chrome در ۳۳ پروفایل (~۹٫۲GB)، Temp/Windows Update/CrashDumps/WER/logs. (Chrome کاربر با
+  مرور دوباره کش می‌سازد؛ پایش دوره‌ای لازم است؛ در طول اجرای تست‌ها افت موقت دیده شد و دوباره به ~۲۰GB رسید.)
+- **اعتبار vendor:** نسخهٔ vendor با **upstream tag `v2.16.11` (commit `40dca726992f3d2d91cef175620e4c4c52f3a63f`)**
+  مقایسه شد: `package.json`/`package-lock.json` و همهٔ ۲۷ فایل `src` بایت‌به‌بایت یکسان‌اند **به‌جز یک هات‌فیکس
+  محلی در `src/chatgpt.js`** (`inUserTurn` تصاویر آپلودی/مرجع را خروجی تولیدشده حساب نمی‌کند؛ diff در
+  `vendor/LOCAL_PATCH_chatgpt_inUserTurn.diff`). `vendor/PINNED_COMMIT.txt` نوشته شد؛ `doctor` اکنون
+  `[PASS] gateway revision` دارد (۲۴ pass، فقط هشدار RAM محیطی).
+- `node_modules` با `npm ci --ignore-scripts` از lock روی `D:` نصب شد (کش/تمپ روی `D:`).
+
+### فاز ۲ — ایمنی و تأیید زنده
+- **حادثهٔ واقعی و رفع آن (بحرانی):** در `2026-12-17T20:46:10Z` حساب Plus («Thomas Plus») به‌اشتباه
+  توسط sweep حذف شد. علت: entitlement شخصی این حساب `guest/Free` برمی‌گرداند در حالی که Settings پلن
+  workspace را `Plus` نشان می‌دهد؛ وقتی probe صفحهٔ Settings در همان لحظه ناموفق/ناقص بود، `plan_snapshot`
+  فقط snapshot «Free» را ذخیره کرد و sweep آن را Free تأییدشده گرفت. یک حلقهٔ idle-reap/restart هم
+  (supervisor حساب‌های `idle_stopped` را دوباره استارت می‌کرد) باعث probeهای مکرر می‌شد.
+  **رفع قطعی:** (۱) `free_confirmed` فقط با **Settings-confirmed** (`settings_confirmed`) + تازه (<۲۴h) +
+  signed-in؛ entitlement-only هرگز حذف نمی‌کند؛ (۲) `plan_snapshot` صفحهٔ Settings را ۲ بار retry می‌کند و اگر
+  entitlement Free گفت ولی Settings خوانده نشد، `None` برمی‌گرداند (snapshot قبلی دست‌نخورده)؛
+  (۳) `_supervise_workers` حساب‌های `idle_stopped` را ری‌استارت نمی‌کند. تست رگرسیون: `test_plan_policy`
+  (Settings-confirmed fresh/free/stale/retry) و `test_idle_supervision`. **حساب با همان id و تاریخچه
+  بازیابی شد** (Job `fa5e3772` همچنان متصل)، auto-login دوباره اجرا شد و plan/identity/workspace
+  (plus/verified/personal) تأیید شد؛ noticeهای گمراه‌کننده acknowledge شدند.
+- **TTL پلن (۲۴ ساعت):** snapshot قدیمی‌تر از ۲۴h برای dispatch نامعتبر است (`plan_stale`،
+  `accounts_plan_stale` در health، `plan_stale` در API اکانت)؛ Free کهنه هرگز باعث حذف نمی‌شود.
+- **چرخهٔ انقضای نشست (زنده):** `auth/session.json` کنار گذاشته و worker ری‌استارت شد؛ Auto-login کامل و
+  خودکار: ایمیل → Continue with password → رمز → TOTP → **Workspace chooser → Personal account** →
+  chat ready → Session saved؛ در **۷۲ ثانیه** `connected` و plan=paid؛ بدون دخالت اپراتور. (fallback مودال
+  وقتی `/auth/login` خالی باشد هنوز فقط unit/JS تست شده و در این چرخه لازم نشد.)
+- **Quality Loop زنده:** دو Job با آستانهٔ ۱۰ ← بازبینی ۱۰/۱۰ (`pass`، ۷۱–۷۲s) بدون اصلاح؛ سپس با rubric
+  تزریقی موقت (بعداً reset به پیش‌فرض) verdict=`fix` → بازتولید same-chat در ۹۳s موفق → بازبینی دوم ۶۴s →
+  `attempts=1`، `refine_method=same_chat`، `refined=false` (نمرهٔ تزریقی ثابت بود؛ تصویر اصلی حفظ شد).
+  یعنی مسیر «بازبینی + اصلاح same-chat + بازبینی مجدد» زنده کار می‌کند؛ مسیر fast-fail متن→Edit در این تست
+  trigger نشد و همچنان فقط unit/Node تست‌شده است.
+- **`scripts/selftest.py`:** چک read-only آمادگی زنده (پلن paid+تازه، session متصل برای worker آنلاین،
+  نبود identity block، حساب قابل‌استفاده، noticeها، gallery). اجرای زنده: **۱۴ PASS، ۱ WARN (۱۰۲ unknown)،
+  ۰ FAIL**. تست: ۱۰ تست.
+
+### فاز ۳ — ممیزی، مرورگر و انتشار
+- **Browser smoke + axe روی پنل زنده:** هر ۸ ویو رندر شدند، layout در `1440×900` و `390×844` سالم،
+  **axe: ۰ تخلف** در ۸ ویو + overlayها، ۸۷۵ عنصر بررسی‌شده با ۰ overlap، ۰ exception؛ اسکرین‌شات ذخیره شد.
+  (پریست تستی ساخته‌شده توسط smoke در DB باقی نماند.)
+- **`scripts/audit_integrity.py` (read-only):** روی دادهٔ زنده **۱۰ PASS، ۲ WARN، ۰ FAIL**:
+  ۵۶۳ Job تاریخی متعلق به اکانت‌های حذف‌شده (طبق سیاست حفظ تاریخچه؛ «Deleted account»)، ۱۰۲ unknown
+  حل‌نشده (قدیمی‌ترین ۳۸ روز)؛ همهٔ فایل‌های گالری موجود، بدون job_images یتیم، بدون فایل گالری بی‌ارجاع،
+  overlay/uploads تمیز، پورت/نام اکانت‌ها یکتا. تست: ۸ تست.
+- **تست/پوشش/انتشار:** `pytest -q --cov=hub --cov-fail-under=83` → **۴۸۲ passed، ۲ skipped**،
+  coverage **۸۶٫۷۸٪** (گیت ۸۳٪)؛ Node **۲۶/۲۶**؛ ruff پاک؛ `doctor` ۲۴ pass / ۱ warn؛ seal جدید؛
+  نسخه `0.20.0`، commit و push به `main`.
+
+### بازنمره‌دهی (همان وزن‌ها، سخت‌گیرانه)
+نمرهٔ کلی **۷٫۹/۱۰** (قبلی: ۷٫۲). جزئیات: زیرساخت/عملیات ۵٫۵→۸٫۰؛ قابلیت اطمینان ۷٫۵→۸٫۰؛
+سیاست پلن ۸٫۰→۸٫۵؛ لاگین خودکار ۶٫۵→۷٫۵؛ تست/CI ۸٫۰→۸٫۵؛ UX ۷٫۵→۸٫۰؛ خروجی/Quality ۷٫۰→۷٫۵؛
+امنیت ۷٫۰→۷٫۲؛ ظرفیت/مقیاس ۴٫۵→۵٫۰ (همچنان ۱ اکانت فعال، بدون soak ۲۴–۴۸h). نمرهٔ «SLA تولید ۱۰ اکانتی»
+هنوز ~۶٫۰ است.
+
+### باقی‌ماندهٔ صادقانه
+- soak ۲۴–۴۸ ساعته اجرا نشد؛ فقط چند Job زنده و یک چرخهٔ انقضا.
+- ۱۰۲ Job `unknown` قدیمی حل‌نشده؛ ۵۶۳ Job تاریخچهٔ اکانت‌های حذف‌شده با `account_id` معلق (طبق طراحی،
+  ولی FK غیرفعال است).
+- فقط یک اکانت Plus؛ افزونگی/مقیاس ۱۰ اکانتی آزموده نشد؛ RAM میزبان باریک است (~۱٫۴–۲٫۱GB آزاد).
+- مسیر fast-fail «پاسخ متنی → Edit» و fallback مودال لاگین هنوز در تست زنده trigger نشده‌اند.
+- `C:` توسط Chrome کاربر دوباره پر می‌شود؛ نیاز به پایش/تمیزکاری دوره‌ای.
+- `pip-audit`/CI گیت‌هاب در این دور اجرا/مشاهده نشد.
