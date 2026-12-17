@@ -14,6 +14,7 @@
 [![Accounts](https://img.shields.io/badge/accounts-1%20to%2016-8957e5)](#multi-account-model)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20windows-6e7681)](#quick-start)
+[![Design](https://img.shields.io/badge/design-Night%20Darkroom-ff5d3d)](#screens)
 [![CI](https://github.com/BobbyJoonz/ninja-image-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/BobbyJoonz/ninja-image-hub/actions/workflows/ci.yml)
 
 [Quick start](#quick-start) · [Multi-account](#multi-account-model) · [Every option](#complete-option-reference) · [Capacity](#capacity-and-sizing) · [API](#http-api-reference) · [Docs](#documentation)
@@ -50,6 +51,8 @@ One FastAPI process owns a **durable job queue**; each ChatGPT account is a **se
 > **Images only.** There is no video pipeline. The queue/worker layer is provider-agnostic, but the only adapter that ships speaks the OpenAI-compatible image API of the bundled gateway.
 
 **Offline-first interface.** Every icon is a bundled **Lucide** SVG (ISC) served from `/static/icons/sprite.svg` — no CDN, no Unicode fallbacks, one optical size and inherited colour. Jobs are searchable and filterable (status chips), the mobile layout turns tables into cards, account actions collapse into a keyboard-friendly overflow menu, first paint uses skeletons instead of empty boxes, and notifications stack with icons and dismiss buttons. Accessibility: skip link, `aria-current` navigation, labelled icon-only buttons, AA contrast and `prefers-reduced-motion` support. Regenerate icons with `python scripts/build_icons.py`.
+
+**Night Darkroom interface (v0.19+).** The whole panel is a warm darkroom bench, not a generic dashboard: one safelight accent, a contact sheet of real originals on the Overview, a film-strip queue with the dispatcher's reason on every waiting frame, and a develop signature when a job finishes. Self-hosted OFL type (Big Shoulders Display, Public Sans, IBM Plex Mono, Vazirmatn) — no Google Fonts or CDN. The operator layer includes a `Ctrl/⌘+K` command palette, guided tour, Help, onboarding checklist, prompt presets and coach, before/after Quality Loop compare, lightbox, Persian numbers/Jalali dates, high-contrast / density / reduced-motion preferences and a 390 px phone layout. Design brief, three rendered explorations and the honest critique: [docs/design/DIRECTION.md](docs/design/DIRECTION.md), [docs/design/CRITIQUE.md](docs/design/CRITIQUE.md); all 32 screenshots: [docs/UX_GALLERY_FA.md](docs/UX_GALLERY_FA.md).
 
 **Operational safety.** A background housekeeping tick only ever removes derived data
 (WebP previews, leftover export ZIPs, interrupted `.incoming-*` spools, rotated worker
@@ -112,62 +115,67 @@ A script that fires ten prompts in parallel "works" until the first `429`, the f
 
 ## Screens
 
+All screens below are the **Night Darkroom** interface, captured from the real panel
+(FastAPI + headless Chrome) on a fake-gateway demo with synthetic fixtures — never real
+ChatGPT output, never a stock image. The complete set of 32 screenshots (palette, help,
+tour, lightbox, job drawer, Persian locale, high contrast, mobile) lives in
+[docs/UX_GALLERY_FA.md](docs/UX_GALLERY_FA.md).
+
 <table>
 <tr>
 <td width="50%">
-<a href="docs/images/overview.png"><img src="docs/images/overview.png" alt="Overview dashboard with two accounts" /></a>
-<br/><sub><b>Overview</b> — queue state, per-account health, plan and RAM, delivery target</sub>
+<a href="docs/images/ux/overview.png"><img src="docs/images/ux/overview-viewport.png" alt="Overview with contact sheet, queue reasons and alerts" /></a>
+<br/><sub><b>Overview</b> — the bench: recent frames as a contact sheet, queue film strip, alerts and account health</sub>
 </td>
 <td width="50%">
-<a href="docs/images/accounts.png"><img src="docs/images/accounts.png" alt="Accounts view" /></a>
-<br/><sub><b>Accounts</b> — every browser session is an independent account</sub>
+<a href="docs/images/ux/accounts.png"><img src="docs/images/ux/accounts.png" alt="Accounts with plan, identity and dispatch state" /></a>
+<br/><sub><b>Accounts</b> — plan, identity verification, cooldown and dispatch state per browser session</sub>
 </td>
 </tr>
 <tr>
 <td width="50%">
-<a href="docs/images/studio.png"><img src="docs/images/studio.png" alt="Image Studio" /></a>
-<br/><sub><b>Image Studio</b> — prompt, aspect ratio, batch size, quality guidance</sub>
+<a href="docs/images/ux/studio.png"><img src="docs/images/ux/studio-viewport.png" alt="Image Studio with prompt library and proof panel" /></a>
+<br/><sub><b>Image Studio</b> — prompt library, references, Quality Loop rounds and a full-frame proof with before/after</sub>
 </td>
 <td width="50%">
-<a href="docs/images/gallery.png"><img src="docs/images/gallery.png" alt="Gallery" /></a>
-<br/><sub><b>Gallery</b> — originals preserved, private previews, per-job ZIP</sub>
+<a href="docs/images/ux/job-drawer.png"><img src="docs/images/ux/job-drawer.png" alt="Job drawer with prompt, original and Quality Loop compare" /></a>
+<br/><sub><b>Job sheet</b> — prompt, originals, before/after compare, quality notes and actions in a drawer</sub>
 </td>
 </tr>
 <tr>
-<td colspan="2">
-<a href="docs/images/operations.png"><img src="docs/images/operations.png" alt="Operations and runtime configuration" /></a>
+<td width="50%">
+<a href="docs/images/ux/jobs.png"><img src="docs/images/ux/jobs-viewport.png" alt="Jobs table with structured status and queue reasons" /></a>
+<br/><sub><b>Jobs</b> — every request, its structured status stack and the dispatcher's queue reason</sub>
+</td>
+<td width="50%">
+<a href="docs/images/ux/gallery.png"><img src="docs/images/ux/gallery.png" alt="Gallery of original images" /></a>
+<br/><sub><b>Gallery</b> — originals preserved, private previews, per-job ZIP and use-as-reference</sub>
+</td>
+</tr>
+<tr>
+<td width="50%">
+<a href="docs/images/ux/analytics.png"><img src="docs/images/ux/analytics.png" alt="Analytics with measured outcomes" /></a>
+<br/><sub><b>Analytics</b> — measured output, outcomes, queue pressure and per-account productivity</sub>
+</td>
+<td width="50%">
+<a href="docs/images/ux/operations.png"><img src="docs/images/ux/operations.png" alt="Operations runtime configuration" /></a>
 <br/><sub><b>Operations</b> — every runtime limit is a live, validated setting with an audit trail</sub>
 </td>
 </tr>
 <tr>
-<td width="50%">
-<a href="docs/images/accounts-add.png"><img src="docs/images/accounts-add.png" alt="Add account dialog with existing accounts" /></a>
-<br/><sub><b>Add account</b> — existing accounts with runtime/session/plan/project, detected automatically</sub>
+<td colspan="2">
+<a href="docs/images/ux/contact-sheet.png"><img src="docs/images/ux/contact-sheet.png" alt="Night Darkroom contact sheet: nine views at a glance" /></a>
+<br/><sub><b>The contact sheet</b> — Overview, Studio, Jobs, Accounts, Gallery, Analytics, job drawer, command palette, guided tour; more in the full gallery</sub>
 </td>
-<td width="50%">
-<a href="docs/images/login-interaction.png"><img src="docs/images/login-interaction.png" alt="Remote login interaction" /></a>
-<br/><sub><b>Remote login</b> — click the streamed browser, type directly, the green ring shows each click</sub>
-</td>
-</tr>
-<tr>
-<td width="50%">
-<a href="docs/images/account-details.png"><img src="docs/images/account-details.png" alt="Account details dialog" /></a>
-<br/><sub><b>Account details</b> — plan, renewal, session, project and runtime in one categorized panel</sub>
-</td>
-<td width="50%">
-</td>
-</tr>
-<tr>
-<td width="50%">
-<a href="docs/images/live-view.png"><img src="docs/images/live-view.png" alt="Live view with real cursor" /></a>
-<br/><sub><b>Live view</b> — real-time stream, real cursor, trusted click/drag/typing</sub>
-</td>
-<td width="50%"></td>
 </tr>
 </table>
 
-<p align="center"><img src="docs/images/overview-mobile.png" alt="Mobile layout" width="300" /><br/>
-<sub>The same dashboard at a 390 px viewport.</sub></p>
+<p align="center">
+<img src="docs/images/ux/mobile-overview.png" alt="Mobile Overview" width="230" />
+<img src="docs/images/ux/mobile-jobs.png" alt="Mobile Jobs" width="230" />
+<img src="docs/images/ux/mobile-studio.png" alt="Mobile Image Studio" width="230" />
+<br/><sub>The same bench at a 390 px viewport: bottom navigation, single-column contact sheet, job cards and a full-width drawer.</sub>
+</p>
 
 ---
 
@@ -198,16 +206,15 @@ flowchart LR
 | `hub/execution.py`, `hub/gateway_errors.py` | One job execution and the honest failure classification, testable independently of the loop |
 | `hub/accounts.py` | Account CRUD, archive/purge, plan/identity storage |
 | `hub/workers.py`, `hub/worker_process.py`, `hub/worker_setup.py` | Diagnostics/status · child-process lifecycle · workspace/env/launch command |
-| `hub/gateway_patches.py`, `hub/patches/*.js` | Idempotent, fail-open runtime patches for the pinned gateway; injected JS lives in reviewable asset files |
-| `hub/gateway_patches.py` | Idempotent, fail-open runtime patches for the pinned gateway; one registry the doctor can verify |
+| `hub/gateway_patches.py`, `hub/patches/*.js` | Idempotent, fail-open runtime patches for the pinned gateway (incl. plan/settings probes, workspace chooser, login-modal fallback); injected JS lives in reviewable asset files and one registry the doctor verifies |
+| `hub/plans.py`, `hub/plan_policy.py`, `hub/notices.py` | Plan snapshots from the signed-in entitlement + Settings page (24 h TTL), paid-only dispatch, Settings-confirmed Free removal, durable owner notices |
 | `hub/gateway.py` | Upstream HTTP contract (bounded JSON envelope, no replay) |
 | `hub/media.py`, `hub/storage.py`, `hub/delivery.py` | Chunked budgets, atomic publish, previews, ZIP, Range |
 | `hub/security.py`, `hub/limits.py` | Session/CSRF/Bearer, UTF-8-safe comparisons, body caps |
 | `hub/control.py`, `hub/system.py`, `hub/telemetry.py` | Live settings + audit, health, analytics |
-| 
-| `frontend/` | Native ES modules: entrypoint + bootstrap/generate/gallery/jobs/operations, studio, account dialogs/forms, per-view renderers · `styles/` · `icons/sprite.svg` |
+| `frontend/` | Native ES modules: entrypoint + bootstrap/generate/gallery/jobs/operations, studio, account dialogs/forms, per-view renderers, Mission Control (`command.js`) and Phase-3 craft modules · `styles/` (base → features → command → craft → darkroom) · self-hosted OFL fonts · `icons/sprite.svg` + favicon |
 | `deploy/` | Linux installer + systemd unit |
-| `scripts/` | doctor, gateway installer, preview server, bootstrap, audit, benchmark, `resolve_unknown`, shared `_panel` client |
+| `scripts/` | doctor, gateway installer, preview server, bootstrap, audit, benchmark, `resolve_unknown`, `selftest`, `audit_integrity`, `seed_demo`/`fake_gateway` (browser e2e), shared `_panel` client |
 
 ---
 
@@ -442,7 +449,10 @@ All of these are **live** unless marked *restart*. Every change requires admin s
 | `python scripts/bootstrap.py` | — | Create `.env` with unique secrets once; refuses to overwrite an existing one |
 | `python scripts/doctor.py` | `--json` | Pre-flight checklist: Python/Node/Chrome, packages, secrets, JS MIME, data dir, WAL, gateway + browser binaries, RAM budget, ports, Linux display/libraries/fonts. Exit `0` = ready, `1` = at least one FAIL with the fixing command |
 | `python scripts/prepare_gateway.py` | `--yes`, `--skip-browsers` | Complete gateway install: lockfile refusal, pinned revision, `npm ci`, `npx playwright install chromium`, `npx patchright install chrome`. Falls back to a `codeload.github.com` tarball when GitHub is blocked, and tolerates a geo-blocked browser CDN when system Chrome exists |
-| `python scripts/build_icons.py` | `--check` | Regenerates the bundled Lucide icon sprite (`frontend/icons/sprite.svg`, ISC) and the favicon from a pinned version; `--check` verifies every icon the UI references |
+| `python scripts/build_icons.py` | `--check` | Regenerates the bundled Lucide icon sprite (`frontend/icons/sprite.svg`, ISC) and the Darkroom favicon from a pinned version; `--check` verifies every icon the UI references |
+| `python scripts/selftest.py` | `--panel`, `--password`, `--timeout`, `--json` | Read-only live readiness check: panel health, gateway, disk, paid+fresh plan per active account, connected session for online workers, no identity block, usable account, open owner notices, gallery API |
+| `python scripts/audit_integrity.py` | `--data-dir`, `--db`, `--json`, `--strict` | Read-only DB/file audit: missing gallery files, orphan image rows and duplicate ports are FAIL; historical jobs of removed accounts, unknown jobs and orphan files are WARN |
+| `python scripts/seed_demo.py` | `--panel`, `--password`, `--vendor`, `--out` | Browser-e2e seed: fake gateway, one completed job, one `unknown` job, connected account; never talks to ChatGPT |
 | `python scripts/backup.py` | `create`, `verify`, `restore` | WAL-safe SQLite snapshot + originals + per-account sessions + `.env`; `verify` re-hashes every file; `restore` requires an empty target or `--force` |
 | `python scripts/watch.py` | `--once`, `--interval`, `--webhook` | Alerts on unresolved unknown jobs, low disk, queue stalls and an unreachable panel; de-duplicated via a state file; JSON webhook payload |
 | `python scripts/resolve_unknown.py` | `--match`, `--older-than-hours`, `--resolution`, `--yes` | Lists unresolved `unknown` jobs and records an operator verdict through the one-shot resolve endpoint; read-only unless `--yes`; never re-submits upstream; resolving releases the job's reference workspace |
@@ -600,7 +610,7 @@ Guardrails:
 python -m pytest -q --cov=hub --cov-fail-under=83   # 482 passed, 2 skipped, coverage 86.78%
 node --test tests/frontend.test.mjs                 # 26 passed
 node --check frontend/app.js                        # + all modules + preview/demo.js
-node tests/browser_smoke.mjs                        # headless: 8 views, 0 exceptions, artifacts
+node tests/browser_smoke.mjs                        # headless: 8 views, contact sheet + develop signature, axe 0, overlap 0
 pip-audit -r requirements.lock                      # no known vulnerabilities
 python scripts/doctor.py                            # exit 0 = ready
 python scripts/selftest.py --password ...           # live: paid+fresh plan, connected session, notices
@@ -612,7 +622,9 @@ headless browser smoke against a fresh panel (screenshot artifact). Reproducible
 the hash-pinned `requirements.lock` / `requirements-dev.lock`; `requirements.txt` stays the
 human-readable range file for operators.
 
-Covered by the suite: account lifecycle, CSRF/Bearer auth, legacy SQL migration, fairness and caps, a 500-job queue, multi-image responses, partial/unknown outcomes, cooldown without rotation, byte-identical originals, Range requests, paginated gallery, ZIP export, redirect/symlink/SSRF rejection, size budgets and rollback cleanup, plus hardening regressions (JS MIME, worker env, SQLite WAL, requeue, supervisor, RAM guard, Xvfb command, deploy assets, on-demand wake/reap), and Phase 4 operations: unknown reconciliation (one-shot, audit without note, health counter), retention that provably never touches originals/sessions/db, live-worker log protection, disk-low dispatch stop, backup create/verify/restore round-trip, alert evaluation and capacity math.
+Covered by the suite: account lifecycle, CSRF/Bearer auth, legacy SQL migration, fairness and caps, a 500-job queue, multi-image responses, partial/unknown outcomes, cooldown without rotation, byte-identical originals, Range requests, paginated gallery, ZIP export, redirect/symlink/SSRF rejection, size budgets and rollback cleanup, plus hardening regressions (JS MIME, worker env, SQLite WAL, requeue, supervisor, RAM guard, Xvfb command, deploy assets, on-demand wake/reap), Phase 4 operations (unknown reconciliation one-shot and audited, retention that never touches originals/sessions/db, live-worker log protection, disk-low dispatch stop, backup create/verify/restore round-trip, alert evaluation and capacity math), and v0.19–0.20 plan policy (signed-in snapshots, 24 h TTL, paid-only dispatch, Settings-confirmed Free removal with history preserved, owner notices, workspace chooser, login-modal fallback, live selftest and integrity audit).
+
+**Interface QA.** The Night Darkroom layer is checked separately from the Python suite: `node --test tests/frontend.test.mjs` (26 tests, incl. token contrast, tour targets, onboarding, palette, locale, contact-sheet/signature and heading-period regression), `browser_smoke.mjs` (command palette, reference reuse, presets, drawer, compare, lightbox, onboarding, tour, preferences, axe-core 0 serious/critical and a 0-overlap audit at 1440/390), `shoot.mjs --app` (slop scan, 0 FAIL at 390/1440) and `matrix.mjs` (Windows 125/150%, High Contrast, Linux, macOS, Android, 320 px reflow, reduced motion, l10n — 0 FAIL; Firefox/Safari passes are skipped on hosts without those engines). Results and honest gaps: [docs/design/CRITIQUE.md](docs/design/CRITIQUE.md).
 
 Live smoke tests on a real account: `n=2` job → `completed` with two distinct originals, gallery and ZIP verified; worker killed mid-flight → automatic recovery; idle worker reaped in 37 s → next job woke it and completed.
 
@@ -635,9 +647,10 @@ Credentials from the iframe form are stored only in `data/accounts/<id>/auto-log
 | [docs/FIRST_RUN_FA.md](docs/FIRST_RUN_FA.md) | Deep first-run: doctor, gateway, login, first image, backup |
 | [docs/HARDENING_PHASES_FA.md](docs/HARDENING_PHASES_FA.md) | Strict P0–P7 hardening plan, executed waves, evidence and honest remaining limits |
 | [docs/QUALITY_LOOP_FA.md](docs/QUALITY_LOOP_FA.md) | Quality Loop: per-job review/repair rounds, strict text/number rubric, master prompt + `{request}` customization, API |
-| [docs/UX_MISSION_CONTROL_FA.md](docs/UX_MISSION_CONTROL_FA.md) | Mission Control + Studio Pro + Craft: live SSE feed, alerts, queue reasons, job drawer, command palette, prompt presets/coach, before/after compare, lightbox, reference reuse, regenerate-as-new-job, onboarding checklist/guided tour, help, locale-aware numbers/dates, contrast/density/motion preferences, axe accessibility |
+| [docs/UX_DIRECTION_FA.md](docs/UX_DIRECTION_FA.md) | Persian design brief for the operator experience: brief, keep/lose decisions, accessibility and motion |
+| [docs/UX_MISSION_CONTROL_FA.md](docs/UX_MISSION_CONTROL_FA.md) | Mission Control + Studio Pro + Craft: live SSE feed, alerts, queue reasons, job drawer, command palette, prompt presets/coach, before/after compare, lightbox, reference reuse, regenerate-as-new-job, onboarding checklist/guided tour, help, locale-aware numbers/dates, contrast/density/motion preferences, axe accessibility, Night Darkroom round-2 fixes |
 | [docs/UX_GALLERY_FA.md](docs/UX_GALLERY_FA.md) | Screenshot gallery of the Night Darkroom redesign (desktop views, contact sheet, job drawer, palette, help, tour, Persian locale, high contrast, mobile) captured from a seeded fake-gateway demo |
-| [docs/design/DIRECTION.md](docs/design/DIRECTION.md) | Design brief, three rendered directions, chosen Night Darkroom tokens/typography/signature and keep-inventory; [CRITIQUE.md](docs/design/CRITIQUE.md) holds the honest critique and scan/matrix results |
+| [docs/design/DIRECTION.md](docs/design/DIRECTION.md) | Design brief, three rendered explorations in [docs/design/explore/](docs/design/explore/), chosen Night Darkroom tokens/typography/signature and keep-inventory; [CRITIQUE.md](docs/design/CRITIQUE.md) holds the honest critique, scan/matrix results and the round-2 screenshot review |
 | [docs/OPERATIONS_FA.md](docs/OPERATIONS_FA.md) | Capacity, failure modes, monitoring, on-demand workers |
 | [docs/MEASUREMENTS_FA.md](docs/MEASUREMENTS_FA.md) | Measured capacities, 10-account method, soak procedure, current honest status |
 | [docs/DEPLOY_LINUX_FA.md](docs/DEPLOY_LINUX_FA.md) | Linux deployment, Xvfb, systemd, headless login, reuse in other automations |
@@ -652,7 +665,7 @@ Credentials from the iframe form are stored only in `data/accounts/<id>/auto-log
 - **No SLA.** ChatGPT UI changes, Cloudflare challenges, session expiry, 2FA and account-level limits are outside this software's control. Ten accounts do not create provider quota.
 - **PostgreSQL and multiple replicas are not supported.** Single process, single SQLite file (WAL).
 - `Best` / `Balanced` / `Draft` are **prompt guidance only**, not upstream API quality parameters.
-- Plans are read from ChatGPT's own account payload; a manual label can never override it. The cached plan refreshes every 6 h or on demand, so it may briefly lag behind the provider.
+- Plans are read from ChatGPT's own signed-in payloads (`/login/plan` + Settings → Account); a manual label can never override them. Snapshots are trusted only from a signed-in probe, expire after 24 h (a stale snapshot surfaces `plan_stale` and blocks dispatch) and are refreshed every 6 h or on demand, so the provider can still change the plan between probes. Confirmed-Free accounts are removed only with signed-in proof (Settings-confirmed where the entitlement endpoint reports guest); their job history and gallery are preserved and the owner is notified.
 - **No video generation.**
 
 ---

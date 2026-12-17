@@ -118,6 +118,16 @@ var(--accent) }` only coloured the text while the background circle stretched to
     accent/hip hues.
   - Title dot fix verified by pixel crop; screenshots recaptured; opaque labels and
     overlay colours re-measured (aa/overlap/axe all re-run).
+  - The favicon was still the pre-Darkroom navy tile with a lime mask
+    (`#0b1523`/`#b9f85c`); `scripts/build_icons.py` and `frontend/icons/favicon.svg`
+    now use the warm tile `#0d0c0b` with the safelight stroke `#ff5d3d` (rx 6), matching
+    the app. `build_icons.py --check` stays green.
+  - README refreshed for this state: Screens now shows the 32-shot Night Darkroom
+    gallery instead of the old navy screenshots; architecture/scripts/docs tables add
+    plan policy, selftest, audit_integrity, seed_demo, UX_DIRECTION; verification lists
+    the 26 node tests, interface QA (shoot/matrix/browser smoke) and the v0.19–0.20
+    plan-policy tests; the plan limitation reflects the 24 h TTL and Settings-confirmed
+    Free rule.
 
 **Method note:** round 2 was the first pass where screenshots were opened and read
 directly (vision-capable review of the recaptured PNGs), so the "no human/vision critic"
