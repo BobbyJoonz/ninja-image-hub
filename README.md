@@ -10,7 +10,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Node.js](https://img.shields.io/badge/node-22%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/wal.html)
-[![Tests](https://img.shields.io/badge/tests-207%20passed%20%C2%B7%201%20skipped-2ea043)](#verification)
+[![Tests](https://img.shields.io/badge/tests-415%20passed%20%C2%B7%202%20skipped-2ea043)](#verification)
 [![Accounts](https://img.shields.io/badge/accounts-1%20to%2016-8957e5)](#multi-account-model)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20windows-6e7681)](#quick-start)
@@ -597,8 +597,8 @@ Guardrails:
 ## Verification
 
 ```bash
-python -m pytest -q --cov=hub --cov-fail-under=83   # 207 passed, 1 skipped, coverage gate
-node --test tests/frontend.test.mjs                 # 6 passed
+python -m pytest -q --cov=hub --cov-fail-under=83   # 415 passed, 2 skipped, coverage gate
+node --test tests/frontend.test.mjs                 # 9 passed
 node --check frontend/app.js                        # + all modules + preview/demo.js
 node tests/browser_smoke.mjs                        # headless: 8 views, 0 exceptions, artifacts
 pip-audit -r requirements.lock                      # no known vulnerabilities
@@ -631,6 +631,7 @@ Credentials from the iframe form are stored only in `data/accounts/<id>/auto-log
 | [START_HERE_FA.md](START_HERE_FA.md) | Persian quickstart + troubleshooting table |
 | [REPORT_FA.md](REPORT_FA.md) | Release report: what was broken, what changed, evidence |
 | [docs/FIRST_RUN_FA.md](docs/FIRST_RUN_FA.md) | Deep first-run: doctor, gateway, login, first image, backup |
+| [docs/HARDENING_PHASES_FA.md](docs/HARDENING_PHASES_FA.md) | Strict P0–P7 hardening plan, executed waves, evidence and honest remaining limits |
 | [docs/QUALITY_LOOP_FA.md](docs/QUALITY_LOOP_FA.md) | Quality Loop: per-job review/repair rounds, strict text/number rubric, master prompt + `{request}` customization, API |
 | [docs/OPERATIONS_FA.md](docs/OPERATIONS_FA.md) | Capacity, failure modes, monitoring, on-demand workers |
 | [docs/MEASUREMENTS_FA.md](docs/MEASUREMENTS_FA.md) | Measured capacities, 10-account method, soak procedure, current honest status |

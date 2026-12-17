@@ -173,12 +173,12 @@
 |---|---|---|
 | P0 | تقریباً کامل | baseline commit (`6b09467`)؛ README رفع شد؛ پنل بالا؛ REPORT و seal مانده |
 | P1 | ✅ کامل (موج ۱ + ۲) | گیت هویت، verified مشروط، رفرش پس از auto-login، یکتایی، project URL سخت، purge overlay؛ ۴۴ تست |
-| P2 | ✅ هسته + UX (موج ۲/۳) | رقابت DELETE/resolve، requeue `queue_full`، رد ترکیب independent+quality، ثبت skip؛ `queue_reason` سروری + نمایش دلیل صف/هویت مسدود در UI؛ باقی: reaper Job گیر در `running` |
-| P3 | ✅ هسته (موج ۲/۳) | fallback فقط برای شکست قطعی، پچ `refine_no_stale`، scope متن، رد هش نامعلوم، Overlay غیرخاموش، کیفیت چندتصویری؛ باقی: نمره per-image، `collectHubGallery` scroll، ready-image fast path |
-| P4 | ✅ بخش عمده (موج ۳) | TOTP خالی حفظ می‌شود + خطای فایل خراب؛ TOTP سگمنتی iframe + submit فریم؛ تاکسونومی `login_blocker` + راهنمای فارسی؛ باقی: اسکریپت تست انقضای ثبت‌شده |
-| P5 | ✅ بخش عمده (موج ۳) | doctor از DB زنده + همهٔ markerها؛ طبقه‌بندی `browserType.launch` قطعی؛ reclaim موجود و تست‌شده؛ RAM وابسته به میزبان |
-| P6 | ✅ بخش عمده (موج ۳) | ACL مالک‌محور ویندوز (icacls) برای `auto-login.json`/پوشه؛ env تمیز برای فرزندان Chrome؛ URL فریم بدون query در لاگ؛ throttling ورود با Retry-After و prune؛ باقی: یادداشت امنیتی بکاپ |
-| P7 | در انتظار | soak، هشدارها، REPORT/seal، بازبینی نهایی |
+| P2 | ✅ کامل (موج ۲/۳/۴) | رقابت DELETE/resolve، requeue `queue_full`، رد ترکیب independent+quality، ثبت skip؛ `queue_reason` سروری + نمایش دلیل صف/هویت مسدود در UI؛ reaper زمان اجرا برای Job گیرکرده در `running` (۱۲۰s → `unknown`) + `_settle_job` با retry محدود |
+| P3 | ✅ کامل (موج ۲/۳/۴) | fallback فقط برای شکست قطعی، پچ `refine_no_stale`، scope متن، رد هش نامعلوم، Overlay غیرخاموش، کیفیت چندتصویری؛ `collectHubGallery` با scrollIntoView و کلیک post-scroll + تشخیص تصویر اول از download-URL؛ ready-image محافظه‌کار (بدون preview ۵۱۲px/A-B/Stop)؛ Overlay+Quality صریحاً skip؛ نمره per-image هنوز نیست (batch-level) |
+| P4 | ✅ کامل (موج ۳/۴) | TOTP خالی حفظ می‌شود + خطای فایل خراب؛ TOTP سگمنتی iframe + submit فریم؛ تاکسونومی `login_blocker` + راهنمای فارسی؛ تست انقضای نشست به‌صورت دستی تأیید و مستند شد (session.json جابه‌جا → auto-login خودکار → connected) |
+| P5 | ✅ بخش عمده (موج ۳) | doctor از DB زنده + همهٔ markerها؛ طبقه‌بندی `browserType.launch` قطعی؛ reclaim موجود و تست‌شده؛ RAM وابسته به میزبان (گارد ۶۰۰MB) |
+| P6 | ✅ کامل (موج ۳/۴) | ACL مالک‌محور ویندوز (icacls) برای `auto-login.json`/پوشه؛ env تمیز برای فرزندان Chrome؛ URL فریم بدون query در لاگ؛ throttling ورود با Retry-After و prune؛ بکاپ: `--exclude-credentials`، هشدار اسرار، مجوز آرشیو ۰۶۰۰/ACL |
+| P7 | ✅ بخش عمده (موج ۴) | هشدار `identity_blocked` در watch؛ REPORT/seal؛ **soak ۲۴–۴۸h اجرا نشده** و بازبینی زندهٔ provider محدود است |
 
 ---
 
@@ -303,3 +303,23 @@
 - **جدول Jobها** به ۱۰۰ مورد آخر محدود است در حالی که ۶۰۰ Job وجود دارد (بدون صفحه‌بندی/راهنمای
   بیشتر).
 
+---
+
+## موج ۴ — انجام‌شده (پایانی‌سازی P2/P3/P6/P7)
+
+| یافته | رفع |
+|---|---|
+| Job گیرکرده در `running` پس از شکست نوشتن وضعیت نهایی | `_settle_job` با ۳ تلاش + backoff و fallback حداقلی (`status/finished_at/error`)؛ اگر همه شکست بخورد ردیف `running` می‌ماند (هرگز `failed/partial` دروغین) و `_reap_stale_running` بعد از ۱۲۰s آن را `unknown` با پیام صریح می‌کند (فقط jobهای خارج از `active_jobs`) |
+| `collectHubGallery` بدون scroll؛ `first.url` download | scrollIntoView + کلیک post-scroll + تطبیق با `src/currentSrc` یا آخرین تصویر بزرگ؛ حفظ `first.b64_json`؛ fail-open `[first]` |
+| ready-image fast path (preview/A-B/Stop) | فقط کاندید ≥۷۶۸px، بدون Stop/progressbar/loading/A-B chooser؛ probe مجدد پیش از canvas |
+| Quality Loop روی Overlay | صریحاً `quality_verdict=skipped` + `quality_meta.error` (پرامپت no-text دیگر باعث اصلاح ناخواسته نمی‌شود) |
+| بکاپ حاوی credentials/session | `backup.py create --exclude-credentials`؛ هشدار stderr در حالت پیش‌فرض؛ مجوز ۰۷۰۰/۰۶۰۰ (icacls روی ویندوز) |
+| هشدار هویت مسدود | `watch.py`: `identity_blocked` از `accounts_identity_blocked` |
+
+**تست:** ۴۰۸+ تست (full suite پس از موج ۴)، `node --test`، ruff، `doctor`، seal.
+
+### محدودیت‌های صادقانهٔ باقی‌مانده
+- soak ۲۴–۴۸ ساعته روی ۱۰ اکانت واقعی اجرا نشده (ابزار `scripts/soak.py` آماده است).
+- نمرهٔ Quality Loop برای `n>1` یک نمرهٔ batch است، نه per-image.
+- تشخیص/کلیک‌های gateway مبتنی بر DOM غیررسمی ChatGPT است؛ پچ‌ها fail-open و تست‌شده روی کپی vendor و DOM ساختگی‌اند، نه تضمین UI آینده.
+- روی این میزبان C: پر است؛ تست‌ها فقط با `TEMP` روی D: اجرا می‌شوند (مستند در P0).

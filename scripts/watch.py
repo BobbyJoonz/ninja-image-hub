@@ -11,6 +11,7 @@ Conditions (each can be tuned or disabled with 0):
 * unresolved ``unknown`` jobs (upstream outcome uncertain, nobody reconciled)
 * queue not draining: queued work while zero workers run
 * oldest queued job older than --queued-age-min (needs admin password)
+* accounts blocked by identity verification (``accounts_identity_blocked`` > 0)
 
 Alerts are de-duplicated through a state file and re-sent after --repeat-min minutes.
 The webhook receives JSON ``{"text": ..., "alerts": [...], "health": {...}}``.
@@ -67,6 +68,17 @@ def evaluate(health, queue=None, options=None):
             {
                 "key": "unresolved_unknown",
                 "text": f"{unresolved} unknown job(s) awaiting reconciliation; check for a delivered image before re-submitting.",
+            }
+        )
+    identity_blocked = int(health.get("accounts_identity_blocked") or 0)
+    if identity_blocked > 0:
+        alerts.append(
+            {
+                "key": "identity_blocked",
+                "text": (
+                    f"{identity_blocked} account(s) are blocked by identity verification; "
+                    "queued jobs wait until resolved."
+                ),
             }
         )
     queued = int(health.get("queued") or 0)

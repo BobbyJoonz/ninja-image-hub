@@ -191,16 +191,20 @@ X-CSRF-Token: <csrf>
 
 ```bash
 python scripts/backup.py create --dest /var/backups/ninja-image-hub   # snapshot + manifest
+python scripts/backup.py create --dest /var/backups/ninja-image-hub --exclude-credentials
 python scripts/backup.py verify --path /var/backups/ninja-image-hub/<ts>
 python scripts/backup.py restore --path ... --target /path/to/data --dry-run
 python scripts/backup.py restore --path ... --target /path/to/data    # پنل را قبلش متوقف کن
 ```
 
 - دیتابیس با API بکاپ SQLite (سازگار با WAL) snapshot می‌شود؛ کپی خام `hub.db` در حالت WAL کافی **نیست**.
-- شامل: `hub.db`, origginalهای `gallery/`, `accounts/<id>/auto-login.json`, `gateway/auth/` و `.env` (mode 0600).
+- پیش‌فرض شامل: `hub.db`, originalهای `gallery/`, `accounts/<id>/auto-login.json`, `gateway/auth/` (سشن ChatGPT) و `.env` (mode 0600).
+- `--exclude-credentials`: `auto-login.json` و کل `gateway/auth/` را کنار می‌گذارد (DB، originalهای گالری، `.env` در صورت وجود و manifest می‌مانند)؛ `backup.json` فقط فایل‌های واقعاً گنجانده‌شده را فهرست می‌کند و `includes_credentials=false` دارد. `restore` از هر دو نوع آرشیو کار می‌کند.
 - شامل نمی‌شود: previews و exportهای موقت (قابل بازتولید)، مگر `--include-derived`.
 - `verify` همهٔ hash ها را چک می‌کند؛ `restore` روی مقصد غیرخالی فقط با `--force`.
-- بکاپ شامل **سشن ChatGPT و رازهای `.env`** است: رمزنگاری‌شده و خصوصی نگه دار.
+- `--force` در `create` فایل‌های بکاپ قبلی را که در manifest جدید نیستند روی دیسک نگه می‌دارد؛ برای آرشیو بدون راز همیشه `--dest` تازه بده (با `--exclude-credentials` هشدار فایل‌های قدیمی چاپ می‌شود).
+- **آرشیو رمزنگاری نمی‌شود.** بکاپ پیش‌فرض شامل رمز/TOTP، کوکی‌های سشن ChatGPT و رازهای `.env` است؛ `create` هشدار واضح روی stderr می‌دهد (`backup contains secrets (passwords/TOTP/session cookies) and is not encrypted`) و مجوزها را best-effort مالک‌محور می‌کند: فایل‌ها `0600` و پوشه‌ها `0700` روی POSIX، و ACL مالک‌محور با `icacls` روی ویندوز. آرشیو را روی فضای ذخیره‌سازی رمزنگاری‌شده و مالک‌محور نگه دار.
+- با `--exclude-credentials`، اگر `.env` موجود باشد باز هم کپی می‌شود و هشدار جداگانهٔ رازهای `.env` چاپ می‌شود؛ اگر `.env` نباشد، آرشیو هشدار راز ندارد.
 
 Timer های آماده در `deploy/`:
 
@@ -223,6 +227,9 @@ python scripts/watch.py --once --panel http://127.0.0.1:8081   --webhook https:/
 - `--once` برای cron/systemd-timer؛ خروج `1` یعنی هشدار تازه دارد.
 - بدون `NINJA_ADMIN_PASSWORD` فقط health خوانده می‌شود (بدون سن صف).
 - هشدارها با state file تکرار نمی‌شوند (`--repeat-min`).
+- کلیدهای هشدار: `unreachable`, `disk_low`, `unresolved_unknown`, `identity_blocked`, `workers_down`, `effort_downgrade`, `queue_age`.
+- `identity_blocked` از شمارندهٔ `accounts_identity_blocked` در `/api/health` خوانده می‌شود (بدون نیاز به فلگ): اگر `> 0` باشد، متن «N account(s) are blocked by identity verification; queued jobs wait until resolved.» را می‌دهد؛ نبودن این فیلد در پنل قدیمی = `0`.
+- `login_blocker` در `/api/health` شمارنده ندارد (`session_blocker` فقط در وضعیت هر حساب است)؛ بنابراین `watch.py` هشدار جداگانه‌ای برای آن ندارد.
 - payload: `{"text": "...", "alerts": [...], "health": {...}}` — برای Slack/Telegram یک آداپتور کوچک کافی است.
 
 ## اندازه‌گیری ظرفیت واقعی (۱۰ اکانت)
@@ -629,6 +636,17 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 ### تنظیمات مربوطه
 - `max_running_accounts` = **3** (تا هر سه اکانت همزمان online شوند).
 - worker policy: on-demand — اکانت بیکار بعد از ۲۰ دقیقه متوقف میشود (طبیعی). Job بعدی آنرا بیدار میکند.
+
+### آزمون دستی انقضای نشست (تأییدشده روی اکانت واقعی)
+
+1. Worker اکانت را Stop کن و `data/accounts/<id>/gateway/auth/session.json` را به نام دیگری جابه‌جا/پاک کن (نسخهٔ پشتیبان نگه دار).
+2. Start بزن و بدون هیچ دخالت دیگری منتظر بمان.
+3. در لاگ باید ببینی: ایمیل → «Verification screen detected — clicking Continue with password» → «Filled password» → «TOTP code field found in frame» → «Entering TOTP code» → «Login flow finished» → «Session saved» → `session ready — state=in`.
+4. پنل `session: connected` می‌شود، `session.json` دوباره ساخته می‌شود و Job بعدی عادی `completed` می‌شود.
+5. اگر شکست خورد: `session_blocker` و `session_blocker_hint` در پنل/لاگ را ببین؛ در صورت نیاز یک‌بار دستی از `/login` وارد شو.
+
+> این آزمون روی اکانت DeenRosamond انجام و موفق شد (بدون دخالت اپراتور).
+> توجه: TOTP سگمنتی داخل iframe (۶ فیلد تک‌رقمی) با پچ `ninja:totp-all-frames-v2` پشتیبانی می‌شود؛ با DOM ساختگی تست شده، نه MFA واقعی OpenAI.
 
 ## Quality Loop — بازبینی و اصلاح هوشمند (قابل انتخاب موقع تولید)
 

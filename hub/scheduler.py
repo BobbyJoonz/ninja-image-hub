@@ -16,6 +16,17 @@ class ProviderLimit(Exception):
 RESTART_BACKOFF_SEC = (30, 120, 600, 1800)
 MAX_RESTART_ATTEMPTS = 8
 
+# A job can stay in "running" forever when its final DB status write fails (SQLite busy,
+# disk full): execute_job ends and removes the id from ctx.active_jobs, but nothing reaps
+# the row until a restart. Any running row with no live execution that is older than this
+# threshold is moved to "unknown" (never requeued: the execution may have reached the
+# provider). Tests monkeypatch this module attribute to avoid waiting.
+STALE_RUNNING_SECONDS = 120
+STALE_RUNNING_ERROR = (
+    "Job execution ended without a terminal status (stale running); upstream outcome "
+    "unknown. Check manually; never auto-retry."
+)
+
 # Gateway error kinds that prove nothing usable was delivered: validation/login/page-load/
 # composer-upload failures happen before the prompt is sent, and policy/refusal or an
 # explicit "generation failed" turn means the provider itself reported no image. These are
@@ -379,6 +390,102 @@ def _reap_idle_workers(ctx):
     return reaped
 
 
+def _parse_utc_timestamp(value):
+    """Parse an ISO-8601 timestamp to an aware UTC datetime, or None when unparseable."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _reap_stale_running(ctx):
+    """Move abandoned "running" rows to "unknown" after the stale threshold.
+
+    A job stays "running" forever when its final status write fails (SQLite busy/disk
+    full): the executor ends and drops the id from ctx.active_jobs, but no other code
+    revisits the database row until the next startup. This tick selects running rows,
+    ignores any job still tracked in ctx.active_jobs (regardless of age), and flips old
+    rows to "unknown" with a conditional UPDATE so a concurrent status change wins.
+
+    It never requeues: an execution that ended without a terminal write may already have
+    reached the provider, so an automatic retry could duplicate a generation. The error
+    text tells the operator to check manually. Returns the number of rows changed.
+    """
+    try:
+        with ctx.engine.connect() as conn:
+            rows = (
+                conn.execute(
+                    select(
+                        ctx.jobs.c.id,
+                        ctx.jobs.c.started_at,
+                        ctx.jobs.c.created_at,
+                    ).where(ctx.jobs.c.status == "running")
+                )
+                .mappings()
+                .all()
+            )
+        now = datetime.now(timezone.utc)
+        with ctx.queue_guard:
+            active_jobs = set(ctx.active_jobs)
+        stale_ids = []
+        for row in rows:
+            jid = row["id"]
+            if jid in active_jobs:
+                continue
+            started = _parse_utc_timestamp(row["started_at"])
+            if started is None and not str(row["started_at"] or "").strip():
+                started = _parse_utc_timestamp(row["created_at"])
+            if started is None:
+                # Unparseable timestamps are left untouched; never guess an age.
+                continue
+            if (now - started).total_seconds() < STALE_RUNNING_SECONDS:
+                continue
+            stale_ids.append(jid)
+        updated = 0
+        if stale_ids:
+            # One transaction: either every stale row is reaped or none is, so the audit
+            # count can never disagree with what actually committed. The conditional
+            # status predicate lets any concurrent terminal write win.
+            with ctx.engine.begin() as conn:
+                for jid in stale_ids:
+                    updated += (
+                        conn.execute(
+                            update(ctx.jobs)
+                            .where(
+                                ctx.jobs.c.id == jid,
+                                ctx.jobs.c.status == "running",
+                            )
+                            .values(
+                                status="unknown",
+                                error=STALE_RUNNING_ERROR,
+                                finished_at=ctx.now(),
+                            )
+                        ).rowcount
+                        or 0
+                    )
+        if updated:
+            try:
+                ctx.record_audit("jobs.stale_reaped", {"count": updated})
+            except Exception as exc:  # noqa: BLE001 - rows are already reaped
+                print(
+                    "[scheduler] stale reaper audit error:", str(exc)[:300], file=sys.stderr
+                )
+            finally:
+                ctx.queue_wakeup.set()
+        return updated
+    except Exception as exc:  # noqa: BLE001 - the scheduler tick must survive a bad reap
+        print("[scheduler] stale running reaper error:", str(exc)[:300], file=sys.stderr)
+        return 0
+
+
 def _dispatch_available(ctx):
     with ctx.queue_guard:
         free = ctx.setting("global_max_inflight") - len(ctx.active_jobs)
@@ -483,6 +590,10 @@ def scheduler_loop(ctx):
             ctx._supervise_workers()
             ctx._wake_for_queue()
             ctx._reap_idle_workers()
+            # Reap abandoned "running" rows only after idle workers are settled and
+            # before health/maintenance/dispatch, so a stuck job cannot hold a worker
+            # open or hide the queue state from the next snapshot.
+            _reap_stale_running(ctx)
             ctx._refresh_health()
             getattr(ctx, "_refresh_plans", lambda: 0)()
             ctx._run_maintenance()

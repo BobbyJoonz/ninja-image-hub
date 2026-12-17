@@ -13,6 +13,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 from sqlalchemy import select, update
+from sqlalchemy.exc import OperationalError
 
 from . import effort as effort_tier
 import json
@@ -273,7 +274,17 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
         applied = response_body.get("applied") or {}
         conversation_id = applied.get("conversation_id")
         conversation_url = applied.get("conversation_url")
-        if quality_requested and (conversation_url or conversation_id):
+        if quality_requested and overlay_texts:
+            # Overlay jobs ask the model for an image WITHOUT text and typeset the literal
+            # strings afterwards. A reviewer given the original literal prompt would flag
+            # the intentionally missing text and trigger a regeneration/edit that then gets
+            # text drawn over it. Skip the loop explicitly instead.
+            quality_meta = {
+                "quality_loop": True,
+                "error": "text overlay job: quality review skipped (text is typeset after generation)",
+            }
+            quality_verdict = "skipped"
+        elif quality_requested and (conversation_url or conversation_id):
             response_body, quality_meta = _apply_quality_gate(
                 ctx, acc, prompt, conversation_id, conversation_url,
                 response_body, payload, url, thinking_mode, n,
@@ -333,31 +344,30 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
         )
         if overlay_failure:
             detail = overlay_failure if not detail else f"{overlay_failure} {detail}"
-        with ctx.engine.begin() as conn:
-            conn.execute(
-                update(ctx.jobs)
-                .where(ctx.jobs.c.id == job_id)
-                .values(
-                    status=status,
-                    finished_at=ctx.now(),
-                    error=detail,
-                    thinking_requested=effort_summary["requested"],
-                    thinking_applied=effort_summary["applied"],
-                    thinking_verified=(
-                        None
-                        if effort_summary["verified"] is None
-                        else int(effort_summary["verified"])
-                    ),
-                    thinking_fallback=effort_summary["fallback"] or None,
-                    thinking_mixed=1 if effort_summary["mixed"] else 0,
-                    conversation_id=conversation_id,
-                    quality_score=quality_score,
-                    quality_verdict=quality_verdict,
-                    quality_meta=(
-                        _quality_meta_json(quality_meta) if quality_meta else None
-                    ),
-                )
-            )
+        _settle_job(
+            ctx,
+            job_id,
+            {
+                "status": status,
+                "finished_at": ctx.now(),
+                "error": detail,
+                "thinking_requested": effort_summary["requested"],
+                "thinking_applied": effort_summary["applied"],
+                "thinking_verified": (
+                    None
+                    if effort_summary["verified"] is None
+                    else int(effort_summary["verified"])
+                ),
+                "thinking_fallback": effort_summary["fallback"] or None,
+                "thinking_mixed": 1 if effort_summary["mixed"] else 0,
+                "conversation_id": conversation_id,
+                "quality_score": quality_score,
+                "quality_verdict": quality_verdict,
+                "quality_meta": (
+                    _quality_meta_json(quality_meta) if quality_meta else None
+                ),
+            },
+        )
     except ctx.ProviderLimit as e:
         with ctx.engine.begin() as conn:
             conn.execute(
@@ -414,6 +424,46 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
         # A finished job counts as recent activity: do not reap the browser in the same
         # minute the account just produced an image.
         ctx.touch_account(acc["id"])
+
+def _settle_job(ctx, job_id, values):
+    """Write the terminal job state with a few bounded retries.
+
+    SQLite can answer a write with "database is locked" or "disk is full" for a moment.
+    A dropped terminal write used to leave the job ``running`` forever: the scheduler's
+    stale-running reaper now converts such rows to ``unknown`` after 120 s, but the normal
+    path should survive a transient busy. The full update is retried with a short backoff;
+    the last attempt writes only the terminal columns (status/finished_at/error). If even
+    that fails the job is left ``running`` (never mislabeled failed/partial) for the reaper.
+    """
+    last = None
+    for attempt in range(3):
+        try:
+            with ctx.engine.begin() as conn:
+                conn.execute(
+                    update(ctx.jobs).where(ctx.jobs.c.id == job_id).values(**values)
+                )
+            return True
+        except OperationalError as exc:  # locked / disk full / transient IO
+            last = exc
+            time.sleep(0.2 * (attempt + 1))
+    minimal = {
+        key: values.get(key)
+        for key in ("status", "finished_at", "error")
+        if key in values
+    }
+    try:
+        with ctx.engine.begin() as conn:
+            conn.execute(
+                update(ctx.jobs).where(ctx.jobs.c.id == job_id).values(**minimal)
+            )
+        return True
+    except Exception:  # noqa: BLE001 - the stale-running reaper owns this outcome
+        print(
+            f"[execution] job {str(job_id)[:8]} terminal write failed: {str(last)[:160]}",
+            file=sys.stderr,
+        )
+        return False
+
 
 def _requeue_job(ctx, job_id):
     """Return a job to the queue after a pre-send refusal (nothing reached the provider).

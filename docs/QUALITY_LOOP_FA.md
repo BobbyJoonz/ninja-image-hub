@@ -111,6 +111,7 @@ Quality Loop **fail-open** است: هیچ خطای بازبینی/اصلاح ن�
 | URL پروژه 404 بدهد | v2 دیگر UUID تنها نمی‌فرستد؛ در صورت نبود URL، خطای بازبینی ثبت و تصویر حفظ می‌شود |
 | 429 با `queue_full` (پرشدن صف محلی gateway، پیش از ارسال) | Job به صف برمی‌گردد (`queued`) **بدون cooldown** provider؛ 429 واقعی مثل قبل cooldown می‌گیرد |
 | کیفیت درخواست شده ولی درخواست هندل چت ندارد، یا `independent_images` با تعداد > ۱ | `quality_verdict=skipped` و `quality_meta.error` ثبت می‌شود. ترکیب `independent_images` + `quality_rounds>0` در زمان ثبت با ۴۲۲ رد می‌شود |
+| Overlay + Quality Loop هم‌زمان | گیت کیفیت صریحاً `skipped` می‌شود (پرامپت no-text به reviewer داده نمی‌شود؛ `quality_meta.error` ثبت می‌شود) |
 | شکست Overlay متن (دانلود یا رندر) | Job بی‌صدا `completed` نمی‌شود: بعضی تصاویر متن گرفتند `partial`، هیچ‌کدام `failed`؛ پیام «Text overlay failed for X of N images…» ثبت و تصاویر ذخیره‌شده حفظ می‌شوند |
 | لغو Job | فقط Jobهای queued لغو می‌شوند؛ اجرای در حال انجام (شامل roundها) تا پایان ادامه می‌یابد |
 | مرگ/ری‌استارت وسط round | وضعیت Job طبق بازیابی کرش تعیین می‌شود؛ کیفیت‌سنجی دوباره اجرا نمی‌شود |
