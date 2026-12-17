@@ -39,6 +39,7 @@ class GenerateBody(BaseModel):
     aspect_ratio: str = "1:1"
     quality_preference: str = "best"
     n: int = Field(default=1, ge=1, le=10)
+    independent_images: bool = False
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=128)
     # Quality Loop: review the image and regenerate up to N times when text/numbers are wrong.
     quality_rounds: int = Field(default=0, ge=0, le=3)

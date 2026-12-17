@@ -50,6 +50,10 @@ def parse_gateway_failure(status: int, data: object) -> GatewayFailure:
     kind = str(body.get("error_kind") or "").strip().lower()
     message = str(error.get("message") or "").strip()
     blocker = str(body.get("login_blocker") or "").strip()
+    if kind in {"","server_error"} and message.lower().startswith(
+        'chatgpt reported "image generation failed"'
+    ):
+        kind = "image_generation_failed"
     if not kind and message:
         lowered = message.lower()
         if "page did not load" in lowered or "content failed to load" in lowered:

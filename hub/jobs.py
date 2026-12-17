@@ -1,3 +1,4 @@
+import json
 import re
 import threading
 import uuid
@@ -9,6 +10,8 @@ from .schemas import GenerateBody, ResolveBody
 
 
 def queue_image(ctx, body: GenerateBody):
+    if body.independent_images and body.n>4:
+        raise HTTPException(422,"A single image turn supports at most four images.")
     if body.aspect_ratio not in {"1:1", "16:9", "9:16", "4:3", "3:4"}:
         raise HTTPException(422, "Unsupported aspect ratio.")
     if body.quality_preference not in {"draft", "balanced", "best"}:
@@ -61,6 +64,7 @@ def queue_image(ctx, body: GenerateBody):
                                 != (body.upload_id or None),
                                 (existing["quality_rounds"] or 0)
                                 != body.quality_rounds,
+                                bool(existing["independent_images"]) != body.independent_images,
                                 bool(existing["text_overlay"] or 0)
                                 != bool(body.text_overlay),
                             )
@@ -98,6 +102,7 @@ def queue_image(ctx, body: GenerateBody):
                             idempotency_key=body.idempotency_key,
                             reference_upload_id=body.upload_id,
                             quality_rounds=body.quality_rounds,
+                            independent_images=int(body.independent_images),
                             text_overlay=int(bool(body.text_overlay)),
                             reference_count=int((upload or {}).get("count") or 0)
                             or None,
@@ -309,7 +314,24 @@ def agent_job(ctx, job_id: str):
         )
     if not row:
         raise HTTPException(404, "Job not found.")
-    return ctx.serialize_job(dict(row), agent=True)
+    result=ctx.serialize_job(dict(row), agent=True)
+    if row["status"]=="running" and row["independent_images"]:
+        path=progress_path(ctx,row["account_id"],job_id)
+        if path and not path.is_symlink():
+            try:
+                with path.open("rb") as stream:
+                    observed=json.loads(stream.read(160)).get("percent")
+                if type(observed) is int and 0<=observed<=100:
+                    result["generation_percent"]=observed
+            except (OSError,ValueError,AttributeError):
+                pass
+    return result
+
+
+def progress_path(ctx,account_id,job_id):
+    if not all(re.fullmatch(r"[0-9a-f-]{36}",value or "") for value in (account_id,job_id)):
+        return None
+    return ctx.DATA/"accounts"/account_id/"gateway"/"runtime-progress"/(job_id+".json")
 
 
 def delete_job(ctx, job_id: str):

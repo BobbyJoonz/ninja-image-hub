@@ -1199,6 +1199,103 @@ def test_image_failure_patch_marks_generation_failed(tmp_path):
     assert _patch_image_failure_detect(worker) is False
 
 
+def test_reference_output_uses_generated_cards_without_accepting_input_preview(tmp_path):
+    import shutil
+    from hub.gateway_patches import _patch_reference_output_scope
+
+    source = ROOT / "vendor/gpt-web-gateway/src/chatgpt.js"
+    node = shutil.which("node")
+    if not source.is_file() or not node:
+        pytest.skip("vendored gateway and Node are required")
+    target = tmp_path / "src" / "chatgpt.js"
+    target.parent.mkdir()
+    shutil.copy(source, target)
+    assert _patch_reference_output_scope(tmp_path)
+    assert not _patch_reference_output_scope(tmp_path)
+    subprocess.run([node, "--check", str(target)],check=True)
+    js=target.read_text(encoding="utf-8")
+    predicate=js[js.index("function imageOutcomePredicate("):js.index("// Discriminate",js.index("function imageOutcomePredicate("))]
+    fixture="""
+const assert = require('node:assert/strict');
+const attachment = {src:'input',naturalWidth:1254,naturalHeight:1254,closest(){return null;}};
+const output = {...attachment,src:'result',closest(selector){
+  return selector.includes('generated-image-preview') ? {} : null;
+}};
+let images=[attachment];
+global.document={body:{innerText:'Thinking'},querySelectorAll(selector){return selector==='img' ? images : [];}};
+const args={previousImageIds:[],previousLargeImages:[],previousTailText:'',requireAssistant:true};
+assert.equal(imageOutcomePredicate(args),false);
+images.push(output);
+assert.equal(imageOutcomePredicate(args),'success');
+assert.equal(imageOutcomePredicate({...args,previousLargeImages:['result']}),false);
+let order=2;
+const user={closest(){return null;},compareDocumentPosition(){return order;}};
+const generated={contains(){return false;}};
+output.closest=selector=>selector.includes('generated-image-preview') ? generated : null;
+global.NodeFilter={SHOW_TEXT:4};
+global.document.querySelector=()=>null;
+global.document.createTreeWalker=()=>{
+  const iterator=[{nodeValue:'Generate an image: a blue mug',parentElement:user}].values();
+  return {nextNode(){return iterator.next().value;}};
+};
+const current={...args,hubPrompt:'Generate an image: a blue mug'};
+assert.equal(imageOutcomePredicate(current),false);
+order=4;
+assert.equal(imageOutcomePredicate(current),'success');
+"""
+    subprocess.run([node, "-"],input=predicate+fixture,encoding="utf-8",check=True)
+
+
+def test_ready_image_waits_for_stable_full_card_and_rejects_other_turns():
+    import shutil
+
+    node=shutil.which("node")
+    if not node:
+        pytest.skip("Node is required")
+    script=(ROOT/"hub/patches/ready_image.js").read_text(encoding="utf-8")
+    fixture="""
+const assert=require('node:assert/strict');
+const visible={ getClientRects:()=>[1] };
+const output={...visible,clientWidth:420,naturalWidth:1200,naturalHeight:1200,src:'blob:final',complete:true};
+let loading=[visible], alerts=[], images=[output], now=0, canvas=0, exported=output.src;
+global.getComputedStyle=()=>({visibility:'visible'});
+global.document={querySelectorAll(selector) {
+  if (selector.includes('stop-button')) return loading;
+  if (selector==='[role="alert"]') return alerts;
+  return images;
+}};
+Object.defineProperty(global,'performance',{value:{now:()=>now}});
+assert.equal(probeReadyGeneratedImage([]),null);
+loading=[];
+assert.equal(probeReadyGeneratedImage([output.src]),null);
+images=[{...output,naturalWidth:320}];
+assert.equal(probeReadyGeneratedImage([]),null);
+images=[output];
+alerts=[{...visible,innerText:'Image generation failed'}];
+assert.equal(probeReadyGeneratedImage([]),null);
+alerts=[];
+function canvasExtractInPage(args) {
+  assert.equal(args.requireAssistant,true);
+  assert.equal(args.hubPrompt,'current request');
+  assert.ok(now>=850);
+  canvas++;
+  return {src:exported,b64:'verified',contentType:'image/png'};
+}
+const page={evaluate:(fn,arg)=>Promise.resolve(fn(arg)),waitForTimeout:ms=>{now+=ms;}};
+(async()=>{
+  const result=await waitForReadyGeneratedImage(page,{previous:[],prompt:'current request',deadline:2400});
+  assert.equal(result.b64_json,'verified');
+  assert.equal(canvas,1);
+  now=0;exported='blob:prior';
+  assert.equal(await waitForReadyGeneratedImage(page,{previous:[],prompt:'current request',deadline:2400}),null);
+  now=0;loading=[visible];
+  assert.equal(await waitForReadyGeneratedImage(page,{previous:[],prompt:'current request',deadline:900}),null);
+  assert.equal(canvas,2);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"""
+    subprocess.run([node,"-"],input=script+fixture,encoding="utf-8",check=True)
+
+
 def test_worker_command_gives_every_linux_worker_its_own_xvfb():
     """A headed browser on a server needs a virtual display — one per worker, never shared."""
     from hub.workers import display_mode, worker_command

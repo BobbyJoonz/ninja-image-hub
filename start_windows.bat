@@ -16,5 +16,9 @@ echo Starting Ninja Image Hub on http://127.0.0.1:8081
 echo Keep this window open; press Ctrl+C to stop the panel.
 echo If it fails with "address already in use", run: python scripts\doctor.py
 echo.
+if not exist "%~dp0data\hub-tmp" mkdir "%~dp0data\hub-tmp"
+if errorlevel 1 exit /b 1
+set "TEMP=%~dp0data\hub-tmp"
+set "TMP=%TEMP%"
 python -m uvicorn app:app --host 127.0.0.1 --port 8081 --workers 1
 pause

@@ -5,6 +5,7 @@ import hashlib
 import io
 import uuid
 import zipfile
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -14,9 +15,9 @@ from test_app import loaded, auth
 from hub import execution, gateway, media
 
 
-def png():
+def png(color="#278c76"):
     stream = io.BytesIO()
-    Image.new("RGB", (80, 60), "#278c76").save(stream, "PNG")
+    Image.new("RGB", (80, 60), color).save(stream, "PNG")
     return stream.getvalue()
 
 
@@ -44,10 +45,60 @@ def saved_job(client, ctx, headers, count=2):
     return jid, raw, stored
 
 
+@pytest.mark.parametrize("failure", [None, "timeout", "duplicate", "partial"])
+def test_batch_asks_once_and_counts_only_verified_images(loaded, monkeypatch, failure):
+    from hub.jobs import progress_path
+    client, ctx = loaded
+    headers = auth(client)
+    ctx.stop_scheduler()
+    account = client.post("/api/accounts", json={"name": "Independent batch"}, headers=headers).json()
+    body = {"account_id": account["id"], "prompt": "Create three distinct compositions on the same subject.",
+            "n": 3, "independent_images": True, "idempotency_key": "batch-fixture-1"}
+    job = client.post("/api/generate", json=body, headers=headers).json()
+    jid = job["id"]
+    assert client.post("/api/generate", json={**body,"independent_images":False}, headers=headers).status_code==409
+    monkeypatch.setattr(ctx,"process_state",lambda account:"running")
+    monkeypatch.setattr(ctx,"upstream_probe",lambda account:True)
+    calls = []
+    images = [png("red"),png("green"),png("blue")]
+
+    def generate(_url,_key,payload,n):
+        path=progress_path(ctx,account["id"],jid)
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text('{"percent":63}',encoding="utf-8")
+        response=client.get(f"/v1/jobs/{jid}",headers={"Authorization":"Bearer test-agent-key-98765"}).json()
+        assert response["generation_percent"]==63 and response["images"]==[]
+        assert payload["n"] == n == 1
+        assert payload["hub_output_count"]==3 and payload["hub_job_id"]==jid
+        calls.append(payload["prompt"])
+        if failure=="timeout":
+            return SimpleNamespace(status_code=504,headers={},data={"error_kind":"timeout"})
+        returned=[images[0],images[0],images[0]] if failure=="duplicate" else images[:1] if failure=="partial" else images
+        return SimpleNamespace(status_code=200,headers={},data={
+            "data":[{"b64_json":base64.b64encode(image).decode()} for image in returned],
+        })
+
+    monkeypatch.setattr(execution,"request_generation",generate)
+    with ctx.engine.begin() as conn:
+        conn.execute(ctx.jobs.update().where(ctx.jobs.c.id==jid).values(status="running"))
+    ctx.execute_job(jid,ctx.query_account(account["id"]),body["prompt"],"1:1","balanced",3)
+    result=client.get(f"/api/jobs/{jid}").json()
+    assert len(calls)==1 and calls[0].startswith(body["prompt"]) and "exactly 3" in calls[0]
+    assert result["status"]=={"timeout":"unknown","duplicate":"partial","partial":"partial",None:"completed"}[failure]
+    assert len(result["images"])==(0 if failure=="timeout" else 1 if failure else 3)
+    assert not progress_path(ctx,account["id"],jid).exists()
+
+
 def test_original_range_preview_and_zip(loaded):
     client, ctx = loaded
     h = auth(client)
     jid, raw, stored = saved_job(client, ctx, h)
+    compact_path=f"/v1/images/{jid}/0?compact=true"
+    assert client.get(compact_path).status_code==401
+    compact=client.get(compact_path,headers={"Authorization":"Bearer test-agent-key-98765"})
+    assert compact.status_code==200 and compact.headers["content-type"]=="image/jpeg"
+    assert compact.headers["x-ninja-source-sha256"]==hashlib.sha256(raw).hexdigest()
+    assert compact.headers["x-ninja-delivery-sha256"]==hashlib.sha256(compact.content).hexdigest()
     response = client.get(f"/api/images/{jid}/0", headers={"Range": "bytes=0-15"})
     assert response.status_code == 206 and response.content == raw[:16]
     preview = client.get(f"/api/previews/{jid}/0")

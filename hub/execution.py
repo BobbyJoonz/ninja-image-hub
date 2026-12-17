@@ -28,6 +28,8 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
     upload = None
     upload_id = None
     handles = []
+    saved_count = 0
+    progressive=False
     try:
         if ctx.process_state(acc) != "running" or not ctx.upstream_probe(acc):
             # Nothing was submitted upstream, so returning the job to the queue is safe.
@@ -49,12 +51,13 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
             job_row = conn.execute(
                 select(
                     ctx.jobs.c.reference_upload_id, ctx.jobs.c.quality_rounds,
-                    ctx.jobs.c.text_overlay,
+                    ctx.jobs.c.text_overlay, ctx.jobs.c.independent_images,
                 ).where(ctx.jobs.c.id == job_id)
             ).first()
         upload_id = job_row[0] if job_row else None
         quality_rounds = int((job_row[1] if job_row else 0) or 0)
         overlay_enabled = bool(job_row[2]) if job_row else False
+        progressive = bool(job_row and job_row[3] and n>1)
         overlay_texts = typography.extract_literals(prompt) if overlay_enabled else []
         files = None
         if upload_id:
@@ -101,6 +104,44 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
         }
         if thinking_mode:
             payload["thinking_mode"] = thinking_mode
+        if n == 1:
+            payload["hub_job_id"] = job_id
+        if progressive:
+            url = ctx.upstream(acc) + "/v1/images/generations"
+            payload.update(n=1,hub_job_id=job_id,hub_output_count=n,prompt=(
+                prompt + f"\n\nDeliver exactly {n} separate finished images in this single response. "
+                "Use the requested variations. Each image is a standalone file, not a collage."
+            ))
+            try:
+                response = (request_generation(url, acc["api_secret"], payload, 1, files=files)
+                            if files else request_generation(url, acc["api_secret"], payload, 1))
+            except (httpx.ReadTimeout, httpx.WriteTimeout, httpx.WriteError,
+                    httpx.RemoteProtocolError, httpx.ReadError, ResponseBudgetError):
+                _finish_progressive(ctx, job_id, 0, n, thinking_effort, [],
+                                    "unknown", "Gateway outcome unknown. No automatic replay.")
+                return
+            if response.status_code >= 400:
+                failure = parse_gateway_failure(response.status_code, response.data)
+                state = ("rate_limited" if response.status_code == 429 or failure["kind"] == "rate_limit"
+                         else "unknown" if response.status_code >= 500 and not failure["certain_failure"] else "failed")
+                if state == "rate_limited":
+                    _cooldown(ctx, acc, response.headers)
+                _finish_progressive(ctx, job_id, 0, n, thinking_effort, [],state,gateway_failure_text(failure))
+                return
+            body = response.data
+            if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+                _finish_progressive(ctx, job_id, 0, n, thinking_effort, [],
+                                    "unknown", "Gateway response unreadable. No automatic replay.")
+                return
+            if overlay_texts:
+                _apply_text_overlay(ctx, body, overlay_texts, job_id)
+            stored, gallery_error = ctx.record_image_batch(
+                {**body,"data":body["data"][:n]}, job_id, acc["port"], n,unique=True,
+            )
+            saved_count=len(stored)
+            _finish_progressive(ctx, job_id, saved_count, n, thinking_effort, [body.get("applied") or {}],
+                                "completed" if saved_count==n else "failed", gallery_error)
+            return
         try:
             url = ctx.upstream(acc) + "/v1/images/generations"
             if files:
@@ -155,34 +196,7 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
                 detail += f" [login blocker: {failure['blocker']}]"
             kind = failure["kind"]
             if r.status_code == 429 or kind == "rate_limit":
-                retry_after = r.headers.get("retry-after", "")
-                try:
-                    extra_seconds = max(0, int(retry_after))
-                except (ValueError, TypeError):
-                    try:
-                        extra_seconds = max(
-                            0,
-                            (
-                                parsedate_to_datetime(retry_after).astimezone(
-                                    timezone.utc
-                                )
-                                - datetime.now(timezone.utc)
-                            ).total_seconds(),
-                        )
-                    except (ValueError, TypeError, OverflowError):
-                        extra_seconds = 0
-                cool_seconds = max(
-                    ctx.setting("provider_cooldown_minutes") * 60, extra_seconds
-                )
-                until = (
-                    datetime.now(timezone.utc) + timedelta(seconds=cool_seconds)
-                ).isoformat()
-                with ctx.engine.begin() as conn:
-                    conn.execute(
-                        update(ctx.accounts)
-                        .where(ctx.accounts.c.id == acc["id"])
-                        .values(cooldown_until=until)
-                    )
+                until = _cooldown(ctx, acc, r.headers)
                 raise ctx.ProviderLimit(
                     f"Provider rate-limited this account; paused until {until}. No automatic retry."
                 )
@@ -287,9 +301,18 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
             conn.execute(
                 update(ctx.jobs)
                 .where(ctx.jobs.c.id == job_id)
-                .values(status="failed", error=str(e)[:350], finished_at=ctx.now())
+                .values(status="partial" if saved_count else "failed", error=str(e)[:350], finished_at=ctx.now())
             )
     finally:
+        if progressive:
+            from .jobs import progress_path
+            path=progress_path(ctx,acc["id"],job_id)
+            if path:
+                for file in (path,path.with_suffix(".json.tmp")):
+                    try:
+                        file.unlink(missing_ok=True)
+                    except OSError:
+                        pass
         for handle in handles:
             try:
                 handle.close()
@@ -320,6 +343,42 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
         # A finished job counts as recent activity: do not reap the browser in the same
         # minute the account just produced an image.
         ctx.touch_account(acc["id"])
+
+def _cooldown(ctx, account, headers):
+    retry_after = headers.get("retry-after", "")
+    try:
+        seconds = int(retry_after)
+    except (ValueError, TypeError):
+        try:
+            seconds = (parsedate_to_datetime(retry_after).astimezone(timezone.utc)
+                       - datetime.now(timezone.utc)).total_seconds()
+        except (ValueError, TypeError, OverflowError):
+            seconds = 0
+    duration = max(ctx.setting("provider_cooldown_minutes") * 60, seconds)
+    until = (datetime.now(timezone.utc) + timedelta(seconds=duration)).isoformat()
+    with ctx.engine.begin() as conn:
+        conn.execute(update(ctx.accounts).where(ctx.accounts.c.id == account["id"]).values(cooldown_until=until))
+    return until
+
+
+def _finish_progressive(ctx, job_id, saved, requested, effort, turns, state, detail):
+    if saved and state in {"failed", "rate_limited"}:
+        state = "partial"
+    summaries = [effort_tier.summarize(applied, effort) for applied in turns]
+    first = summaries[0] if summaries else effort_tier.summarize({}, effort)
+    verified = [entry["verified"] for entry in summaries]
+    applied = {entry["applied"] for entry in summaries}
+    with ctx.engine.begin() as conn:
+        conn.execute(update(ctx.jobs).where(ctx.jobs.c.id == job_id).values(
+            status=state, finished_at=ctx.now(),
+            error=None if state == "completed" else (detail or f"Only {saved} of {requested} images were stored.")[:350],
+            thinking_requested=first["requested"], thinking_applied=first["applied"],
+            thinking_verified=0 if False in verified else 1 if verified and None not in verified else None,
+            thinking_fallback=next((entry["fallback"] for entry in summaries if entry["fallback"]), None),
+            thinking_mixed=int(len(applied)>1 or any(entry["mixed"] for entry in summaries)),
+            conversation_id=next((turn.get("conversation_id") for turn in turns if turn.get("conversation_id")), None),
+        ))
+
 
 def _apply_quality_gate(ctx, acc, prompt, conversation_id, conversation_url, body,
                         payload, url, thinking_mode, n, rounds=0):

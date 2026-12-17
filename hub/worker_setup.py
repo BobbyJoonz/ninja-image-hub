@@ -135,6 +135,12 @@ def worker_env(ctx: SetupContext, acc: Mapping[str, Any]) -> dict[str, str]:
     own optional auto-login values, which live in the data directory.
     """
     env = {key: value for key, value in os.environ.items() if key in WORKER_ENV_ALLOWLIST}
+    if os.name == "nt":
+        # Chromium's temporary profiles and cache must use the same monitored
+        # volume as the account workspace, even when the system disk is full.
+        scratch = (ctx.DATA / "accounts" / str(acc["id"]) / "browser-tmp").resolve()
+        scratch.mkdir(parents=True, exist_ok=True)
+        env.update(TEMP=str(scratch), TMP=str(scratch))
     auto = _read_auto_login(ctx, acc["id"])
     env.update(
         {

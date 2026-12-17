@@ -1,8 +1,11 @@
 import pathlib
 import re
 import uuid
+from hashlib import sha256
+from io import BytesIO
 from fastapi import HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
+from PIL import Image, ImageOps
 from sqlalchemy import select, update
 
 
@@ -18,7 +21,7 @@ def write_image_payload(ctx, data: dict, job_id: str, account_port: int):
 
 
 def record_image_batch(
-    ctx, data: dict, job_id: str, account_port: int, expected_n: int
+    ctx, data: dict, job_id: str, account_port: int, expected_n: int, *, unique=False
 ):
     items = data.get("data")
     if not isinstance(items, list) or not items:
@@ -26,6 +29,7 @@ def record_image_batch(
     if len(items) > expected_n:
         raise ValueError("Gateway returned more images than requested.")
     stored = []
+    error = None
     for position, item in enumerate(items):
         filename = None
         try:
@@ -34,6 +38,11 @@ def record_image_batch(
             )
             try:
                 with ctx.engine.begin() as conn:
+                    if unique and conn.execute(select(ctx.job_images.c.position).where(
+                        ctx.job_images.c.job_id==job_id,
+                        ctx.job_images.c.image_sha256==metadata["image_sha256"],
+                    ).limit(1)).first() is not None:
+                        raise ValueError("The gateway returned an identical image.")
                     conn.execute(
                         ctx.job_images.insert().values(
                             id=str(uuid.uuid4()),
@@ -57,8 +66,10 @@ def record_image_batch(
                 raise
             stored.append((filename, metadata))
         except Exception as exc:
-            return stored, f"Image #{position + 1} could not be saved: {str(exc)[:160]}"
-    return stored, None
+            error = f"Image #{position + 1} could not be saved: {str(exc)[:160]}"
+            if not unique:
+                break
+    return stored, error
 
 
 def read_image_file(ctx, job_id, position):
@@ -98,8 +109,42 @@ def image_index_download(ctx, job_id: str, position: int, download: bool = False
     )
 
 
-def agent_index_download(ctx, job_id: str, position: int):
+def agent_index_download(ctx, job_id: str, position: int, compact: bool=False):
     path = ctx.read_image_file(job_id, position)
+    if compact:
+        with ctx.engine.connect() as conn:
+            digest=conn.execute(select(ctx.job_images.c.image_sha256).where(
+                ctx.job_images.c.job_id==job_id,ctx.job_images.c.position==position
+            )).scalar_one_or_none()
+        if not isinstance(digest,str) or not re.fullmatch("[a-f0-9]{64}",digest):
+            raise HTTPException(422,"The original has no verified digest.")
+        with ctx.preview_slots, Image.open(path) as original:
+            if original.width*original.height>8_000_000:
+                raise HTTPException(422,"Compact delivery supports images up to eight megapixels.")
+            image=ImageOps.exif_transpose(original)
+            image.thumbnail((1440,1440))
+            if image.mode in {"RGBA","LA"} or "transparency" in image.info:
+                rgba=image.convert("RGBA")
+                background=Image.new("RGB",rgba.size,"white")
+                background.paste(rgba,mask=rgba.getchannel("A"))
+                image=background
+            else:
+                image=image.convert("RGB")
+            for dimension,quality in ((1440,85),(1152,82),(900,74),(720,68)):
+                image.thumbnail((dimension,dimension))
+                with BytesIO() as encoded:
+                    image.save(encoded,format="JPEG",quality=quality)
+                    if encoded.tell()<=240_000:
+                        data=encoded.getvalue()
+                        break
+            else:
+                raise HTTPException(422,"Could not make a compact image within the delivery limit.")
+        return Response(data,media_type="image/jpeg",headers={
+            "Cache-Control":"private, no-store",
+            "X-Content-Type-Options":"nosniff",
+            "X-Ninja-Source-Sha256":digest,
+            "X-Ninja-Delivery-Sha256":sha256(data).hexdigest(),
+        })
     return FileResponse(
         path,
         filename=path.name,

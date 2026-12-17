@@ -1,5 +1,6 @@
 annotated-doc==0.0.5
 annotated-types==0.8.0
+arabic-reshaper==3.1.0
 anyio==4.16.0
 black==26.10.1
 certifi==2026.10.23
@@ -24,6 +25,7 @@ pydantic==2.14.3
 pydantic_core==2.50.4
 Pygments==2.21.0
 pytest==9.2.0
+python-bidi==0.6.12
 python-dotenv==1.2.4
 pytokens==0.4.1
 PyYAML==6.0.3

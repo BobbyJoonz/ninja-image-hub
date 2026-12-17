@@ -66,6 +66,15 @@ def test_ambiguous_gateway_failures_stay_unknown(loaded, monkeypatch, kind):
         assert kind in job["error"]
 
 
+def test_explicit_generation_failure_in_generic_gateway_response():
+    from hub.gateway_errors import parse_gateway_failure
+
+    body={"error_kind":"server_error","error":{"message":'ChatGPT reported "Image generation failed" — no usable image was produced.'}}
+    assert parse_gateway_failure(500,body)["certain_failure"]
+    body["error"]["message"]="Socket closed after the request was sent"
+    assert not parse_gateway_failure(500,body)["certain_failure"]
+
+
 def test_login_blocker_is_surfaced(loaded, monkeypatch):
     client, ctx = loaded
     h = auth(client)

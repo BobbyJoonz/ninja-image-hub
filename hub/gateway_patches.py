@@ -23,6 +23,9 @@ PATCH_ORDER = (
     "_patch_quality_gate",
     "_patch_quality_gate_v2",
     "_patch_refine_no_stale_extract",
+    "_patch_reference_output_scope",
+    "_patch_single_image_turn",
+    "_patch_ready_image",
     "_patch_password_fallback",
     "_patch_password_fallback_v2",
     "_patch_password_fallback_v3",
@@ -43,6 +46,7 @@ PATCH_MARKERS = {
     "live_view": "ninja:live-view",
     "launch_args": "ninja:launch-args",
     "image_failure": "ninja:image-failure-detect",
+    "reference_output": "ninja:reference-output-scope",
     "quality_gate": "ninja:quality-gate",
     "password_fallback": "ninja:password-fallback",
 }
@@ -1098,6 +1102,239 @@ def _patch_password_fallback_v7(worker):
     if after_defs != 1 or after_calls != 1:
         return False
     path.write_text(content, encoding="utf-8")
+    return True
+
+
+def _patch_reference_output_scope(worker):
+    """Require assistant ownership for reference generations and edits."""
+    path = pathlib.Path(worker) / "src" / "chatgpt.js"
+    if not path.is_file():
+        return False
+    content = path.read_text(encoding="utf-8")
+    initial=content
+    check = _asset("reference_output_scope.js").rstrip()
+    if PATCH_MARKERS["reference_output"] in content:
+        previous = re.compile(
+            r"(?ms)^  // ninja:reference-output-scope\n(?:  //[^\n]*\n)*"
+            r"  const fromAssistant = \(element\) => (?:!requireAssistant \|\| !!\(\n.*?^  \);|\{\n.*?^  \};)$"
+        )
+        content,count=previous.subn(lambda match: check,content)
+        if count!=2:
+            return False
+        return _write_reference_output_patch(path,initial,content)
+    replacements = (
+        ("function canvasExtractInPage({ targetId, prevSrcs }) {",
+         "function canvasExtractInPage({ targetId, prevSrcs, requireAssistant = false }) {\n" + check),
+        ("function imageOutcomePredicate({ previousImageIds, previousLargeImages, previousTailText }) {",
+         "function imageOutcomePredicate({ previousImageIds, previousLargeImages, previousTailText, requireAssistant = false }) {\n" + check),
+        ("    previousTailText: beforeState.tailText || '',",
+         "    previousTailText: beforeState.tailText || '',\n    requireAssistant: !!context.requireAssistant,"),
+        ("    referencesAttached = await uploadPrimaryAndRefs(p, null, options.references);",
+         """    referencesAttached = await uploadPrimaryAndRefs(p, null, options.references);
+    if (referencesAttached !== options.references.length) {
+      await removePendingAttachments(p).catch(() => {});
+      const err = new Error('ChatGPT did not confirm every requested reference attachment');
+      err.code = 'upload_failed';
+      throw err;
+    }"""),
+        ("    refs: referencesAttached,\n", "    refs: referencesAttached,\n    requireAssistant: referencesAttached > 0,\n"),
+        ("    refs: referencesConfirmed,\n", "    refs: referencesConfirmed,\n    requireAssistant: !!imageInput || refs.length > 0,\n"),
+        ("      if (hasBtn) {\n        const downloadResult",
+         "      if (hasBtn && !predicateArgs.requireAssistant) {\n        const downloadResult"),
+        ("{ targetId: newImageId, prevSrcs: previousLargeImages }",
+         "{ targetId: newImageId, prevSrcs: previousLargeImages, requireAssistant: predicateArgs.requireAssistant }"),
+    )
+    for anchor, replacement in replacements:
+        if content.count(anchor) != 1:
+            return False
+        content = content.replace(anchor, replacement, 1)
+    first=content.index("function imageOutcomePredicate(")
+    last=content.index("async function readProgressIndicators(",first)
+    predicate=content[first:last]
+    if content.count("if (inUserTurn(img)) continue;") != 2 or predicate.count(".filter(notInUserTurn)") != 2:
+        return False
+    content = content.replace("if (inUserTurn(img)) continue;", "if (inUserTurn(img) || !fromAssistant(img)) continue;")
+    predicate=predicate.replace(".filter(notInUserTurn)", ".filter(el => notInUserTurn(el) && fromAssistant(el))")
+    predicate=predicate.replace("  if (tailChanged && (isNew('image", "  if (!requireAssistant && tailChanged && (isNew('image")
+    predicate=predicate.replace("  if (tailChanged && (isNew('изображение", "  if (!requireAssistant && tailChanged && (isNew('изображение")
+    first=content.index("function imageOutcomePredicate(")
+    last=content.index("async function readProgressIndicators(",first)
+    content=content[:first]+predicate+content[last:]
+    # A container may be a user upload with a new selector; canvas should still
+    # search the current assistant turn when the shortlisted container was wrong.
+    scoped = "  const scope = targetId ? document.getElementById(targetId) : document;"
+    if content.count(scoped) != 1:
+        return False
+    content = content.replace(scoped, """
+  let scope = targetId ? document.getElementById(targetId) : document;
+  if (requireAssistant && (!scope || !fromAssistant(scope))) {
+    scope = document;
+    targetId = null;
+  }""".lstrip("\n"), 1)
+    return _write_reference_output_patch(path,initial,content)
+
+
+def _write_reference_output_patch(path,initial,content):
+    """Use the new loading card as positive confirmation of a submitted image turn."""
+    if "ninja:match-image-turn-prompt" not in content:
+        replacements=(
+            ("function canvasExtractInPage({ targetId, prevSrcs, requireAssistant = false }) {",
+             "// ninja:match-image-turn-prompt\nfunction canvasExtractInPage({ targetId, prevSrcs, requireAssistant = false, hubPrompt = '' }) {"),
+            ("function imageOutcomePredicate({ previousImageIds, previousLargeImages, previousTailText, requireAssistant = false }) {",
+             "function imageOutcomePredicate({ previousImageIds, previousLargeImages, previousTailText, requireAssistant = false, hubPrompt = '' }) {"),
+            ("    requireAssistant: !!context.requireAssistant,",
+             "    requireAssistant: !!context.requireAssistant,\n    hubPrompt: context.hubPrompt || '',"),
+            ("requireAssistant: predicateArgs.requireAssistant }",
+             "requireAssistant: predicateArgs.requireAssistant, hubPrompt: predicateArgs.hubPrompt }"),
+        )
+        for anchor,replacement in replacements:
+            if content.count(anchor)!=1:
+                return False
+            content=content.replace(anchor,replacement,1)
+    if "ninja:image-submit-evidence" not in content:
+        replacements=(
+            ("""[data-message-author-role="user"], [data-content-search-unit-key$=":user"]').length""",
+             """[data-message-author-role="user"], [data-content-search-unit-key$=":user"], [data-turn="user"], [data-testid="user-message"]').length"""),
+            ("  const stopBefore = !!(await p.$(STOP_BTN).catch(() => null));",
+             """  const stopBefore = !!(await p.$(STOP_BTN).catch(() => null));
+  // ninja:image-submit-evidence
+  const imageLoading = '[data-testid="image-gen-loading-game-board"]';
+  const isImageTurn = /^(?:Generate an image|Edit this image):/.test(text);
+  const loadingBefore = isImageTurn && !!(await p.$(imageLoading).catch(() => null));"""),
+            ("  const submitDeadline = Date.now() + 12000;",
+             "  const submitDeadline = Date.now() + (isImageTurn ? 25000 : 12000);"),
+            ("    if (capture?.postAccepted) { submitted = true; break; }",
+             """    if (capture?.postAccepted) { submitted = true; break; }
+    if (isImageTurn && !loadingBefore && (await p.$(imageLoading).catch(() => null))) { submitted = true; break; }"""),
+            ("    const err = new Error('Prompt submit not confirmed (no new user turn, composer unchanged)');\n    err.code = 'page_load_failed';",
+             """    const err = new Error('Prompt submit not confirmed (no new user turn, composer unchanged)');
+    err.code = isImageTurn ? 'server_error' : 'page_load_failed';"""),
+        )
+        for anchor,replacement in replacements:
+            if content.count(anchor)!=1:
+                return False
+            content=content.replace(anchor,replacement,1)
+    if content==initial:
+        return False
+    path.write_text(content,encoding="utf-8")
+    return True
+
+
+def _patch_single_image_turn(worker):
+    root=pathlib.Path(worker)/"src"
+    chat=root/"chatgpt.js"
+    route=root/"routes"/"images.js"
+    if not chat.is_file() or not route.is_file():
+        return False
+    source=chat.read_text(encoding="utf-8")
+    routing=route.read_text(encoding="utf-8")
+    marker="ninja:single-image-turn"
+    old_context="requireAssistant: referencesAttached > 0 || !!options.hubJobId,"
+    context=old_context+"\n    hubPrompt: options.hubJobId ? finalPrompt : '',"
+    if marker in source and marker in routing:
+        patched=source
+        if source.count(old_context)==1 and context not in source:
+            patched=source.replace(old_context,context,1)
+        begin=patched.index("// ninja:single-image-turn")
+        end=patched.index("async function generateImage(",begin)
+        patched=patched[:begin]+_asset("single_image_turn.js").rstrip()+"\n\n"+patched[end:]
+        if patched!=source:
+            chat.write_text(patched,encoding="utf-8")
+        return patched!=source
+    if marker not in source:
+        first=source.index("async function generateImage(")
+        end=source.index("async function editImage(",first)
+        section=source[first:end]
+        begin="  await typeAndSubmit(p, finalPrompt, preserveAttachments);"
+        complete="  if (thinkingState.verified) markHealthyCompletion(slot);"
+        if section.count(begin)!=1 or section.count(complete)!=1 or "requireAssistant: referencesAttached > 0" not in section:
+            return False
+        section=section.replace(begin,"""  const previousLoading = await p.locator('[data-testid="image-gen-loading-game-board"]').count().catch(() => 0);
+  const stopProgress = startHubImageProgress(p, options.hubJobId, previousLoading);
+  let result;
+  try {
+    await typeAndSubmit(p, finalPrompt, preserveAttachments);""")
+        section=section.replace("  const result = await waitAndExtractImage","  result = await waitAndExtractImage")
+        section=section.replace("requireAssistant: referencesAttached > 0,",context)
+        section=section.replace(complete,"""    if (options.hubOutputCount > 1) {
+      result.batch_images = await collectHubGallery(p, options.hubOutputCount, beforeState.largeImages || [], result);
+    }
+  } finally { stopProgress(); }
+"""+complete)
+        source=source[:first]+_asset("single_image_turn.js").rstrip()+"\n\n"+section+source[end:]
+    if marker not in routing:
+        first=routing.index("router.post('/v1/images/generations'")
+        end=routing.index("// Conditional middleware for /edits",first)
+        section=routing[first:end]
+        anchors=("  const n = clampN(req.body.n);","            reuseChat: i > 0,","          const item = {};")
+        if any(section.count(anchor)!=1 for anchor in anchors):
+            return False
+        section=section.replace(anchors[0],"""  // ninja:single-image-turn
+  const hubJobId = /^[a-f0-9-]{36}$/.test(req.body.hub_job_id || '') ? req.body.hub_job_id : null;
+  const hubOutputCount = hubJobId ? Math.max(1, Math.min(4, Number(req.body.hub_output_count) || 1)) : 1;
+  const turn = hubOutputCount > 1;
+  const n = turn ? 1 : clampN(req.body.n);""")
+        section=section.replace(anchors[1],anchors[1]+"\n            hubJobId, hubOutputCount,")
+        section=section.replace(anchors[2],"""          if (turn) {
+            const batch = result.batch_images || [result];
+            for (const output of batch.slice(0, hubOutputCount)) {
+              if (!output.b64_json) continue;
+              if (response_format === 'b64_json') out.push({b64_json:output.b64_json});
+              else {
+                const filename = saveImage(output.b64_json,output.contentType,output_format);
+                out.push({url:`${host}/images/${filename}`});
+              }
+            }
+            return out;
+          }
+"""+anchors[2])
+        section=section.replace("results.length < n","results.length < (turn ? hubOutputCount : n)").replace("n_requested: n","n_requested: turn ? hubOutputCount : n")
+        routing=routing[:first]+section+routing[end:]
+    chat.write_text(source,encoding="utf-8")
+    route.write_text(routing,encoding="utf-8")
+    return True
+
+
+def _patch_ready_image(worker):
+    """Try the completed single-image card within the existing render budget."""
+    path=pathlib.Path(worker)/"src"/"chatgpt.js"
+    if not path.is_file():
+        return False
+    source=path.read_text(encoding="utf-8")
+    marker="// ninja:ready-image"
+    if marker in source:
+        return False
+    if "ninja:single-image-turn" not in source or "ninja:match-image-turn-prompt" not in source:
+        return False
+    edits=(
+        ("async function waitAndExtractImage(",_asset("ready_image.js").rstrip()+"\n\nasync function waitAndExtractImage("),
+        ("    hubPrompt: options.hubJobId ? finalPrompt : '',",
+         "    hubPrompt: options.hubJobId ? finalPrompt : '',\n    singleHubImage: !!options.hubJobId && options.hubOutputCount === 1,"),
+        ("  await p.waitForTimeout(RENDER_WAIT_MS).catch(() => console.log('Page navigated during render wait — continuing anyway'));",
+         """  const detectionMs = Date.now() - waitStart;
+  const renderStarted = performance.now();
+  if (context.singleHubImage && context.hubPrompt) {
+    const ready = await waitForReadyGeneratedImage(p,{
+      previous:beforeState.largeImages || [],prompt:context.hubPrompt,
+      deadline:renderStarted+RENDER_WAIT_MS,
+    }).catch(() => null);
+    if (ready) {
+      console.log(`[image-latency] path=ready_card detect_ms=${detectionMs} extract_ms=${Math.round(performance.now()-renderStarted)}`);
+      return ready;
+    }
+  }
+  const renderRemaining = Math.max(0, RENDER_WAIT_MS-(performance.now()-renderStarted));
+  if (renderRemaining) await p.waitForTimeout(renderRemaining).catch(() => {});"""),
+        ("    console.log('Downloaded via button:', download.suggestedFilename());",
+         "    console.log(`[image-latency] path=download_button detect_ms=${detectionMs} extract_ms=${Math.round(performance.now()-renderStarted)}`);"),
+        ("      console.log('Canvas extraction successful.');",
+         "      console.log(`[image-latency] path=legacy_canvas detect_ms=${detectionMs} extract_ms=${Math.round(performance.now()-renderStarted)}`);"),
+    )
+    for anchor,replacement in edits:
+        if source.count(anchor)!=1:
+            return False
+        source=source.replace(anchor,replacement,1)
+    path.write_text(source,encoding="utf-8")
     return True
 
 
