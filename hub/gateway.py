@@ -106,7 +106,8 @@ def request_edit(
     if thinking_mode:
         data["thinking_mode"] = thinking_mode
     with httpx.Client(
-        trust_env=False, timeout=httpx.Timeout(read=timeout, connect=10, write=120)
+        trust_env=False,
+        timeout=httpx.Timeout(timeout, connect=10, write=120, pool=10),
     ) as client:
         response = client.post(
             url,

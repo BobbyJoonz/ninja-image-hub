@@ -421,3 +421,33 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 - نمرهٔ Quality Loop برای `n>1` یک نمرهٔ batch است (per-image نیست).
 - پچ‌های gateway مبتنی بر DOM غیررسمی‌اند (fail-open)؛ تغییر UI توسط OpenAI می‌تواند آن‌ها را بی‌اثر کند.
 - TLS/احراز هویت پنل برای دسترسی عمومی خارج از محدوده است (فقط loopback/SSH tunnel).
+
+## v0.18.1 — رفع باگ httpx.Timeout که مسیرهای ویرایش/Overlay/هش را بی‌صدا می‌شکست
+
+آزمون زندهٔ پس از انتشار روی اکانت DeenRosamond یک باگ واقعی را آشکار کرد: `httpx.Timeout(read=…, connect=…)`
+بدون مقدار پیش‌فرض یا هر چهار فیلد، در httpx 0.28 هنگام ساخت `ValueError` می‌دهد. چون این خطا داخل
+`try/except`های «best-effort» گرفته می‌شد، خروجی «None» بی‌صدا بود:
+
+- `hub/execution.py::_download_image_bytes` → هر Job با Overlay متن با «image download failed» شکست می‌خورد
+  (هرچند صادقانه `failed` می‌شد، نه `completed` خاموش).
+- `hub/execution.py::_image_digest` → همیشه None؛ در نتیجه پذیرش اصلاح Quality Loop همیشه «unverifiable»
+  می‌شد و fallback به Image Edit هم عملاً هرگز تصویر اصلی را دانلود نمی‌کرد.
+- `hub/gateway.py::request_edit` → همان `ValueError` هنگام ساخت کلاینت؛ مسیر ویرایش واقعی بی‌صدا None می‌داد.
+
+**رفع:** هر سه به `httpx.Timeout(<default>, connect=…, write=…, pool=…)` تغییر کردند؛ تست رگرسیون
+`tests/test_timeout_regression.py` با HTTP server محلی (بدون mock) هر سه مسیر را واقعاً صدا می‌زند:
+دانلود بایت تصویر، هش sha256، POST واقعی `/v1/images/edits` و `_edit_refinement` کامل.
+
+**شواهد زنده پس از رفع (v0.18.1، اکانت DeenRosamond، پنل 8081، تنها پنل فعال):**
+
+| آزمون | نتیجه |
+|---|---|
+| Job معمولی `7f6d1269…` (۱ تصویر، بدون Overlay/Quality) | `completed` در ۵۲ ثانیه، `image_count=1` |
+| Job ترکیبی Overlay + Quality `7029d142…` | `completed` در ۴۳ ثانیه؛ `quality_verdict=skipped` با `quality_meta` صریح؛ `overlay_originals/<job>/original-1.bin` (۱٬۵۱۸٬۴۶۳ بایت، sha `7e81436e…`) با تصویر نهایی ذخیره‌شده (۸۵۶٬۵۰۶ بایت، sha `d29f1550…`) متفاوت است → متن روی تصویر واقعاً رندر شد |
+| auto-login پس از restart worker (نشست `unverified` → `connected`) | خودکار در <۳۰ ثانیه، بدون دخالت |
+| Job اولیه روی worker خراب‌شده (نشست out) | پس از ۷۲۰s خواندن به `unknown` رفت («Response lost after request submission…») — بدون auto-retry؛ سپس restart worker سالم شد |
+
+**درس عملی:** هر مسیر «best-effort» که خطای برنامه‌نویسی (نه خطای شبکه) را می‌بلعد باید تست بدون mock داشته باشد؛
+`_download_image_bytes`, `_image_digest`, `request_edit` قبلاً فقط با mock تست شده بودند.
+
+**تست‌ها:** `python -m pytest -q` → **۴۳۳ passed، ۲ skipped** (TEMP روی D:)؛ ruff/node/preview/seal پس از کامیت.

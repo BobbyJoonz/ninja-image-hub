@@ -806,7 +806,8 @@ def _image_digest(url):
     """sha256 of a gateway-local image URL, or None when it cannot be verified."""
     try:
         with httpx.Client(
-            trust_env=False, timeout=httpx.Timeout(read=30, connect=5)
+            trust_env=False,
+            timeout=httpx.Timeout(30.0, connect=5, write=10, pool=5),
         ) as client:
             response = client.get(url)
     except Exception:  # noqa: BLE001 - verification is best-effort
@@ -847,7 +848,8 @@ def _download_image_bytes(url):
     """Fetch a gateway-local image once; returns (bytes, mime) or None."""
     try:
         with httpx.Client(
-            trust_env=False, timeout=httpx.Timeout(read=60, connect=5)
+            trust_env=False,
+            timeout=httpx.Timeout(60.0, connect=5, write=15, pool=5),
         ) as client:
             response = client.get(url)
     except Exception:  # noqa: BLE001
