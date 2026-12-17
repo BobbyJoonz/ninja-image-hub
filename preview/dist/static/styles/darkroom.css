@@ -97,9 +97,23 @@ body h1 {
   color: var(--txt);
 }
 
-h1 .dot,
+h1 .title-dot,
 .brand-accent {
   color: var(--accent);
+}
+
+/* The status dot is a chip bullet; a heading must never inherit that 7px circle. */
+body h1 .title-dot {
+  display: inline;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  -webkit-text-fill-color: var(--accent);
+  font: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
 }
 
 body h2 {
@@ -3816,4 +3830,415 @@ body h1 {
 .nav-link:focus-visible {
   outline: 2px solid var(--accent) !important;
   outline-offset: 2px !important;
+}
+
+
+/* ---------------------------------------------------------------- round 2: legacy-layer clean-up */
+/* The heading mark is a period in safelight, never the 7px status bullet. */
+h1 .title-dot,
+.brand-accent {
+  color: var(--accent);
+}
+
+.toggle-row {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ground);
+  color: var(--sub);
+  padding: 11px 12px;
+  margin: 12px 0 4px;
+}
+.toggle-row:hover {
+  border-color: var(--line-strong);
+  background: var(--panel2);
+}
+.toggle-row input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+.toggle-row strong {
+  color: var(--txt);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.toggle-row small {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.file-drop {
+  border: 1px dashed var(--line-strong);
+  border-radius: 5px;
+  background: var(--ground);
+  padding: 16px;
+}
+.file-drop:hover,
+.file-drop.dragover {
+  border-color: var(--accent);
+  background: #171210;
+}
+.file-drop-inner .icon {
+  color: var(--accent);
+}
+.file-drop-inner strong {
+  color: var(--txt);
+}
+.file-drop-inner span,
+.file-drop-inner small {
+  color: var(--sub);
+}
+
+.pill {
+  background: transparent;
+}
+.pill.completed,
+.pill.connected,
+.pill.online,
+.pill.resolved {
+  background: transparent;
+}
+.pill.canceled,
+.pill.stopped {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--muted);
+}
+.pill.pending,
+.pill.archived {
+  background: transparent;
+}
+
+.notice.info {
+  border-color: var(--line);
+  border-left: 3px solid var(--line-strong);
+  background: transparent;
+  color: var(--sub);
+}
+.notice.warning {
+  background: var(--panel);
+}
+
+.small-count {
+  background: var(--panel2);
+  border: 1px solid var(--line-strong);
+  color: var(--sub);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  border-radius: 2px;
+}
+
+.period-switch {
+  background: transparent;
+  border: 1px solid var(--line-strong);
+}
+.period-btn {
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  border-right: 1px solid var(--line);
+}
+.period-btn.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.legend {
+  color: var(--sub);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.legend i {
+  background: var(--accent);
+}
+.bar-chart {
+  border-bottom-color: var(--line);
+}
+.chart-foot {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  border-top-color: var(--line);
+}
+.outcome,
+.outcome span,
+.outcome strong {
+  color: var(--sub);
+}
+.outcome strong {
+  color: var(--txt);
+}
+.outcome-dot {
+  border-radius: 1px;
+}
+.outcome-dot.completed {
+  background: var(--good);
+}
+.outcome-dot.running {
+  background: var(--accent);
+}
+.outcome-dot.queued {
+  background: var(--warning);
+}
+.outcome-dot.partial {
+  background: #d99a55;
+}
+.outcome-dot.failed,
+.outcome-dot.unknown,
+.outcome-dot.rate_limited {
+  background: var(--coral);
+}
+
+.state-chip {
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  color: var(--sub);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  border-radius: 3px;
+  padding: 4px 8px;
+}
+.dispatch-bar {
+  background: var(--panel2);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  color: var(--sub);
+}
+.dispatch-bar strong {
+  color: var(--txt);
+}
+.dispatch-bar p {
+  color: var(--sub);
+}
+.rounded-icon {
+  background: var(--panel2);
+  border: 1px solid var(--line-strong);
+  color: var(--sub);
+  border-radius: 4px;
+}
+.rounded-icon .icon {
+  color: var(--sub);
+}
+
+td {
+  color: var(--sub);
+}
+.jobs-table td {
+  color: var(--sub);
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+.jobs-table td .job-prompt {
+  color: var(--txt);
+}
+.jobs-table th {
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 15px;
+  letter-spacing: 0.07em;
+  border-bottom: 1px solid var(--line-strong);
+}
+.settings .setting-item,
+.setting-item {
+  border-bottom-color: var(--line);
+}
+
+/* Studio proof: result cards read as photo frames, not tall crops. */
+#latestPreview.result-wrap,
+.result-wrap {
+  gap: 12px;
+}
+.result-grid {
+  align-items: start;
+}
+.result-card {
+  border-radius: 3px;
+  overflow: hidden;
+}
+.result-image {
+  display: block;
+  width: 100%;
+  background: transparent;
+}
+.result-image img {
+  width: 100%;
+  height: auto !important;
+  max-height: none !important;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 0 !important;
+  display: block;
+}
+#latestPreview .preview-graphic {
+  display: none;
+}
+#latestPreview {
+  gap: 0;
+}
+
+/* Drawer images: proof frames, not 150px portrait crops. */
+.drawer-images {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  align-items: start;
+}
+.drawer-image {
+  border-radius: 3px;
+  background: var(--ground);
+}
+.drawer-image img {
+  aspect-ratio: 4 / 3;
+  height: auto;
+  object-fit: cover;
+}
+
+/* Help dialog: labels above values so long keys never crush body text. */
+.shortcut-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--line);
+  font-size: 12px;
+  color: var(--sub);
+}
+.shortcut-row .shortcut-keys {
+  display: inline-flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.shortcut-row kbd,
+.help-docs + kbd {
+  font-size: 11px;
+  padding: 2px 5px;
+}
+.help-list {
+  color: var(--sub);
+  font-size: 12px;
+  gap: 5px;
+}
+.help-list strong {
+  color: var(--txt);
+}
+.help-docs code {
+  color: var(--accent2);
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  font-size: 11.5px;
+}
+.help-docs li {
+  overflow-wrap: anywhere;
+}
+
+/* Gallery wall labels: sentence case, readable, not shouting. */
+.gallery-meta h2 {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  line-height: 1.45;
+  color: var(--txt);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 5px 0 4px;
+}
+.gallery-meta {
+  padding: 11px 12px 12px;
+}
+.asset-kicker {
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+/* Phone nav: all eight views fit without a hidden horizontal scroller. */
+@media (max-width: 800px) {
+  .sidebar .navigation {
+    flex: 1 1 auto;
+    overflow: visible;
+    justify-content: space-between;
+  }
+  .sidebar .navigation + .navigation {
+    flex: 0 0 auto;
+    overflow: visible;
+    margin-left: 2px;
+    padding-left: 2px;
+    border-left: 1px solid var(--line);
+  }
+  .sidebar .nav-link {
+    min-width: 0;
+    flex: 1 1 0;
+    padding: 5px 2px;
+    font-size: 11px;
+    letter-spacing: 0.01em;
+    gap: 3px;
+  }
+  .sidebar .nav-link .icon {
+    width: 17px;
+    height: 17px;
+  }
+}
+
+/* Queue notice text colour follows the warm palette. */
+.notice.info,
+.notice {
+  color: var(--sub);
+}
+
+
+/* ---------------------------------------------------------------- round 3: result proof, mobile cards, help docs */
+#latestPreview.has-result {
+  display: block;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  align-items: stretch;
+  justify-content: flex-start;
+  flex-direction: column;
+}
+#latestPreview.has-result .result-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#latestPreview .result-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  align-items: start;
+}
+#latestPreview .result-image img {
+  aspect-ratio: 4 / 3;
+}
+.drawer-images {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.help-docs li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.help-docs code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.help-docs li {
+  overflow-wrap: normal;
+}
+
+@media (max-width: 520px) {
+  .jobs-table tr {
+    background: var(--panel) !important;
+    border-color: var(--line) !important;
+  }
+  #latestPreview .result-grid,
+  .drawer-images {
+    grid-template-columns: 1fr;
+  }
 }

@@ -79,3 +79,47 @@ the remaining asks are listed below.
   below the fold on 1280×610 Windows laptops.
 - Turning every status tag into a pill or chip: film-rebate rectangular tags are
   part of the direction; rounded pills are limited to preset chips/tabs.
+
+
+## Round 2 — fixes after the user's close-up screenshot
+
+The user circled the heading period in a zoomed screenshot: a tall beige bar with a tiny
+orange square sat over the word "OVERVIEW". Root cause: the page heading markup reused
+`<span class="dot">.</span>` while the shared `.dot` utility from `features.css` draws a
+7px grey status bullet (`background: var(--muted)` / 163,150,132), so `h1 .dot { color:
+var(--accent) }` only coloured the text while the background circle stretched to the
+58px heading line-box. The same bug affected all eight page titles.
+
+**Fixed:**
+- Headings now use `<span class="title-dot">.</span>`; `darkroom.css` styles
+  `body h1 .title-dot` as an ordinary inline period in safelight with `background:
+  transparent`, explicit `width/height: auto`, `border-radius: 0`. Verified in a live
+  Chrome crop: the period is a crisp vermilion square (as Big Shoulders draws it), 14px
+  wide, no beige shape. Regression tests: `tests/frontend.test.mjs` asserts no
+  `class="dot"` inside any `<h1>`, presence of `title-dot`, and the CSS reset.
+- Same pass, from reading the 32 recaptured screenshots with vision:
+  - Studio's `#latestPreview` kept `.preview-empty` centring/min-height after a result
+    arrived, leaving a tall empty box and a 360px-tall portrait crop. `latest_view.js`
+    toggles `.has-result`; CSS turns it into a normal block and the proof image is a
+    4:3 frame that shows the whole image.
+  - Drawer previews now show whole 4:3 frames instead of 150px avatar-style 1:1 crops.
+  - Mobile Jobs cards were still navy (`#0b1829` from a `max-width:520px` rule with
+    `!important`); now panel warm with a hairline border. All eight bottom-nav items fit
+    at 390px (labels 11px, no hidden Settings/Gallery).
+  - Gallery wall labels no longer shout in condensed uppercase: they use Public Sans
+    13px/600, 3-line clamp; kicker is sentence case.
+  - Help dialog: shortcut keys sit above their descriptions; long doc paths wrap as
+    stacked code labels instead of breaking mid-word.
+  - Leftover old-palette surfaces removed from notice info borders, `#latestPreview`,
+    toggle rows, file drop, period switch, outcome dots, legend, chart foot, state chips,
+    dispatch bar, rounded icons, table cell borders, drawer images and settings rows.
+    A DOM audit for the old blue/lime RGB values across all 8 views now only finds
+    intentional new-token values; an explicit blue-background scan is clean except the
+    accent/hip hues.
+  - Title dot fix verified by pixel crop; screenshots recaptured; opaque labels and
+    overlay colours re-measured (aa/overlap/axe all re-run).
+
+**Method note:** round 2 was the first pass where screenshots were opened and read
+directly (vision-capable review of the recaptured PNGs), so the "no human/vision critic"
+limitation from round 1 is now partly lifted for this round; scores in the table above
+are not rewritten, the fixes are recorded here.

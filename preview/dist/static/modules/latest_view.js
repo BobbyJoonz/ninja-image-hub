@@ -65,6 +65,7 @@ export function renderLatest() {
   let j = S.jobs.find((j) => j.id === S.latestJobId) || S.jobs[0];
   const statusEl = $("latestStatus");
   const previewEl = $("latestPreview");
+  if (previewEl && previewEl.classList) previewEl.classList.toggle("has-result", Boolean(j));
   if (!j) {
     renderLatest.fingerprint = null;
     if (statusEl) statusEl.textContent = "No active generation";

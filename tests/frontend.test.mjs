@@ -479,6 +479,12 @@ test('design tokens meet WCAG AA contrast and craft CSS covers motion/contrast/d
   assert.ok(html.includes('/static/styles/craft.css'));
   assert.ok(html.includes('/static/styles/darkroom.css'));
   assert.ok(html.includes('BigShoulders-latin.woff2'));
+  // Headings use .title-dot (a period in safelight); the 7px status .dot bullet must
+  // never match inside an h1 (the old bug stretched the period into a beige bar).
+  assert.ok(!/<h1[^>]*>[\s\S]*?class="dot"/.test(html), 'h1 must not contain the status .dot bullet');
+  assert.ok(html.includes('class="title-dot"'));
+  assert.ok(darkCss.includes('body h1 .title-dot'));
+  assert.ok(darkCss.includes('background: transparent') && darkCss.includes('.title-dot'));
 });
 
 test('owner notices banner renders unread notices and the no-paid-account fallback', () => {
