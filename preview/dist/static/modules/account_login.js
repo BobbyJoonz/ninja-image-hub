@@ -23,12 +23,49 @@ function autoLoginStateText(configured) {
     : "Not configured — remote page or visible window login still works.";
 }
 
+function autoTotpStateText(hasTotp) {
+  return hasTotp
+    ? "TOTP: configured — leave blank to keep the saved secret."
+    : "TOTP: not set — leave blank unless 2FA is enabled on this account.";
+}
+
+function setAutoLoginError(message) {
+  const el = $("autoLoginError");
+  if (!el) return;
+  el.textContent = message || "";
+  el.hidden = !message;
+}
+
+/** Paint every auto-login status field from one status/response payload. */
+function applyAutoLoginState(state) {
+  const error = state && state.error ? String(state.error) : "";
+  if (error) {
+    // A corrupt/hand-edited file would silently disable auto-login on the next start.
+    $("autoLoginState").textContent =
+      "Stored credentials are unreadable; save them again.";
+    setAutoLoginError(error);
+  } else {
+    $("autoLoginState").textContent = autoLoginStateText(
+      Boolean(state && state.configured),
+    );
+    setAutoLoginError("");
+  }
+  $("autoTotpState").textContent = autoTotpStateText(Boolean(state && state.has_totp));
+  // Never prefill the password or the TOTP secret; only the saved email is shown.
+  const email = state && state.email ? String(state.email) : "";
+  if (email && !$("autoEmail").value.trim()) {
+    $("autoEmail").value = email;
+  }
+}
+
 async function loadAutoLoginState(id) {
   try {
     const state = await api(`/api/accounts/${id}/auto-login`);
-    $("autoLoginState").textContent = autoLoginStateText(state.configured);
+    if (loginAccountId !== id) return; // dialog was reopened for another account
+    applyAutoLoginState(state);
   } catch (e) {
     $("autoLoginState").textContent = e.message;
+    setAutoLoginError("");
   }
 }
 
@@ -74,17 +111,24 @@ export function initLoginDialog() {
     const button = $("saveAutoLogin");
     button.disabled = true;
     try {
-      await api(`/api/accounts/${loginAccountId}/auto-login`, {
+      // Blank TOTP means "keep the saved secret" (the dialog never shows it);
+      // only a non-empty value replaces it, and clear_totp removes it explicitly.
+      const clearTotp = Boolean($("autoClearTotp").checked);
+      const totp = clearTotp ? "" : $("autoTotp").value.trim();
+      const payload = {
+        email: $("autoEmail").value.trim(),
+        password: $("autoPassword").value,
+      };
+      if (totp) payload.totp_secret = totp;
+      if (clearTotp) payload.clear_totp = true;
+      const saved = await api(`/api/accounts/${loginAccountId}/auto-login`, {
         method: "PUT",
-        body: JSON.stringify({
-          email: $("autoEmail").value.trim(),
-          password: $("autoPassword").value,
-          totp_secret: $("autoTotp").value.trim(),
-        }),
+        body: JSON.stringify(payload),
       });
       $("autoPassword").value = "";
       $("autoTotp").value = "";
-      $("autoLoginState").textContent = autoLoginStateText(true);
+      $("autoClearTotp").checked = false;
+      applyAutoLoginState(saved);
       toast("Auto-login saved. Stop → Start the worker to apply it.");
       await refreshData();
     } catch (err) {
@@ -133,7 +177,10 @@ export function initLoginDialog() {
       await api(`/api/accounts/${loginAccountId}/auto-login`, {
         method: "DELETE",
       });
-      $("autoLoginState").textContent = autoLoginStateText(false);
+      $("autoPassword").value = "";
+      $("autoTotp").value = "";
+      $("autoClearTotp").checked = false;
+      applyAutoLoginState({ configured: false, has_totp: false, email: "" });
       toast("Auto-login credentials removed.");
       await refreshData();
     } catch (err) {
@@ -168,11 +215,15 @@ export function openLoginDialog(id) {
   loginAccountId = id;
   $("loginTitle").textContent = `Connect: ${acc.name}`;
   $("autoLoginForm").reset();
+  setAutoLoginError("");
+  $("autoTotpState").textContent = autoTotpStateText(false);
   $("autoLoginState").textContent = autoLoginStateText(
     Boolean(acc.auto_login_configured),
   );
   setLoginHints(acc);
   $("loginIdentity").textContent = loginIdentityText(acc);
   $("loginDialog").showModal();
+  // Loads the saved email and TOTP state; a corrupt file shows the warning instead
+  // of the generic "Not configured" text (the card already reports it as not saved).
   loadAutoLoginState(id);
 }

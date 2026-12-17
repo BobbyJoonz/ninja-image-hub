@@ -3,7 +3,7 @@ import httpx
 from . import plans
 import psutil
 
-from .accounts import _expected_identity_email, _identity_state
+from .accounts import _expected_identity_email, _identity_state, read_auto_login
 
 from .worker_process import (  # re-exported: one import surface for the runtime/tests
     WORKER_ENV_ALLOWLIST,
@@ -84,9 +84,10 @@ def safe_account(ctx, acc):
         ]
     } | ctx.account_status(acc)
     account["plan"] = plans.summary(acc)
-    account["auto_login_configured"] = (
-        ctx.DATA / "accounts" / acc["id"] / "auto-login.json"
-    ).is_file()
+    # A corrupt/hand-edited file does not configure auto-login (read_auto_login would
+    # return None and the worker would start without credentials), so the card must not
+    # claim it is saved just because a file exists. The dialog surfaces the error.
+    account["auto_login_configured"] = read_auto_login(ctx, acc["id"]) is not None
     return account
 
 

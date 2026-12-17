@@ -1229,14 +1229,13 @@ images.push(output);
 assert.equal(imageOutcomePredicate(args),'success');
 assert.equal(imageOutcomePredicate({...args,previousLargeImages:['result']}),false);
 let order=2;
-const user={closest(){return null;},compareDocumentPosition(){return order;}};
+const user={innerText:'Generate an image: a blue mug',textContent:'Generate an image: a blue mug',closest(){return null;},compareDocumentPosition(){return order;}};
 const generated={contains(){return false;}};
 output.closest=selector=>selector.includes('generated-image-preview') ? generated : null;
-global.NodeFilter={SHOW_TEXT:4};
-global.document.querySelector=()=>null;
-global.document.createTreeWalker=()=>{
-  const iterator=[{nodeValue:'Generate an image: a blue mug',parentElement:user}].values();
-  return {nextNode(){return iterator.next().value;}};
+global.document.querySelectorAll=selector=>{
+  if (selector==='img') return images;
+  if (selector.includes('data-message-author-role="user"')) return [user];
+  return [];
 };
 const current={...args,hubPrompt:'Generate an image: a blue mug'};
 assert.equal(imageOutcomePredicate(current),false);

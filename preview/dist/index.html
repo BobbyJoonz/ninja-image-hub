@@ -1160,14 +1160,23 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
             required
           />
           <label for="autoTotp"
-            >TOTP secret (optional, base32)</label
+            >TOTP secret (optional, base32 — leave blank to keep the saved
+            one)</label
           ><input
             id="autoTotp"
             autocomplete="off"
             maxlength="64"
             placeholder="JBSWY3DPEHPK3PXP"
           />
+          <label class="checkbox-line"
+            ><input type="checkbox" id="autoClearTotp" /> Clear saved TOTP (turns
+            off automatic 2FA — next auto-login will need a manual code)</label
+          >
+          <p class="fine-print" id="autoTotpState">
+            TOTP: not set — leave blank unless 2FA is enabled on this account.
+          </p>
           <p class="fine-print" id="autoLoginState">Not configured.</p>
+          <p class="error-text" id="autoLoginError" role="alert" hidden></p>
           <div class="modal-actions">
             <button type="button" class="btn secondary" id="clearAutoLogin">
               Remove credentials

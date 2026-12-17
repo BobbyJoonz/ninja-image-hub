@@ -60,6 +60,11 @@ def test_quality_gate_refines_and_keeps_the_better_image(monkeypatch):
     refined_data = {"data": [{"url": "http://img/2"}]}
     monkeypatch.setattr(
         execution,
+        "_image_digest",
+        lambda url: "a" * 64 if url.endswith("/1") else "b" * 64,
+    )
+    monkeypatch.setattr(
+        execution,
         "request_generation",
         lambda *a, **k: SimpleNamespace(status_code=200, data=refined_data),
     )

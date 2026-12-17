@@ -58,6 +58,9 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
         quality_rounds = int((job_row[1] if job_row else 0) or 0)
         overlay_enabled = bool(job_row[2]) if job_row else False
         progressive = bool(job_row and job_row[3] and n>1)
+        # Quality requested either per job (quality_rounds) or by the global gate. A skip
+        # (no conversation handle / independent multi-image turn) is recorded explicitly.
+        quality_requested = quality_rounds > 0 or int(ctx.setting("quality_gate") or 0) > 0
         overlay_texts = typography.extract_literals(prompt) if overlay_enabled else []
         files = None
         if upload_id:
@@ -112,35 +115,75 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
                 prompt + f"\n\nDeliver exactly {n} separate finished images in this single response. "
                 "Use the requested variations. Each image is a standalone file, not a collage."
             ))
+            # Independent multi-image turns return before the quality gate; record the skip
+            # so the job never silently carries no quality metadata.
+            progressive_quality_meta = (
+                {
+                    "quality_loop": True,
+                    "error": "quality review is not supported for independent multi-image turns",
+                }
+                if quality_requested
+                else None
+            )
+            progressive_quality_verdict = "skipped" if quality_requested else None
             try:
                 response = (request_generation(url, acc["api_secret"], payload, 1, files=files)
                             if files else request_generation(url, acc["api_secret"], payload, 1))
             except (httpx.ReadTimeout, httpx.WriteTimeout, httpx.WriteError,
                     httpx.RemoteProtocolError, httpx.ReadError, ResponseBudgetError):
                 _finish_progressive(ctx, job_id, 0, n, thinking_effort, [],
-                                    "unknown", "Gateway outcome unknown. No automatic replay.")
+                                    "unknown", "Gateway outcome unknown. No automatic replay.",
+                                    quality_meta=progressive_quality_meta,
+                                    quality_verdict=progressive_quality_verdict)
                 return
             if response.status_code >= 400:
                 failure = parse_gateway_failure(response.status_code, response.data)
+                if failure["kind"] == "queue_full":
+                    # The gateway's local pool is full and nothing was sent upstream:
+                    # requeue like a pre-send failure, with no provider cooldown.
+                    _requeue_job(ctx, job_id)
+                    return
                 state = ("rate_limited" if response.status_code == 429 or failure["kind"] == "rate_limit"
                          else "unknown" if response.status_code >= 500 and not failure["certain_failure"] else "failed")
                 if state == "rate_limited":
                     _cooldown(ctx, acc, response.headers)
-                _finish_progressive(ctx, job_id, 0, n, thinking_effort, [],state,gateway_failure_text(failure))
+                _finish_progressive(ctx, job_id, 0, n, thinking_effort, [],state,gateway_failure_text(failure),
+                                    quality_meta=progressive_quality_meta,
+                                    quality_verdict=progressive_quality_verdict)
                 return
             body = response.data
             if not isinstance(body, dict) or not isinstance(body.get("data"), list):
                 _finish_progressive(ctx, job_id, 0, n, thinking_effort, [],
-                                    "unknown", "Gateway response unreadable. No automatic replay.")
+                                    "unknown", "Gateway response unreadable. No automatic replay.",
+                                    quality_meta=progressive_quality_meta,
+                                    quality_verdict=progressive_quality_verdict)
                 return
-            if overlay_texts:
-                _apply_text_overlay(ctx, body, overlay_texts, job_id)
+            overlay_errors = (
+                _apply_text_overlay(ctx, body, overlay_texts, job_id) or []
+                if overlay_texts else []
+            )
+            overlay_total = len(body["data"])
+            overlay_applied = max(0, overlay_total - len(overlay_errors))
+            overlay_failure = (
+                _overlay_error_text(overlay_errors, overlay_total) if overlay_errors else None
+            )
             stored, gallery_error = ctx.record_image_batch(
                 {**body,"data":body["data"][:n]}, job_id, acc["port"], n,unique=True,
             )
             saved_count=len(stored)
+            state = "completed" if saved_count==n else "failed"
+            detail = gallery_error
+            if overlay_failure:
+                # Never report a text-overlay failure as a silent "completed": keep the
+                # stored images, mark partial when at least one image was overlaid and
+                # failed when none was (the raw images still stay stored).
+                state = "partial" if (stored and overlay_applied > 0) else "failed"
+                detail = overlay_failure if not detail else f"{overlay_failure} {detail}"
             _finish_progressive(ctx, job_id, saved_count, n, thinking_effort, [body.get("applied") or {}],
-                                "completed" if saved_count==n else "failed", gallery_error)
+                                state, detail,
+                                quality_meta=progressive_quality_meta,
+                                quality_verdict=progressive_quality_verdict,
+                                upgrade_partial=(overlay_failure is None or overlay_applied > 0))
             return
         try:
             url = ctx.upstream(acc) + "/v1/images/generations"
@@ -171,6 +214,13 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
                     )
                 )
             return
+        if r.status_code >= 400:
+            failure = parse_gateway_failure(r.status_code, r.data)
+            if failure["kind"] == "queue_full":
+                # The gateway's local pool is full and nothing was sent upstream: requeue
+                # like a pre-send failure instead of burning a provider cooldown.
+                _requeue_job(ctx, job_id)
+                return
         if r.status_code >= 500:
             failure = parse_gateway_failure(r.status_code, r.data)
             detail = gateway_failure_text(failure)
@@ -223,9 +273,7 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
         applied = response_body.get("applied") or {}
         conversation_id = applied.get("conversation_id")
         conversation_url = applied.get("conversation_url")
-        if (int(ctx.setting("quality_gate") or 0) > 0 or quality_rounds > 0) and (
-            conversation_url or conversation_id
-        ):
+        if quality_requested and (conversation_url or conversation_id):
             response_body, quality_meta = _apply_quality_gate(
                 ctx, acc, prompt, conversation_id, conversation_url,
                 response_body, payload, url, thinking_mode, n,
@@ -235,8 +283,23 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
                 quality_score = quality_meta.get("score")
                 quality_verdict = quality_meta.get("verdict")
                 conversation_id = quality_meta.get("conversation_id") or conversation_id
-        if overlay_texts:
-            _apply_text_overlay(ctx, response_body, overlay_texts, job_id)
+        elif quality_requested:
+            # Quality was requested but this turn gave no chat handle to review in.
+            # Record the skip explicitly instead of silently leaving quality fields empty.
+            quality_meta = {
+                "quality_loop": True,
+                "error": "no conversation handle; review skipped",
+            }
+            quality_verdict = "skipped"
+        overlay_errors = (
+            _apply_text_overlay(ctx, response_body, overlay_texts, job_id) or []
+            if overlay_texts else []
+        )
+        overlay_total = len(response_body.get("data") or [])
+        overlay_applied = max(0, overlay_total - len(overlay_errors))
+        overlay_failure = (
+            _overlay_error_text(overlay_errors, overlay_total) if overlay_errors else None
+        )
         stored, save_error = ctx.record_image_batch(
             response_body, job_id, acc["port"], n
         )
@@ -252,11 +315,24 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
                 "image kept, nothing retried",
                 file=sys.stderr,
             )
-        status = (
-            "completed"
-            if len(stored) == n and (not save_error)
-            else "partial" if stored else "failed"
+        if overlay_failure:
+            # Keep the stored images, but never let a text-overlay failure be silently
+            # reported as completed: partial when at least one image was overlaid, failed
+            # when none was.
+            status = "partial" if (stored and overlay_applied > 0) else "failed"
+        else:
+            status = (
+                "completed"
+                if len(stored) == n and (not save_error)
+                else "partial" if stored else "failed"
+            )
+        detail = save_error or (
+            f"Only {len(stored)} of {n} requested images returned. No automatic replay."
+            if len(stored) < n
+            else None
         )
+        if overlay_failure:
+            detail = overlay_failure if not detail else f"{overlay_failure} {detail}"
         with ctx.engine.begin() as conn:
             conn.execute(
                 update(ctx.jobs)
@@ -264,12 +340,7 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
                 .values(
                     status=status,
                     finished_at=ctx.now(),
-                    error=save_error
-                    or (
-                        f"Only {len(stored)} of {n} requested images returned. No automatic replay."
-                        if len(stored) < n
-                        else None
-                    ),
+                    error=detail,
                     thinking_requested=effort_summary["requested"],
                     thinking_applied=effort_summary["applied"],
                     thinking_verified=(
@@ -344,6 +415,20 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
         # minute the account just produced an image.
         ctx.touch_account(acc["id"])
 
+def _requeue_job(ctx, job_id):
+    """Return a job to the queue after a pre-send refusal (nothing reached the provider).
+
+    The queue state machine treats it exactly like a queued job that never started: no
+    ``finished_at``, no error, no provider cooldown.
+    """
+    with ctx.engine.begin() as conn:
+        conn.execute(
+            update(ctx.jobs)
+            .where(ctx.jobs.c.id == job_id)
+            .values(status="queued", started_at=None, finished_at=None, error=None)
+        )
+
+
 def _cooldown(ctx, account, headers):
     retry_after = headers.get("retry-after", "")
     try:
@@ -361,8 +446,10 @@ def _cooldown(ctx, account, headers):
     return until
 
 
-def _finish_progressive(ctx, job_id, saved, requested, effort, turns, state, detail):
-    if saved and state in {"failed", "rate_limited"}:
+def _finish_progressive(ctx, job_id, saved, requested, effort, turns, state, detail, *,
+                        quality_meta=None, quality_verdict=None, quality_score=None,
+                        upgrade_partial=True):
+    if upgrade_partial and saved and state in {"failed", "rate_limited"}:
         state = "partial"
     summaries = [effort_tier.summarize(applied, effort) for applied in turns]
     first = summaries[0] if summaries else effort_tier.summarize({}, effort)
@@ -377,6 +464,9 @@ def _finish_progressive(ctx, job_id, saved, requested, effort, turns, state, det
             thinking_fallback=next((entry["fallback"] for entry in summaries if entry["fallback"]), None),
             thinking_mixed=int(len(applied)>1 or any(entry["mixed"] for entry in summaries)),
             conversation_id=next((turn.get("conversation_id") for turn in turns if turn.get("conversation_id")), None),
+            quality_score=quality_score,
+            quality_verdict=quality_verdict,
+            quality_meta=_quality_meta_json(quality_meta) if quality_meta else None,
         ))
 
 
@@ -388,6 +478,13 @@ def _apply_quality_gate(ctx, acc, prompt, conversation_id, conversation_url, bod
     Each round = one correction generation in the same conversation, followed by a fresh
     review; only an improved image replaces the current one. Never raises, never loops
     indefinitely, and never fails the job.
+
+    Refinement safety: the image-edit fallback is a *second* generation, so it is used
+    only when the same-chat attempt deterministically proved it produced no new usable
+    image (certain gateway failure, identical bytes, partial batch, stale URL). A timeout,
+    read error, uncertain HTTP 5xx or unverifiable image bytes keeps the image already held
+    and records ``refine_uncertain`` - a prompt that may have reached the provider must
+    never be sent a second time automatically.
     """
     mode = int(ctx.setting("quality_gate") or 0)
     threshold = int(ctx.setting("quality_threshold") or 8)
@@ -433,26 +530,60 @@ def _apply_quality_gate(ctx, acc, prompt, conversation_id, conversation_url, bod
             refined = None
             refine_method = None
             same_chat_problem = "same-chat regeneration unavailable"
+            edit_allowed = False
+            uncertain = False
             try:
                 same_chat = request_generation(url, acc["api_secret"], refined_payload, n)
-            except Exception as exc:  # noqa: BLE001 - fall through to the edit path
-                meta["refine_same_chat_error"] = str(exc)[:160]
+            except Exception as exc:  # noqa: BLE001 - classified below, never auto-replayed
                 same_chat = None
-            if (
-                same_chat is not None
-                and same_chat.status_code == 200
-                and isinstance(same_chat.data, dict)
-            ):
-                same_chat_problem = _refinement_problem(body, same_chat.data)
-                if same_chat_problem is None:
-                    refined, refine_method = same_chat, "same_chat"
-            elif same_chat is not None:
-                same_chat_problem = f"same-chat HTTP {same_chat.status_code}"
+                same_chat_problem = (
+                    f"same-chat outcome uncertain ({type(exc).__name__}: {str(exc)[:120]})"
+                )
                 meta["refine_same_chat_error"] = same_chat_problem
-            if refined is None:
+                uncertain = True
+            if same_chat is not None:
+                status = int(getattr(same_chat, "status_code", 0) or 0)
+                if status == 200:
+                    state = _classify_refinement(body, same_chat.data)
+                    if state == "ok":
+                        refined, refine_method = same_chat, "same_chat"
+                    else:
+                        same_chat_problem = (
+                            _refinement_problem(body, same_chat.data)
+                            or "refinement did not produce a new image; original kept"
+                        )
+                        meta["refine_same_chat_error"] = same_chat_problem
+                        if state in _REFINEMENT_EDIT_SAFE:
+                            # Deterministic proof the same-chat turn returned no new usable
+                            # image (identical bytes, partial batch, stale URL): the real
+                            # image edit is a safe repair path.
+                            edit_allowed = True
+                        else:
+                            # Bytes could not be verified (or the body was unreadable):
+                            # never send a second generation on an unproven outcome.
+                            uncertain = True
+                elif status >= 400:
+                    failure = parse_gateway_failure(status, same_chat.data)
+                    same_chat_problem = f"same-chat HTTP {status}"
+                    if failure["kind"]:
+                        same_chat_problem += f" ({failure['kind']})"
+                    meta["refine_same_chat_error"] = same_chat_problem
+                    if failure["certain_failure"]:
+                        # Proven pre-send/known failure: nothing usable was delivered, so
+                        # the deterministic image-edit fallback is allowed.
+                        edit_allowed = True
+                    else:
+                        # server_error / timeout / empty kind: the request may have reached
+                        # the provider; keep the image held and do NOT regenerate.
+                        uncertain = True
+                else:
+                    same_chat_problem = f"same-chat HTTP {status} without a usable body"
+                    meta["refine_same_chat_error"] = same_chat_problem
+                    uncertain = True
+            if refined is None and edit_allowed:
                 # Reused chats can answer without rendering a NEW image (the DOM still
                 # holds the old one). A real image edit always renders one from the
-                # attached image, so use it as the deterministic repair path.
+                # attached image, so use it only when the same-chat failure is certain.
                 edited = _edit_refinement(
                     ctx, acc, body, prompt, current_review, thinking_mode
                 )
@@ -465,12 +596,22 @@ def _apply_quality_gate(ctx, acc, prompt, conversation_id, conversation_url, bod
                     else:
                         meta["refine_edit_error"] = edit_problem
             if refined is None:
-                meta["error"] = (
-                    meta.get("refine_edit_error")
-                    or same_chat_problem
-                    or "refinement did not produce a new image; original kept"
-                )
-                meta["refined"] = False
+                if uncertain:
+                    # Preserve the image already held; never claim a refinement.
+                    meta["refine_uncertain"] = True
+                    meta["error"] = (
+                        "same-chat refinement outcome uncertain; original kept"
+                        + (f" ({same_chat_problem})" if same_chat_problem else "")
+                    )[:300]
+                    if meta.get("refined") is not True:
+                        meta["refined"] = False
+                else:
+                    meta["error"] = (
+                        meta.get("refine_edit_error")
+                        or same_chat_problem
+                        or "refinement did not produce a new image; original kept"
+                    )
+                    meta["refined"] = False
                 break
             meta["refine_method"] = refine_method
             refined_applied = refined.data.get("applied") or {}
@@ -625,11 +766,25 @@ def _image_digest(url):
     return hashlib.sha256(response.content).hexdigest()
 
 
+def _image_urls(body):
+    """Image URLs of a gateway body, or None when the ``data`` list is malformed."""
+    items = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(items, list):
+        return None
+    return [item.get("url") if isinstance(item, dict) else None for item in items]
+
+
 def _same_image_bytes(original_body, refined_body):
-    """True when every refined image has the same bytes as the original; None unknown."""
-    original = [item.get("url") for item in (original_body.get("data") or [])]
-    refined = [item.get("url") for item in (refined_body.get("data") or [])]
+    """True when every refined image has the same bytes as the original; None unknown.
+
+    ``None`` means the comparison could not be verified (missing URL or unreadable
+    bytes). Callers must treat it as NOT equal and never accept the refinement.
+    """
+    original = _image_urls(original_body) or []
+    refined = _image_urls(refined_body) or []
     if not original or not refined or len(original) != len(refined):
+        return None
+    if any(not url for url in original + refined):
         return None
     original_digests = [_image_digest(url) for url in original]
     refined_digests = [_image_digest(url) for url in refined]
@@ -653,17 +808,62 @@ def _download_image_bytes(url):
     return response.content, mime
 
 
+_REFINEMENT_EDIT_SAFE = frozenset({"identical", "partial", "same_url"})
+
+
+def _classify_refinement(original_body, refined_body):
+    """Classify a same-chat refinement candidate against the original batch.
+
+    Returns one of:
+    - ``"ok"``: a complete batch whose bytes are verified different from the original;
+    - ``"identical"``: every image has the same verified bytes (the stale image);
+    - ``"partial"``: fewer images than the original batch (or flagged ``partial``);
+    - ``"same_url"``: a refined URL is one of the original URLs (same image, stale);
+    - ``"unverifiable"``: URLs/bytes cannot be checked, so the outcome is NOT proven
+      to be a non-image; a second generation must never be sent on top of it.
+
+    Only the deterministic "no new usable image" states in ``_REFINEMENT_EDIT_SAFE``
+    may fall back to the image-edit path; ``"unverifiable"`` keeps the original.
+    """
+    if not isinstance(refined_body, dict):
+        return "unverifiable"
+    original_urls = _image_urls(original_body)
+    refined_urls = _image_urls(refined_body)
+    if not original_urls or refined_urls is None:
+        return "unverifiable"
+    if refined_body.get("partial") or len(refined_urls) < len(original_urls):
+        return "partial"
+    if len(refined_urls) != len(original_urls):
+        return "unverifiable"
+    # A URL that is shared with the original batch is the same image: reject it before
+    # any digest fetch, so a stale URL can never slip through a best-effort check.
+    original_set = {url for url in original_urls if url}
+    if any(url and url in original_set for url in refined_urls):
+        return "same_url"
+    if any(not url for url in original_urls) or any(not url for url in refined_urls):
+        return "unverifiable"
+    same = _same_image_bytes(original_body, refined_body)
+    if same is None:
+        return "unverifiable"
+    return "identical" if same else "ok"
+
+
 def _refinement_problem(original_body, refined_body):
     """Why a refinement result must not replace the original (or None when okay)."""
     if not isinstance(refined_body, dict):
         return "invalid refinement response"
-    original_count = len(original_body.get("data") or [])
-    refined_count = len(refined_body.get("data") or [])
-    if refined_body.get("partial") or refined_count < original_count:
-        return f"refinement returned {refined_count}/{original_count} images"
-    if _same_image_bytes(original_body, refined_body) is True:
+    state = _classify_refinement(original_body, refined_body)
+    if state == "ok":
+        return None
+    if state == "identical":
         return "refinement returned identical image bytes"
-    return None
+    if state == "partial":
+        original_count = len(original_body.get("data") or [])
+        refined_count = len(refined_body.get("data") or [])
+        return f"refinement returned {refined_count}/{original_count} images"
+    if state == "same_url":
+        return "refinement returned an image URL from the original batch"
+    return "refinement image bytes could not be verified; original kept"
 
 
 def _edit_refinement(ctx, acc, body, prompt, review, thinking_mode):
@@ -696,33 +896,62 @@ def _edit_refinement(ctx, acc, body, prompt, review, thinking_mode):
     return response, edit_prompt
 
 
+def _overlay_error_text(errors, total):
+    """Per-item text-overlay failures as one bounded job error (with the applied count)."""
+    applied = max(0, int(total) - len(errors))
+    prefix = f"Text overlay failed for {len(errors)} of {total} images: "
+    tail = f" ({applied} of {total} overlaid)"
+    detail = "; ".join(str(item) for item in errors)
+    room = max(0, 350 - len(prefix) - len(tail))
+    return prefix + detail[:room] + tail
+
+
 def _apply_text_overlay(ctx, body, texts, job_id):
     """Compose guaranteed text into the gateway response before storage.
 
     Composed bytes travel as ``b64_json`` so the normal storage path keeps its
     anti-SSRF URL checks; the raw model image is kept as an audit copy.
+
+    Per-item safe: a download or render failure is reported (with the 1-based image
+    index) in the returned list of error messages and the remaining images are still
+    composed; one bad item never raises or silently disappears. An empty list means
+    every image was overlaid.
     """
     import base64
 
-    items = body.get("data")
+    items = body.get("data") if isinstance(body, dict) else None
     if not isinstance(items, list):
-        return
+        return []
     audit = pathlib.Path(ctx.DATA) / "overlay_originals" / job_id
+    errors = []
     for position, item in enumerate(items):
+        index = position + 1
         if not isinstance(item, dict):
+            errors.append(f"image #{index}: invalid image entry")
             continue
         url = item.get("url")
         if not url:
+            errors.append(f"image #{index}: no image URL to overlay")
             continue
-        downloaded = _download_image_bytes(url)
+        try:
+            downloaded = _download_image_bytes(url)
+        except Exception as exc:  # noqa: BLE001 - one image must not abort the batch
+            errors.append(f"image #{index}: download failed ({str(exc)[:120]})")
+            continue
         if not downloaded:
+            errors.append(f"image #{index}: image download failed")
             continue
         raw, mime = downloaded
-        composed = typography.render(raw, texts)
+        try:
+            composed = typography.render(raw, texts)
+        except Exception as exc:  # noqa: BLE001 - keep the un-composed original
+            errors.append(f"image #{index}: text render failed ({str(exc)[:120]})")
+            continue
         try:
             audit.mkdir(parents=True, exist_ok=True)
-            (audit / f"original-{position + 1}.bin").write_bytes(raw)
+            (audit / f"original-{index}.bin").write_bytes(raw)
         except OSError:
             pass
         item.pop("url", None)
         item["b64_json"] = base64.b64encode(composed).decode("ascii")
+    return errors

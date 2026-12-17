@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import httpx
 import pytest
 
 from hub import quality_gate as quality
@@ -123,6 +124,12 @@ def test_quality_loop_refines_until_score_improves(monkeypatch):
 
     monkeypatch.setattr(execution, "request_chat", fake_chat)
     monkeypatch.setattr(execution, "request_generation", fake_generation)
+    # Verified different bytes: the refinement is a genuinely new image.
+    monkeypatch.setattr(
+        execution,
+        "_image_digest",
+        lambda url: "a" * 64 if "orig" in url else "b" * 64,
+    )
 
     ctx = SimpleNamespace(
         setting=lambda key: {"quality_gate": 0, "quality_threshold": 8}[key],
@@ -306,6 +313,11 @@ def test_quality_loop_keeps_complete_batch_when_refinement_is_partial(monkeypatc
 
     monkeypatch.setattr(execution, "request_chat", fake_chat)
     monkeypatch.setattr(execution, "request_generation", fake_generation)
+
+    def no_digest(url):
+        raise AssertionError("a partial batch must be rejected before any digest fetch")
+
+    monkeypatch.setattr(execution, "_image_digest", no_digest)
     ctx = SimpleNamespace(
         setting=lambda key: {"quality_gate": 0, "quality_threshold": 8}[key],
         upstream=lambda acc: "http://127.0.0.1:41000",
@@ -329,6 +341,7 @@ def test_quality_loop_rejects_identical_refinement(monkeypatch):
         '{"text_score": 5, "numbers_score": 5, "overall": 5, "verdict": "fix", "issues": ["bad"]}',
         '{"text_score": 10, "numbers_score": 10, "overall": 10, "verdict": "pass"}',
     ])
+    edit_calls = []
 
     def fake_chat(url, secret, payload, timeout=180.0):
         return SimpleNamespace(
@@ -341,8 +354,19 @@ def test_quality_loop_rejects_identical_refinement(monkeypatch):
             status_code=200, data={"data": [{"url": "http://127.0.0.1:41000/images/same.png"}]}
         )
 
+    def fake_edit(url, secret, raw, mime, filename, prompt, n=1, thinking_mode=None, timeout=720.0):
+        edit_calls.append(1)
+        return SimpleNamespace(
+            status_code=200,
+            data={"data": [{"url": "http://127.0.0.1:41000/images/edited-same.png"}]},
+        )
+
     monkeypatch.setattr(execution, "request_chat", fake_chat)
     monkeypatch.setattr(execution, "request_generation", fake_generation)
+    monkeypatch.setattr(execution, "request_edit", fake_edit)
+    monkeypatch.setattr(execution, "_download_image_bytes", lambda url: (b"same-bytes", "image/png"))
+    # Every URL hashes to the same bytes: both the same-chat candidate and the edit
+    # fallback are proved identical to the original and must not replace it.
     monkeypatch.setattr(execution, "_image_digest", lambda url: "a" * 64)
     ctx = SimpleNamespace(
         setting=lambda key: {"quality_gate": 0, "quality_threshold": 8}[key],
@@ -355,7 +379,10 @@ def test_quality_loop_rejects_identical_refinement(monkeypatch):
     )
     assert body["data"][0]["url"].endswith("orig.png")
     assert meta["refined"] is False
-    assert meta["error"]
+    assert "identical" in meta["error"]
+    # Identical bytes are a deterministic "no new image", so the edit fallback was tried;
+    # its identical result was rejected as well.
+    assert edit_calls == [1]
 
 
 def test_quality_loop_falls_back_to_image_edit(monkeypatch):
@@ -409,6 +436,385 @@ def test_quality_loop_falls_back_to_image_edit(monkeypatch):
     assert meta["refined"] is True
     assert body["data"][0]["url"].endswith("edited.png")
     assert any("edited-chat" in str(p.get("conversation_url", "")) for p in payloads)
+
+
+def _gate_ctx(mode=0):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        setting=lambda key: {"quality_gate": mode, "quality_threshold": 8}[key],
+        upstream=lambda acc: "http://127.0.0.1:41000",
+    )
+
+
+def _review_bot(reviews):
+    from types import SimpleNamespace
+
+    def fake_chat(url, secret, payload, timeout=180.0):
+        return SimpleNamespace(
+            status_code=200,
+            data={"choices": [{"message": {"content": next(reviews)}}]},
+        )
+
+    return fake_chat
+
+
+def _low_then_high():
+    return iter(
+        [
+            '{"text_score": 5, "numbers_score": 5, "overall": 5, "verdict": "fix", '
+            '"issues": ["wrong 15"]}',
+            '{"text_score": 10, "numbers_score": 10, "overall": 10, "verdict": "pass"}',
+        ]
+    )
+
+
+_ORIGINAL_BODY = {"data": [{"url": "http://127.0.0.1:41000/images/orig.png"}]}
+
+
+def test_classify_refinement_states(monkeypatch):
+    from hub import execution
+
+    original = {"data": [{"url": "http://127.0.0.1:41000/images/a.png"}]}
+    other = {"data": [{"url": "http://127.0.0.1:41000/images/b.png"}]}
+
+    # Verified different bytes -> a usable new image.
+    monkeypatch.setattr(
+        execution,
+        "_image_digest",
+        lambda url: "a" * 64 if url.endswith("a.png") else "b" * 64,
+    )
+    assert execution._classify_refinement(original, other) == "ok"
+    assert execution._refinement_problem(original, other) is None
+
+    # Verified identical bytes -> deterministic "no new image".
+    monkeypatch.setattr(execution, "_image_digest", lambda url: "a" * 64)
+    assert execution._classify_refinement(original, other) == "identical"
+    assert "identical" in execution._refinement_problem(original, other)
+
+    # Same URL is rejected before any digest fetch; partial batches too.
+    def no_digest(url):
+        raise AssertionError("same-URL/partial rejection must not fetch digests")
+
+    monkeypatch.setattr(execution, "_image_digest", no_digest)
+    same_url = {"data": [{"url": "http://127.0.0.1:41000/images/a.png"}]}
+    assert execution._classify_refinement(original, same_url) == "same_url"
+    assert "URL" in execution._refinement_problem(original, same_url)
+    assert execution._classify_refinement(
+        {"data": [{"url": "u1"}, {"url": "u2"}]}, {"data": [{"url": "u3"}]}
+    ) == "partial"
+    assert execution._classify_refinement(original, {"data": [], "partial": True}) == "partial"
+
+    # Unreadable digests / malformed bodies are unverifiable, never "ok".
+    monkeypatch.setattr(execution, "_image_digest", lambda url: None)
+    assert execution._classify_refinement(original, other) == "unverifiable"
+    problem = execution._refinement_problem(original, other)
+    assert problem and "verified" in problem
+    assert execution._classify_refinement(original, None) == "unverifiable"
+    assert execution._classify_refinement(original, {"data": "not-a-list"}) == "unverifiable"
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        pytest.param(httpx.ReadTimeout("refine timed out"), id="read-timeout"),
+        pytest.param(httpx.ReadError("connection reset"), id="read-error"),
+        pytest.param(RuntimeError("socket closed"), id="other-exception"),
+    ],
+)
+def test_quality_loop_uncertain_attempt_does_not_edit_or_replay(monkeypatch, exc):
+    from types import SimpleNamespace
+
+    from hub import execution
+
+    edits = []
+
+    def fake_generation(url, secret, payload, n):
+        raise exc
+
+    def fake_edit(url, secret, raw, mime, filename, prompt, n=1, thinking_mode=None, timeout=720.0):
+        edits.append(1)
+        return SimpleNamespace(
+            status_code=200,
+            data={"data": [{"url": "http://127.0.0.1:41000/images/edited.png"}]},
+        )
+
+    monkeypatch.setattr(execution, "request_chat", _review_bot(_low_then_high()))
+    monkeypatch.setattr(execution, "request_generation", fake_generation)
+    monkeypatch.setattr(execution, "request_edit", fake_edit)
+    monkeypatch.setattr(execution, "_download_image_bytes", lambda url: (b"original-bytes", "image/png"))
+    monkeypatch.setattr(
+        execution, "_image_digest", lambda url: "a" * 64 if "orig" in url else "b" * 64
+    )
+    body, meta = execution._apply_quality_gate(
+        _gate_ctx(), {"api_secret": "x"}, "p", "conv-1", None,
+        _ORIGINAL_BODY, {"n": 1},
+        "http://127.0.0.1:41000/v1/images/generations", "extended", 1, rounds=1,
+    )
+    assert body == _ORIGINAL_BODY
+    assert edits == []  # never a second generation after an uncertain same-chat attempt
+    assert meta["refined"] is False
+    assert meta["refine_uncertain"] is True
+    assert "uncertain" in meta["error"]
+    assert meta["refine_same_chat_error"]
+
+
+@pytest.mark.parametrize(
+    "status,data",
+    [
+        pytest.param(500, {"error_kind": "server_error"}, id="server-error"),
+        pytest.param(500, {"error_kind": "timeout"}, id="timeout-kind"),
+        pytest.param(500, None, id="empty-body"),
+        pytest.param(503, {"error": {"message": "boom"}}, id="empty-kind"),
+    ],
+)
+def test_quality_loop_uncertain_http_failure_does_not_edit(monkeypatch, status, data):
+    from types import SimpleNamespace
+
+    from hub import execution
+
+    edits = []
+
+    def fake_generation(url, secret, payload, n):
+        return SimpleNamespace(status_code=status, data=data)
+
+    def fake_edit(url, secret, raw, mime, filename, prompt, n=1, thinking_mode=None, timeout=720.0):
+        edits.append(1)
+        return SimpleNamespace(
+            status_code=200,
+            data={"data": [{"url": "http://127.0.0.1:41000/images/edited.png"}]},
+        )
+
+    monkeypatch.setattr(execution, "request_chat", _review_bot(_low_then_high()))
+    monkeypatch.setattr(execution, "request_generation", fake_generation)
+    monkeypatch.setattr(execution, "request_edit", fake_edit)
+    monkeypatch.setattr(execution, "_download_image_bytes", lambda url: (b"original-bytes", "image/png"))
+    monkeypatch.setattr(
+        execution, "_image_digest", lambda url: "a" * 64 if "orig" in url else "b" * 64
+    )
+    body, meta = execution._apply_quality_gate(
+        _gate_ctx(), {"api_secret": "x"}, "p", "conv-1", None,
+        _ORIGINAL_BODY, {"n": 1},
+        "http://127.0.0.1:41000/v1/images/generations", "extended", 1, rounds=1,
+    )
+    assert body == _ORIGINAL_BODY
+    assert edits == []
+    assert meta["refined"] is False
+    assert meta["refine_uncertain"] is True
+    assert f"HTTP {status}" in meta["error"]
+
+
+@pytest.mark.parametrize(
+    "status,data",
+    [
+        pytest.param(422, {"error_kind": "generation_failed"}, id="generation-failed"),
+        pytest.param(500, {"error_kind": "image_generation_failed"}, id="image-generation-failed"),
+        pytest.param(422, {"error_kind": "invalid_request"}, id="invalid-request"),
+        # The reused-chat refine patch raises no_new_image -> HTTP 422 (typed-error-kinds).
+        pytest.param(422, {"error_kind": "no_new_image"}, id="no-new-image"),
+        # Older gateway builds surface no_new_image only through the message/500 path.
+        pytest.param(
+            500,
+            {"error": {"message": "No new image was generated in this conversation (stale image only)."}},
+            id="no-new-image-message-fallback",
+        ),
+    ],
+)
+def test_quality_loop_certain_failure_allows_edit(monkeypatch, status, data):
+    from types import SimpleNamespace
+
+    from hub import execution
+
+    edits = []
+
+    def fake_generation(url, secret, payload, n):
+        return SimpleNamespace(status_code=status, data=data)
+
+    def fake_edit(url, secret, raw, mime, filename, prompt, n=1, thinking_mode=None, timeout=720.0):
+        edits.append(1)
+        return SimpleNamespace(
+            status_code=200,
+            data={
+                "data": [{"url": "http://127.0.0.1:41000/images/edited.png"}],
+                "applied": {"conversation_url": "https://chatgpt.com/g/g-p-x/c/edited-chat"},
+            },
+        )
+
+    monkeypatch.setattr(execution, "request_chat", _review_bot(_low_then_high()))
+    monkeypatch.setattr(execution, "request_generation", fake_generation)
+    monkeypatch.setattr(execution, "request_edit", fake_edit)
+    monkeypatch.setattr(execution, "_download_image_bytes", lambda url: (b"original-bytes", "image/png"))
+    monkeypatch.setattr(
+        execution, "_image_digest", lambda url: "a" * 64 if "orig" in url else "b" * 64
+    )
+    body, meta = execution._apply_quality_gate(
+        _gate_ctx(), {"api_secret": "x"}, "p", "conv-1", None,
+        _ORIGINAL_BODY, {"n": 1},
+        "http://127.0.0.1:41000/v1/images/generations", "extended", 1, rounds=1,
+    )
+    assert edits == [1]
+    assert meta["refine_method"] == "edit"
+    assert meta["refined"] is True
+    assert body["data"][0]["url"].endswith("edited.png")
+    assert "refine_uncertain" not in meta
+
+
+def test_quality_loop_identical_same_chat_falls_back_to_edit(monkeypatch):
+    from types import SimpleNamespace
+
+    from hub import execution
+
+    edit_calls = []
+
+    def fake_generation(url, secret, payload, n):
+        # The reused chat returned the old image bytes under a fresh URL.
+        return SimpleNamespace(
+            status_code=200,
+            data={"data": [{"url": "http://127.0.0.1:41000/images/stale-copy.png"}]},
+        )
+
+    def fake_edit(url, secret, raw, mime, filename, prompt, n=1, thinking_mode=None, timeout=720.0):
+        edit_calls.append(1)
+        return SimpleNamespace(
+            status_code=200,
+            data={"data": [{"url": "http://127.0.0.1:41000/images/edited.png"}]},
+        )
+
+    monkeypatch.setattr(execution, "request_chat", _review_bot(_low_then_high()))
+    monkeypatch.setattr(execution, "request_generation", fake_generation)
+    monkeypatch.setattr(execution, "request_edit", fake_edit)
+    monkeypatch.setattr(execution, "_download_image_bytes", lambda url: (b"original-bytes", "image/png"))
+    # stale-copy.png has the original bytes; edited.png is genuinely different.
+    monkeypatch.setattr(
+        execution,
+        "_image_digest",
+        lambda url: "a" * 64 if url.endswith(("orig.png", "stale-copy.png")) else "b" * 64,
+    )
+    body, meta = execution._apply_quality_gate(
+        _gate_ctx(), {"api_secret": "x"}, "p", "conv-1", None,
+        _ORIGINAL_BODY, {"n": 1},
+        "http://127.0.0.1:41000/v1/images/generations", "extended", 1, rounds=1,
+    )
+    assert edit_calls == [1]
+    assert meta["refine_method"] == "edit"
+    assert meta["refined"] is True
+    assert body["data"][0]["url"].endswith("edited.png")
+
+
+def test_quality_loop_unverifiable_digest_is_rejected_without_edit(monkeypatch):
+    from types import SimpleNamespace
+
+    from hub import execution
+
+    edits = []
+
+    def fake_generation(url, secret, payload, n):
+        return SimpleNamespace(
+            status_code=200,
+            data={"data": [{"url": "http://127.0.0.1:41000/images/refined.png"}]},
+        )
+
+    def fake_edit(url, secret, raw, mime, filename, prompt, n=1, thinking_mode=None, timeout=720.0):
+        edits.append(1)
+        return SimpleNamespace(
+            status_code=200,
+            data={"data": [{"url": "http://127.0.0.1:41000/images/edited.png"}]},
+        )
+
+    monkeypatch.setattr(execution, "request_chat", _review_bot(_low_then_high()))
+    monkeypatch.setattr(execution, "request_generation", fake_generation)
+    monkeypatch.setattr(execution, "request_edit", fake_edit)
+    monkeypatch.setattr(execution, "_image_digest", lambda url: None)  # bytes cannot be verified
+    body, meta = execution._apply_quality_gate(
+        _gate_ctx(), {"api_secret": "x"}, "p", "conv-1", None,
+        _ORIGINAL_BODY, {"n": 1},
+        "http://127.0.0.1:41000/v1/images/generations", "extended", 1, rounds=1,
+    )
+    assert body == _ORIGINAL_BODY
+    assert edits == []  # unverifiable bytes must not trigger a second generation
+    assert meta["refined"] is False
+    assert meta["refine_uncertain"] is True
+    assert "uncertain" in meta["error"]
+
+
+def test_quality_loop_same_url_is_rejected_before_digest_and_keeps_original(monkeypatch):
+    from types import SimpleNamespace
+
+    from hub import execution
+
+    original = {"data": [{"url": "http://127.0.0.1:41000/images/same.png"}]}
+    edits = []
+
+    def fake_generation(url, secret, payload, n):
+        return SimpleNamespace(status_code=200, data=original)
+
+    def fake_edit(url, secret, raw, mime, filename, prompt, n=1, thinking_mode=None, timeout=720.0):
+        edits.append(1)
+        return SimpleNamespace(
+            status_code=200,
+            data={"data": [{"url": "http://127.0.0.1:41000/images/edited.png"}]},
+        )
+
+    def no_digest(url):
+        raise AssertionError("same URL must be rejected before any digest fetch")
+
+    monkeypatch.setattr(execution, "request_chat", _review_bot(_low_then_high()))
+    monkeypatch.setattr(execution, "request_generation", fake_generation)
+    monkeypatch.setattr(execution, "request_edit", fake_edit)
+    monkeypatch.setattr(execution, "_image_digest", no_digest)
+    # Keep the edit path unavailable so the original is kept and no digest is ever needed.
+    monkeypatch.setattr(
+        execution, "_edit_refinement", lambda *a, **k: edits.append("edit-refinement")
+    )
+    body, meta = execution._apply_quality_gate(
+        _gate_ctx(), {"api_secret": "x"}, "p", "conv-1", None,
+        original, {"n": 1},
+        "http://127.0.0.1:41000/v1/images/generations", "extended", 1, rounds=1,
+    )
+    assert body == original
+    assert meta["refined"] is False
+    assert "original batch" in meta["error"]
+    # Same URL is a deterministic "no new image", so the edit fallback was allowed to try.
+    assert edits == ["edit-refinement"]
+    assert edits.count(1) == 0
+
+
+def test_quality_loop_same_url_allows_edit_fallback(monkeypatch):
+    from types import SimpleNamespace
+
+    from hub import execution
+
+    original = {"data": [{"url": "http://127.0.0.1:41000/images/same.png"}]}
+    edit_calls = []
+
+    def fake_generation(url, secret, payload, n):
+        return SimpleNamespace(status_code=200, data=original)
+
+    def fake_edit(url, secret, raw, mime, filename, prompt, n=1, thinking_mode=None, timeout=720.0):
+        edit_calls.append(1)
+        return SimpleNamespace(
+            status_code=200,
+            data={"data": [{"url": "http://127.0.0.1:41000/images/edited.png"}]},
+        )
+
+    monkeypatch.setattr(execution, "request_chat", _review_bot(_low_then_high()))
+    monkeypatch.setattr(execution, "request_generation", fake_generation)
+    monkeypatch.setattr(execution, "request_edit", fake_edit)
+    monkeypatch.setattr(execution, "_download_image_bytes", lambda url: (b"original-bytes", "image/png"))
+    monkeypatch.setattr(
+        execution,
+        "_image_digest",
+        lambda url: "a" * 64 if url.endswith("same.png") else "b" * 64,
+    )
+    body, meta = execution._apply_quality_gate(
+        _gate_ctx(), {"api_secret": "x"}, "p", "conv-1", None,
+        original, {"n": 1},
+        "http://127.0.0.1:41000/v1/images/generations", "extended", 1, rounds=1,
+    )
+    assert edit_calls == [1]
+    assert meta["refine_method"] == "edit"
+    assert meta["refined"] is True
+    assert body["data"][0]["url"].endswith("edited.png")
 
 
 def test_text_overlay_extracts_only_explicit_literals():

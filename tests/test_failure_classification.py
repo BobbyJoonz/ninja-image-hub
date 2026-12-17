@@ -29,7 +29,15 @@ def _failed_job(client, ctx, monkeypatch, response, account):
 
 @pytest.mark.parametrize(
     "kind",
-    ["page_load_failed", "invalid_request", "upload_failed", "policy_violation", "image_generation_failed"],
+    [
+        "page_load_failed",
+        "invalid_request",
+        "upload_failed",
+        "policy_violation",
+        "image_generation_failed",
+        "no_new_image",
+        "conversation_not_found",
+    ],
 )
 def test_certain_gateway_failures_are_failed(loaded, monkeypatch, kind):
     client, ctx = loaded

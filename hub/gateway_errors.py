@@ -25,6 +25,12 @@ CERTAIN_GATEWAY_FAILURE_KINDS: frozenset[str] = frozenset(
         "refused",
         "image_generation_failed",
         "generation_failed",
+        # Reuse/refine turn produced no new container: the old image is still in the chat
+        # and nothing usable was delivered, so the Hub can switch to the real edit path.
+        "no_new_image",
+        # The requested conversation could not be opened (404) — deterministic, nothing
+        # was submitted to the model, so a quality fallback to a real edit is safe.
+        "conversation_not_found",
     }
 )
 
@@ -54,6 +60,8 @@ def parse_gateway_failure(status: int, data: object) -> GatewayFailure:
         'chatgpt reported "image generation failed"'
     ):
         kind = "image_generation_failed"
+    if kind in {"", "server_error"} and "no new image was generated" in message.lower():
+        kind = "no_new_image"
     if not kind and message:
         lowered = message.lower()
         if "page did not load" in lowered or "content failed to load" in lowered:

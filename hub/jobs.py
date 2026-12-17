@@ -12,6 +12,14 @@ from .schemas import GenerateBody, ResolveBody
 def queue_image(ctx, body: GenerateBody):
     if body.independent_images and body.n>4:
         raise HTTPException(422,"A single image turn supports at most four images.")
+    if body.independent_images and body.n > 1 and body.quality_rounds > 0:
+        # The independent multi-image path is one single turn that returns before the
+        # Quality Loop runs, so accepting quality_rounds here would silently skip review.
+        raise HTTPException(
+            422,
+            "Quality Loop is not supported with independent multi-image turns; "
+            "set quality_rounds=0 or disable independent_images.",
+        )
     if body.aspect_ratio not in {"1:1", "16:9", "9:16", "4:3", "3:4"}:
         raise HTTPException(422, "Unsupported aspect ratio.")
     if body.quality_preference not in {"draft", "balanced", "best"}:
@@ -250,15 +258,36 @@ def resolve_job(ctx, job_id: str, body: ResolveBody):
             )
         if row["resolved_at"]:
             raise HTTPException(409, "This job is already resolved.")
-        conn.execute(
+        # One-shot reconciliation: the conditional update makes concurrent resolves race
+        # safely. A second writer waits for the first commit, re-evaluates the WHERE and
+        # gets rowcount 0 instead of overwriting the operator's verdict.
+        changed = conn.execute(
             update(ctx.jobs)
-            .where(ctx.jobs.c.id == job_id)
+            .where(
+                ctx.jobs.c.id == job_id,
+                ctx.jobs.c.status == "unknown",
+                ctx.jobs.c.resolved_at.is_(None),
+            )
             .values(
                 resolution=body.resolution,
                 resolved_at=ctx.now(),
                 resolution_note=(body.note or None),
             )
-        )
+        ).rowcount
+        if changed != 1:
+            current = conn.execute(
+                select(ctx.jobs.c.status, ctx.jobs.c.resolved_at).where(
+                    ctx.jobs.c.id == job_id
+                )
+            ).first()
+            if not current:
+                raise HTTPException(404, "Job not found.")
+            if current[1]:
+                raise HTTPException(409, "This job is already resolved.")
+            raise HTTPException(
+                409,
+                f"Job status changed concurrently (this job is {current[0]}).",
+            )
     ctx.record_audit(
         "job.resolve", {"job_id": job_id, "resolution": body.resolution}
     )
@@ -334,13 +363,68 @@ def progress_path(ctx,account_id,job_id):
     return ctx.DATA/"accounts"/account_id/"gateway"/"runtime-progress"/(job_id+".json")
 
 
-def delete_job(ctx, job_id: str):
+def _job_row(ctx, job_id: str):
     with ctx.engine.connect() as conn:
-        row = (
+        return (
             conn.execute(select(ctx.jobs).where(ctx.jobs.c.id == job_id))
             .mappings()
             .first()
         )
+
+
+def delete_job(ctx, job_id: str):
+    row = _job_row(ctx, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found.")
+    if row["status"] == "running":
+        raise HTTPException(
+            409, "Cannot delete a running job; upstream outcome may already be pending."
+        )
+    if row["status"] == "queued":
+        # Cancel is a race with the scheduler: it may mark the job running between our
+        # read and the update. Re-read and update under the queue lock, and trust the
+        # conditional UPDATE's rowcount instead of the stale snapshot.
+        with ctx.queue_guard:
+            with ctx.engine.begin() as conn:
+                current = conn.execute(
+                    select(ctx.jobs.c.status).where(ctx.jobs.c.id == job_id)
+                ).scalar_one_or_none()
+                if current is None:
+                    raise HTTPException(404, "Job not found.")
+                if current == "running":
+                    raise HTTPException(
+                        409,
+                        "Cannot delete a running job; upstream outcome may already be pending.",
+                    )
+                if current == "queued":
+                    changed = conn.execute(
+                        update(ctx.jobs)
+                        .where(
+                            ctx.jobs.c.id == job_id, ctx.jobs.c.status == "queued"
+                        )
+                        .values(status="canceled", finished_at=ctx.now())
+                    ).rowcount
+                    if changed != 1:
+                        raise HTTPException(
+                            409,
+                            "Job dispatch changed concurrently; refresh and try again.",
+                        )
+            ctx.queue_wakeup.set()
+            ctx.release_upload(row["reference_upload_id"])
+            return {
+                "ok": True,
+                "message": "Queued job canceled before provider dispatch; job retained for auditing.",
+            }
+        # Status moved to a terminal state while we waited; delete it normally below.
+        row = _job_row(ctx, job_id)
+        if not row:
+            raise HTTPException(404, "Job not found.")
+        if row["status"] == "running":
+            raise HTTPException(
+                409, "Cannot delete a running job; upstream outcome may already be pending."
+            )
+    files = []
+    with ctx.engine.connect() as conn:
         files = [
             r[0]
             for r in conn.execute(
@@ -349,26 +433,6 @@ def delete_job(ctx, job_id: str):
                 )
             )
         ]
-    if not row:
-        raise HTTPException(404, "Job not found.")
-    if row["status"] == "running":
-        raise HTTPException(
-            409, "Cannot delete a running job; upstream outcome may already be pending."
-        )
-    if row["status"] == "queued":
-        with ctx.queue_guard:
-            with ctx.engine.begin() as conn:
-                conn.execute(
-                    update(ctx.jobs)
-                    .where(ctx.jobs.c.id == job_id, ctx.jobs.c.status == "queued")
-                    .values(status="canceled", finished_at=ctx.now())
-                )
-            ctx.queue_wakeup.set()
-        ctx.release_upload(row["reference_upload_id"])
-        return {
-            "ok": True,
-            "message": "Queued job canceled before provider dispatch; job retained for auditing.",
-        }
     if row["image_file"]:
         files.append(row["image_file"])
     with ctx.engine.begin() as conn:

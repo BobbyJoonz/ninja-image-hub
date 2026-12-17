@@ -30,7 +30,9 @@ class ConfirmRemove(BaseModel):
 class AutoLoginBody(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=512)
+    # Empty totp_secret keeps the stored TOTP secret; clear_totp=True removes it.
     totp_secret: str = Field(default="", max_length=64)
+    clear_totp: bool = False
 
 
 class GenerateBody(BaseModel):

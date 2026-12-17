@@ -19,6 +19,7 @@ PATCH_ORDER = (
     "_patch_live_view",
     "_patch_launch_args",
     "_patch_image_failure_detect",
+    "_patch_gateway_error_kinds",
     "_patch_fast_prompt_insert",
     "_patch_quality_gate",
     "_patch_quality_gate_v2",
@@ -44,11 +45,17 @@ PATCH_MARKERS = {
     "plan_probe": "ninja:plan-probe",
     "settings_probe": "ninja:settings-probe",
     "live_view": "ninja:live-view",
-    "launch_args": "ninja:launch-args",
+    "launch_args": "ninja:no-occlusion-throttle",
     "image_failure": "ninja:image-failure-detect",
+    "gateway_error_kinds": "ninja:typed-error-kinds",
     "reference_output": "ninja:reference-output-scope",
     "quality_gate": "ninja:quality-gate",
+    "quality_gate_v2": "ninja:quality-gate-v2",
+    "single_image_turn": "ninja:single-image-turn",
+    "ready_image": "ninja:ready-image",
+    "refine_no_stale": "ninja:refine-no-stale-extract",
     "password_fallback": "ninja:password-fallback",
+    "totp_all_frames": "ninja:totp-all-frames",
 }
 
 
@@ -331,106 +338,307 @@ def _patch_launch_args(worker):
 
 IMAGE_FAILURE_MARKER = "ninja:image-failure-detect"
 
+_IMAGE_FAILURE_PROBE_LEGACY = (
+    "  // ninja:image-failure-detect — provider-side failure must beat the image count: "
+    "the failed card\n"
+    "  // can contain a large <img>, and a stale image must never look like success.\n"
+    "  if (tailChanged) {\n"
+    "    const failedPhrases = ['image generation failed', 'generation failed', "
+    "'не удалось создать изображение', 'не удалось сгенерировать изображение'];\n"
+    "    if (failedPhrases.some((phrase) => isNew(phrase))) return 'generation_failed';\n"
+    "  }\n\n"
+)
+
+# The failure probe must only read the newest ASSISTANT turn. The legacy version used
+# isNew(), whose scan falls back to the whole body tail when no turn structure is
+# readable; a user prompt containing "Image generation failed" would then fail the job
+# before the provider answered.
+_IMAGE_FAILURE_PROBE = (
+    "  // ninja:image-failure-detect — provider-side failure must beat the image count: "
+    "the failed card\n"
+    "  // can contain a large <img>, and a stale image must never look like success. "
+    "Scoped to\n"
+    "  // the newest ASSISTANT turn only: a user prompt or composer mentioning the phrase "
+    "must\n"
+    "  // never fail a job before the provider answers.\n"
+    "  if (tailChanged && lastAssistantRaw) {\n"
+    "    const assistantFailureText = normApos(lastAssistantRaw.slice(-600));\n"
+    "    const failedPhrases = ['image generation failed', 'generation failed', "
+    "'не удалось создать изображение', 'не удалось сгенерировать изображение'];\n"
+    "    if (assistantFailureText && failedPhrases.some((phrase) => "
+    "assistantFailureText.includes(phrase) && !prevTextLower.includes(phrase))) "
+    "return 'generation_failed';\n"
+    "  }\n\n"
+)
+
+_IMAGE_FAILURE_PROGRESS_ANCHOR = (
+    "    const refusal = /i'm not able to|i am not able to|i can't|i cannot|unable to "
+    "(generate|create|edit|help)|can't help|cannot help|i won't|i will not|не могу|"
+    "не получится|не в состоянии/i;"
+)
+_IMAGE_FAILURE_REGEX = (
+    "    const generationFailed = /image generation failed|generation failed|"
+    "не удалось (создать|сгенерировать) изображение/i;"
+)
+_IMAGE_FAILURE_ASSISTANT_MATCHER = (
+    "    const assistantLower = normApos(readLastAssistantText());\n"
+    "    const isNewAssistantMatch = (re) => {\n"
+    "      const m = assistantLower.match(re);\n"
+    "      return !!(m && !prevLower.includes(m[0]));\n"
+    "    };"
+)
+
 
 def _patch_image_failure_detect(worker):
     """Treat ChatGPT's 'Image generation failed' card as a failure, not a success.
 
     The failed turn can still render a large <img>, so the plain image count in
     imageOutcomePredicate would report success and a stale/failed image could be
-    delivered. Detection is textual, scoped to the newest assistant turn and
-    guarded/idempotent; an upstream change simply skips the patch.
+    delivered. Detection is textual and scoped to the newest ASSISTANT turn only (never
+    the user prompt, composer or body-tail fallback), guarded/idempotent and
+    upgrade-aware; an upstream change simply skips the patch.
     """
     chatgpt = pathlib.Path(worker) / "src" / "chatgpt.js"
     images = pathlib.Path(worker) / "src" / "routes" / "images.js"
     if not chatgpt.is_file() or not images.is_file():
         return False
     content = chatgpt.read_text(encoding="utf-8")
+    images_content = images.read_text(encoding="utf-8")
+    initial_content = content
+    initial_images = images_content
+
     if IMAGE_FAILURE_MARKER in content:
-        return False
+        # Upgrade a v1 copy whose failure probe fell back to the body tail.
+        if _IMAGE_FAILURE_PROBE_LEGACY in content:
+            content = content.replace(_IMAGE_FAILURE_PROBE_LEGACY, _IMAGE_FAILURE_PROBE, 1)
+        elif _IMAGE_FAILURE_PROBE not in content:
+            return False
+    else:
+        success_anchor = "  // --- Success -------------------------------------------------------------------------"
+        if content.count(success_anchor) != 1:
+            return False
+        content = content.replace(success_anchor, _IMAGE_FAILURE_PROBE + success_anchor, 1)
 
-    success_anchor = "  // --- Success -------------------------------------------------------------------------"
-    failure_probe = (
-        "  // ninja:image-failure-detect — provider-side failure must beat the image count: "
-        "the failed card\n"
-        "  // can contain a large <img>, and a stale image must never look like success.\n"
-        "  if (tailChanged) {\n"
-        "    const failedPhrases = ['image generation failed', 'generation failed', "
-        "'не удалось создать изображение', 'не удалось сгенерировать изображение'];\n"
-        "    if (failedPhrases.some((phrase) => isNew(phrase))) return 'generation_failed';\n"
-        "  }\n\n"
-    )
-    if content.count(success_anchor) != 1:
-        return False
-    content = content.replace(success_anchor, failure_probe + success_anchor, 1)
+    # readProgressIndicators: detect the same failure during adaptive waits. The
+    # generation failure scan uses the assistant-turn text only; refusal/policy keep
+    # their existing fallback behaviour.
+    if "isNewAssistantMatch" not in content:
+        if content.count(_IMAGE_FAILURE_PROGRESS_ANCHOR) != 1:
+            return False
+        extra = "\n" + _IMAGE_FAILURE_ASSISTANT_MATCHER
+        if _IMAGE_FAILURE_REGEX not in content:
+            extra += "\n" + _IMAGE_FAILURE_REGEX
+        content = content.replace(_IMAGE_FAILURE_PROGRESS_ANCHOR, _IMAGE_FAILURE_PROGRESS_ANCHOR + extra, 1)
 
-    # readProgressIndicators: detect the same failure during adaptive waits.
-    progress_anchor = "    const refusal = /i'm not able to|i am not able to|i can't|i cannot|unable to (generate|create|edit|help)|can't help|cannot help|i won't|i will not|не могу|не получится|не в состоянии/i;"
-    if content.count(progress_anchor) != 1:
-        return False
     content = content.replace(
-        progress_anchor,
-        progress_anchor
-        + "\n    const generationFailed = /image generation failed|generation failed|"
-        "не удалось (создать|сгенерировать) изображение/i;",
+        "      generationFailed: isNewMatch(generationFailed),",
+        "      generationFailed: isNewAssistantMatch(generationFailed),",
         1,
     )
-    content = content.replace(
-        "      refusalLikely: false,\n      activeGeneration: stopBtn || activeText,",
-        "      refusalLikely: false,\n      generationFailed: isNewMatch(generationFailed),\n      activeGeneration: stopBtn || activeText,",
-        1,
-    )
+    if "generationFailed: isNewAssistantMatch(generationFailed)," not in content:
+        old_return = "      refusalLikely: false,\n      activeGeneration: stopBtn || activeText,"
+        if content.count(old_return) != 1:
+            return False
+        content = content.replace(
+            old_return,
+            "      refusalLikely: false,\n"
+            "      generationFailed: isNewAssistantMatch(generationFailed),\n"
+            "      activeGeneration: stopBtn || activeText,",
+            1,
+        )
 
-    adaptive_anchor = "            if (progress.refusalLikely) {"
-    if content.count(adaptive_anchor) != 1:
-        return False
-    content = content.replace(
-        adaptive_anchor,
-        "            if (progress.generationFailed) {\n"
-        "              clearInterval(waitInterval);\n"
-        "              await saveDebugSnapshot(p, 'generation_failed').catch(() => {});\n"
-        "              throw buildError('image_generation_failed', "
+    adaptive_first = (
+        "    if (progress.generationFailed) {\n"
+        "      clearInterval(waitInterval);\n"
+        "      await saveDebugSnapshot(p, 'generation_failed').catch(() => {});\n"
+        "      throw buildError('image_generation_failed', "
         "'ChatGPT reported \"Image generation failed\" — no image was produced', "
         "await readLastAssistantMessage(p));\n"
-        "            }\n"
-        + adaptive_anchor,
-        1,
+        "    }\n"
     )
+    first_refusal_anchor = "\n    if (progress.refusalLikely) {"
+    if "\n    if (progress.generationFailed) {" not in content:
+        if content.count(first_refusal_anchor) != 1:
+            return False
+        content = content.replace(
+            first_refusal_anchor, "\n" + adaptive_first + first_refusal_anchor, 1
+        )
+
+    adaptive_anchor = "            if (progress.refusalLikely) {"
+    if "            if (progress.generationFailed) {" not in content:
+        if content.count(adaptive_anchor) != 1:
+            return False
+        content = content.replace(
+            adaptive_anchor,
+            "            if (progress.generationFailed) {\n"
+            "              clearInterval(waitInterval);\n"
+            "              await saveDebugSnapshot(p, 'generation_failed').catch(() => {});\n"
+            "              throw buildError('image_generation_failed', "
+            "'ChatGPT reported \"Image generation failed\" — no image was produced', "
+            "await readLastAssistantMessage(p));\n"
+            "            }\n"
+            + adaptive_anchor,
+            1,
+        )
 
     # Result handling (non-success outcome map).
-    content = content.replace(
-        "      refused: 'ChatGPT refused to generate this image',",
-        '''      refused: 'ChatGPT refused to generate this image',
-      generation_failed:
-        'ChatGPT reported "Image generation failed" — no usable image was produced. Open the chat and press Try again, or retry the job.',''',
-        1,
-    )
-    content = content.replace(
-        "    if (result_type === 'policy' || result_type === 'refused') {",
-        "    if (result_type === 'policy' || result_type === 'refused' || result_type === 'generation_failed') {",
-        1,
-    )
-    content = content.replace(
-        "    const codeMap = { policy: 'policy_violation', refused: 'refused', limit: limitKind };",
-        "    const codeMap = { policy: 'policy_violation', refused: 'refused', limit: limitKind, generation_failed: 'image_generation_failed' };",
-        1,
-    )
-    content = content.replace(
-        "      refused: tail || '',",
-        "      refused: tail || '',\n      generation_failed: tail || '',",
-        1,
-    )
+    if "      generation_failed:\n" not in content:
+        refused_msg = "      refused: 'ChatGPT refused to generate this image',"
+        if content.count(refused_msg) != 1:
+            return False
+        content = content.replace(
+            refused_msg,
+            refused_msg
+            + "\n      generation_failed:\n"
+            "        'ChatGPT reported \"Image generation failed\" — no usable image was produced. "
+            "Open the chat and press Try again, or retry the job.',",
+            1,
+        )
+    if "result_type === 'refused' || result_type === 'generation_failed'" not in content:
+        refused_check = "    if (result_type === 'policy' || result_type === 'refused') {"
+        if content.count(refused_check) != 1:
+            return False
+        content = content.replace(
+            refused_check,
+            "    if (result_type === 'policy' || result_type === 'refused' || result_type === 'generation_failed') {",
+            1,
+        )
+    if "generation_failed: 'image_generation_failed'" not in content:
+        code_anchor = "    const codeMap = { policy: 'policy_violation', refused: 'refused', limit: limitKind };"
+        if content.count(code_anchor) != 1:
+            return False
+        content = content.replace(
+            code_anchor,
+            "    const codeMap = { policy: 'policy_violation', refused: 'refused', limit: limitKind, generation_failed: 'image_generation_failed' };",
+            1,
+        )
+    if "generation_failed: tail || ''" not in content:
+        model_anchor = "      refused: tail || '',"
+        if content.count(model_anchor) != 1:
+            return False
+        content = content.replace(
+            model_anchor, model_anchor + "\n      generation_failed: tail || '',", 1
+        )
 
-    images_content = images.read_text(encoding="utf-8")
-    images_content = images_content.replace(
-        "  const statusByKind = {\n    refused: 422,",
-        "  const statusByKind = {\n    refused: 422,\n"
-        "    // Definitive provider-side failure: the image was not produced. 422 means\n"
-        "    // 'do not auto-retry' for shipped clients, which is what we want.\n"
-        "    image_generation_failed: 422,",
-        1,
-    )
+    if "image_generation_failed: 422" not in images_content:
+        status_anchor = "  const statusByKind = {\n    refused: 422,"
+        if images_content.count(status_anchor) != 1:
+            return False
+        images_content = images_content.replace(
+            status_anchor,
+            status_anchor
+            + "\n    // Definitive provider-side failure: the image was not produced. 422 means\n"
+            "    // 'do not auto-retry' for shipped clients, which is what we want.\n"
+            "    image_generation_failed: 422,",
+            1,
+        )
+
+    if content == initial_content and images_content == initial_images:
+        return False
+    if IMAGE_FAILURE_MARKER not in content:
+        return False
     chatgpt.write_text(content, encoding="utf-8")
-    images.write_text(images_content, encoding="utf-8")
+    if images_content != initial_images:
+        images.write_text(images_content, encoding="utf-8")
+    return True
+
+
+GATEWAY_ERROR_KINDS_MARKER = "ninja:typed-error-kinds"
+_TYPED_ERROR_KINDS = ("image_generation_failed", "generation_failed", "no_new_image")
+
+
+def _patch_gateway_error_kinds(worker):
+    """Give the gateway explicit 422 error kinds and metrics series for image failures.
+
+    ``classifyError`` only honours ``err.code`` when ``errors_total[code]`` exists; without
+    these keys ``no_new_image`` / ``image_generation_failed`` degraded to ``server_error``
+    and HTTP 500, which the Hub cannot treat as a proven no-image outcome. Guarded and
+    upgrade-aware: older worker copies already carry the image-failure patch and only lack
+    the new keys.
+    """
+    metrics = pathlib.Path(worker) / "src" / "metrics.js"
+    images = pathlib.Path(worker) / "src" / "routes" / "images.js"
+    if not metrics.is_file() or not images.is_file():
+        return False
+    metrics_content = metrics.read_text(encoding="utf-8")
+    images_content = images.read_text(encoding="utf-8")
+    changed_metrics = False
+    changed_images = False
+
+    errors_match = re.search(r"  errors_total: \{\n([\s\S]*?)\n  \},", metrics_content)
+    if not errors_match:
+        return False
+    errors_block = errors_match.group(1)
+    additions = [
+        key
+        for key in _TYPED_ERROR_KINDS
+        if not re.search(r"(?m)^\s*" + re.escape(key) + r":\s*0,", errors_block)
+    ]
+    marker_present = GATEWAY_ERROR_KINDS_MARKER in errors_block
+    if additions or not marker_present:
+        lines = []
+        if not marker_present:
+            lines.append(
+                "    // ninja:typed-error-kinds — typed provider/refine failures "
+                "(HTTP 422, never retried)"
+            )
+        lines.extend(f"    {key}: 0," for key in additions)
+        metrics_content = (
+            metrics_content[: errors_match.start(1)]
+            + errors_block
+            + "\n"
+            + "\n".join(lines)
+            + metrics_content[errors_match.end(1) :]
+        )
+        changed_metrics = True
+
+    labels_match = re.search(
+        r"(const DURATION_LABELS = \[\n)([\s\S]*?)(\n\];)", metrics_content
+    )
+    if not labels_match:
+        return False
+    labels = labels_match.group(2)
+    label_additions = [key for key in _TYPED_ERROR_KINDS if f"'{key}'" not in labels]
+    if label_additions:
+        new_labels = labels.rstrip()
+        if not new_labels.endswith(","):
+            new_labels += ","
+        new_labels += " " + ", ".join(f"'{key}'" for key in label_additions) + ","
+        metrics_content = (
+            metrics_content[: labels_match.start(2)]
+            + new_labels
+            + metrics_content[labels_match.end(2) :]
+        )
+        changed_metrics = True
+
+    status_match = re.search(r"(  const statusByKind = \{\n)([\s\S]*?)(\n  \};)", images_content)
+    if not status_match:
+        return False
+    status_block = status_match.group(2)
+    status_additions = [
+        key
+        for key in _TYPED_ERROR_KINDS
+        if not re.search(r"(?m)^\s*" + re.escape(key) + r":\s*\d+,", status_block)
+    ]
+    if status_additions:
+        lines = [f"    {key}: 422," for key in status_additions]
+        images_content = (
+            images_content[: status_match.start(2)]
+            + status_block
+            + "\n"
+            + "\n".join(lines)
+            + images_content[status_match.end(2) :]
+        )
+        changed_images = True
+
+    if not changed_metrics and not changed_images:
+        return False
+    if GATEWAY_ERROR_KINDS_MARKER not in metrics_content:
+        return False
+    if changed_metrics:
+        metrics.write_text(metrics_content, encoding="utf-8")
+    if changed_images:
+        images.write_text(images_content, encoding="utf-8")
     return True
 
 
@@ -660,15 +868,43 @@ def _patch_quality_gate_v2(worker):
 REFINE_NO_STALE_MARKER = "ninja:refine-no-stale-extract"
 REFINE_NO_STALE_JS = _asset("refine_no_stale_extract.js")
 
+_REFINE_CONTEXT_RE = re.compile(
+    r"  (?:const |let )?result = await waitAndExtractImage\(p, beforeState, \{\n"
+    r"    prompt,\n"
+    r"    thinkingMode: thinkingState\.mode \|\| thinkingMode,\n"
+    r"    refs: (referencesConfirmed|referencesAttached),\n"
+    r"(?P<extra>(?:    [^\n]*\n)*?)"
+    r"  \}\);"
+)
+_REFINE_FALLBACK_FRESH = (
+    "  const newImageId = newImageIds.length > 0\n"
+    "    ? newImageIds[newImageIds.length - 1]\n"
+    "    : await p.evaluate(() => {"
+)
+_REFINE_FALLBACK_LEGACY = (
+    "  let newImageId = newImageIds.length > 0\n"
+    "    ? newImageIds[newImageIds.length - 1]\n"
+    "    : await p.evaluate(() => {"
+)
+# In reuse mode the old "last existing container" fallback always returned the previous
+# image's id, so the reuse wait/throw branch below was unreachable. Selecting null forces
+# the wait branch to run and raise no_new_image when nothing new appeared.
+_REFINE_FALLBACK_GUARDED = (
+    "  let newImageId = newImageIds.length > 0\n"
+    "    ? newImageIds[newImageIds.length - 1]\n"
+    "    : context.reuseChat ? null : await p.evaluate(() => {"
+)
+
 
 def _patch_refine_no_stale_extract(worker):
     """A reused chat already shows the previous image.
 
     The upstream extraction fell back to "last image in DOM" when it saw no NEW container.
     In reuse mode that is the OLD image, so a refinement looked successful while returning
-    identical bytes. Reuse mode now waits for a genuinely new container and otherwise
-    raises ``no_new_image`` (the Hub then performs a real image edit). Fresh chats keep the
-    historical fallback.
+    identical bytes. Reuse mode now skips that fallback, waits for a genuinely new
+    container and otherwise raises ``no_new_image`` (the Hub then performs a real image
+    edit). Fresh chats keep the historical fallback. Upgrade-aware: a v1 worker already
+    carries the marker and the wait branch, so the guard is repaired in place.
     """
     chatgpt_path = pathlib.Path(worker) / "src" / "chatgpt.js"
     route_path = pathlib.Path(worker) / "src" / "routes" / "images.js"
@@ -676,68 +912,77 @@ def _patch_refine_no_stale_extract(worker):
         return False
     content = chatgpt_path.read_text(encoding="utf-8")
     route = route_path.read_text(encoding="utf-8")
-    if REFINE_NO_STALE_MARKER in content:
-        return False
-
-    context_re = re.compile(
-        r"  const result = await waitAndExtractImage\(p, beforeState, \{\n"
-        r"    prompt,\n"
-        r"    thinkingMode: thinkingState\.mode \|\| thinkingMode,\n"
-        r"    refs: (referencesConfirmed|referencesAttached),\n"
-        r"  \}\);"
-    )
+    initial_content = content
 
     def add_reuse(match):
         block = match.group(0)
+        if re.search(r"(?m)^    reuseChat:", match.group("extra")):
+            return block
         refs = match.group(1)
         return block.replace(
-            f"    refs: {refs},",
-            f"    refs: {refs},\n    reuseChat: !!options.reuseChat,",
+            f"    refs: {refs},\n",
+            f"    refs: {refs},\n    reuseChat: !!options.reuseChat,\n",
+            1,
         )
 
-    content, replaced = context_re.subn(add_reuse, content)
+    content, replaced = _REFINE_CONTEXT_RE.subn(add_reuse, content)
     if replaced != 2:
         return False
 
-    if content.count("  const newImageId = newImageIds.length > 0") != 1:
-        return False
-    content = content.replace(
-        "  const newImageId = newImageIds.length > 0",
-        "  let newImageId = newImageIds.length > 0",
-        1,
-    )
+    if _REFINE_FALLBACK_GUARDED not in content:
+        if _REFINE_FALLBACK_LEGACY in content:
+            content = content.replace(_REFINE_FALLBACK_LEGACY, _REFINE_FALLBACK_GUARDED, 1)
+        elif _REFINE_FALLBACK_FRESH in content:
+            content = content.replace(_REFINE_FALLBACK_FRESH, _REFINE_FALLBACK_GUARDED, 1)
+        else:
+            return False
 
-    fallback_re = re.compile(
-        r"  \} else \{\n"
-        r"    console\.log\('\[extract\] No new image container found vs beforeState[^\n]*\n"
-        r"  \}"
-    )
-    content, replaced = fallback_re.subn(REFINE_NO_STALE_JS.rstrip(), content)
-    if replaced != 1:
-        return False
+    # Install/refresh the wait+throw else-branch: upgrade a v1-injected block (marker +
+    # comments + wait branch + trailing fallback log) or replace the fresh fallback log.
+    asset = REFINE_NO_STALE_JS.rstrip()
+    if REFINE_NO_STALE_MARKER in content:
+        asset_re = re.compile(
+            r"(?ms)^[ \t]*// ninja:refine-no-stale-extract\n.*?^  \} else \{\n"
+            r"    console\.log\('\[extract\] No new image container found vs beforeState[^\n]*\n"
+            r"  \}$"
+        )
+        content, replaced = asset_re.subn(lambda match: asset, content, count=1)
+        if replaced != 1:
+            return False
+    else:
+        fresh_tail_re = re.compile(
+            r"  \} else \{\n"
+            r"    console\.log\('\[extract\] No new image container found vs beforeState[^\n]*\n"
+            r"  \}"
+        )
+        content, replaced = fresh_tail_re.subn(lambda match: asset, content, count=1)
+        if replaced != 1:
+            return False
     if REFINE_NO_STALE_MARKER not in content:
         return False
-    chatgpt_path.write_text(content, encoding="utf-8")
 
+    changed = content != initial_content
+    if changed:
+        chatgpt_path.write_text(content, encoding="utf-8")
+
+    route_changed = False
     edits_start = route.find("router.post('/v1/images/edits'")
     edits_end = route.find("function normalizeMessageContent")
-    if edits_start == -1 or edits_end <= edits_start:
-        return False
-    segment = route[edits_start:edits_end]
-    anchor = "        ab_selected_index: applied.ab_selected_index || null,\n      },"
-    if anchor not in segment:
-        return False
-    if "conversation_url: result.conversationUrl" not in segment:
-        segment = segment.replace(
-            anchor,
-            "        ab_selected_index: applied.ab_selected_index || null,\n"
-            "        conversation_url: result.conversationUrl || null,\n"
-            "      },",
-            1,
-        )
-        route = route[:edits_start] + segment + route[edits_end:]
-        route_path.write_text(route, encoding="utf-8")
-    return True
+    if edits_start != -1 and edits_end > edits_start:
+        segment = route[edits_start:edits_end]
+        anchor = "        ab_selected_index: applied.ab_selected_index || null,\n      },"
+        if anchor in segment and "conversation_url: result.conversationUrl" not in segment:
+            segment = segment.replace(
+                anchor,
+                "        ab_selected_index: applied.ab_selected_index || null,\n"
+                "        conversation_url: result.conversationUrl || null,\n"
+                "      },",
+                1,
+            )
+            route = route[:edits_start] + segment + route[edits_end:]
+            route_changed = True
+            route_path.write_text(route, encoding="utf-8")
+    return changed or route_changed
 
 
 PASSWORD_FALLBACK_MARKER = "ninja:password-fallback"
@@ -1114,14 +1359,15 @@ def _patch_reference_output_scope(worker):
     initial=content
     check = _asset("reference_output_scope.js").rstrip()
     if PATCH_MARKERS["reference_output"] in content:
-        previous = re.compile(
-            r"(?ms)^  // ninja:reference-output-scope\n(?:  //[^\n]*\n)*"
-            r"  const fromAssistant = \(element\) => (?:!requireAssistant \|\| !!\(\n.*?^  \);|\{\n.*?^  \};)$"
-        )
-        content,count=previous.subn(lambda match: check,content)
-        if count!=2:
+        # Replace the whole injected block (comment + submittedTurn/helper + fromAssistant).
+        # The first two-space closing line after the marker ends fromAssistant; an older
+        # inline definition ended in "  );". Both shapes upgrade in place, and re-writing
+        # an already-current block is a no-op (idempotent).
+        asset_re = re.compile(r"(?ms)^  // ninja:reference-output-scope\n.*?^  (?:\};|\);)$")
+        content, count = asset_re.subn(lambda match: check, content)
+        if count != 2:
             return False
-        return _write_reference_output_patch(path,initial,content)
+        return _write_reference_output_patch(path, initial, content)
     replacements = (
         ("function canvasExtractInPage({ targetId, prevSrcs }) {",
          "function canvasExtractInPage({ targetId, prevSrcs, requireAssistant = false }) {\n" + check),

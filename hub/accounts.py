@@ -62,6 +62,11 @@ def set_auto_login(ctx, account_id, body: AutoLoginBody):
     The gateway signs in by itself when the session expires, so a server can survive
     multi-day operation without a human opening the remote login page. Credentials are
     kept per account in the data directory, not in the database, and are never logged.
+
+    TOTP handling: the dialog never shows the stored secret, so an empty ``totp_secret``
+    means "keep the existing secret" rather than "delete it". Only an explicit
+    ``clear_totp=True`` (or a non-empty replacement, which is validated) changes it;
+    otherwise saving a new password would silently wipe 2FA and break the next login.
     """
     acc = ctx.query_account(account_id)
     if not acc:
@@ -80,6 +85,16 @@ def set_auto_login(ctx, account_id, body: AutoLoginBody):
             422, "Invalid TOTP secret (base32, 16-64 characters, optional spaces)."
         )
     _ensure_unique_auto_login_email(ctx, account_id, email)
+    existing = read_auto_login(ctx, account_id) or {}
+    if body.clear_totp:
+        stored_totp = ""
+    elif totp:
+        stored_totp = totp
+    else:
+        # Blank field = keep the secret already stored on disk (the dialog never shows
+        # it). A hand-edited non-base32 value is dropped instead of being carried over.
+        previous = re.sub(r"\s+", "", str(existing.get("totp_secret") or "")).upper()
+        stored_totp = previous if re.fullmatch(r"[A-Z2-7]{16,64}", previous) else ""
     folder = ctx.DATA / "accounts" / account_id
     folder.mkdir(parents=True, exist_ok=True)
     path = _auto_login_path(ctx, account_id)
@@ -87,7 +102,7 @@ def set_auto_login(ctx, account_id, body: AutoLoginBody):
     payload = {
         "email": email,
         "password": password,
-        "totp_secret": totp,
+        "totp_secret": stored_totp,
         "updated_at": ctx.now(),
     }
     temporary.write_text(json.dumps(payload), encoding="utf-8")
@@ -101,9 +116,14 @@ def set_auto_login(ctx, account_id, body: AutoLoginBody):
     except OSError:
         pass
     ctx.record_audit(
-        "account.auto_login", {"account_id": account_id, "has_totp": bool(totp)}
+        "account.auto_login", {"account_id": account_id, "has_totp": bool(stored_totp)}
     )
-    return {"ok": True, "configured": True, "email": email, "has_totp": bool(totp)}
+    return {
+        "ok": True,
+        "configured": True,
+        "email": email,
+        "has_totp": bool(stored_totp),
+    }
 
 
 def clear_auto_login(ctx, account_id):

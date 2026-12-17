@@ -1,7 +1,9 @@
 // ninja:refine-no-stale-extract
 // In a reused chat the previous image is already in the DOM. Falling back to "last image"
-// returns the OLD image and makes a refinement look successful. Wait for a genuinely new
-// image container; if none appears, fail with a typed error so the Hub can edit instead.
+// returns the OLD image and makes a refinement look successful. The extraction expression
+// above yields null for reuseChat when no NEW container appeared, so this branch is
+// reached; wait for a genuinely new image container, and if none appears fail with a typed
+// error so the Hub can edit instead.
   } else if (context.reuseChat) {
     for (let waited = 0; waited < 30000; waited += 1000) {
       await p.waitForTimeout(1000);

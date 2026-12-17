@@ -106,6 +106,35 @@ def queue_metrics(ctx):
     }
 
 
+def _event_in_window(value, start, end):
+    """Parse a stored ISO timestamp and say whether it falls in [start, end].
+
+    Comparisons must use parsed datetimes (not raw strings: a timestamp without
+    microseconds sorts before the same second with microseconds). Returns the datetime
+    or None.
+    """
+    if not value:
+        return None
+    try:
+        when = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when if start <= when <= end else None
+
+
+def _bucket_slot(when, start, buckets, bucket_seconds):
+    """Bucket index for a window event, clamped so an event exactly at ``end`` lands in
+    the LAST bucket instead of falling one past the graph (the event is inside the
+    inclusive window ``[start, end]``, so it must be counted)."""
+    delta = (when - start).total_seconds()
+    if delta < 0:
+        return None
+    slot = int(delta / bucket_seconds)
+    return min(slot, buckets - 1)
+
+
 def analytics(ctx, hours: int = 5):
     if hours not in (5, 24, 168, 720):
         raise HTTPException(422, "hours must be 5, 24, 168 or 720")
@@ -150,8 +179,8 @@ def analytics(ctx, hours: int = 5):
                 .join(ctx.jobs, ctx.jobs.c.id == ctx.job_images.c.job_id)
                 .where(ctx.job_images.c.job_id.in_(group))
             ):
-                event_time = stored_at or finished_at
-                if not event_time or not cut <= event_time <= end.isoformat():
+                event_time = _event_in_window(stored_at or finished_at, start, end)
+                if event_time is None:
                     continue
                 image_count_by_job[jid] = image_count_by_job.get(jid, 0) + 1
                 image_events.append(event_time)
@@ -173,16 +202,10 @@ def analytics(ctx, hours: int = 5):
         }
         for i in range(buckets)
     ]
-    for timestamp in image_events:
-        try:
-            slot = int(
-                (datetime.fromisoformat(timestamp) - start).total_seconds()
-                / bucket_seconds
-            )
-            if 0 <= slot < buckets:
-                graph[slot]["images"] += 1
-        except (TypeError, ValueError):
-            pass
+    for event_time in image_events:
+        slot = _bucket_slot(event_time, start, buckets, bucket_seconds)
+        if slot is not None:
+            graph[slot]["images"] += 1
     account_summary = {}
     statuses = defaultdict(int)
     durations = []
@@ -226,16 +249,14 @@ def analytics(ctx, hours: int = 5):
             except (ValueError, TypeError):
                 pass
         if timestamp:
-            try:
-                when = datetime.fromisoformat(timestamp)
-                slot = int((when - start).total_seconds() / bucket_seconds)
-                if 0 <= slot < buckets:
+            when = _event_in_window(timestamp, start, end)
+            if when is not None:
+                slot = _bucket_slot(when, start, buckets, bucket_seconds)
+                if slot is not None:
                     if job["status"] == "completed":
                         graph[slot]["completed_jobs"] += 1
                     if job["status"] in ("failed", "unknown", "rate_limited"):
                         graph[slot]["errors"] += 1
-            except (ValueError, TypeError):
-                pass
             if job["started_at"]:
                 try:
                     duration = (

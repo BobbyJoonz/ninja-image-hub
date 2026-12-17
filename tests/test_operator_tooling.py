@@ -18,32 +18,70 @@ def _load(name):
     spec.loader.exec_module(module)
     return module
 
-def _workspace(data, account_id, marker, wait=None):
+def _workspace(data, account_id, content=None):
+    """Create a worker workspace; by default it carries every registered patch marker."""
     gateway = Path(data) / "accounts" / account_id / "gateway"
     (gateway / "src").mkdir(parents=True)
-    (gateway / "src" / "chatgpt.js").write_text(marker, encoding="utf-8")
+    if content is None:
+        from hub.gateway_patches import PATCH_MARKERS
+
+        content = "\n".join(PATCH_MARKERS.values()) + "\n"
+    (gateway / "src" / "chatgpt.js").write_text(content, encoding="utf-8")
     return gateway
 
 
 def test_doctor_flags_missing_gateway_patch(tmp_path):
     doctor = _load("doctor")
+    assert doctor.PATCH_MARKERS, "doctor must import PATCH_MARKERS from gateway_patches"
     data = tmp_path / "data"
     _workspace(data, "aaaaaaaa-0000-0000-0000-000000000001", "// pristine upstream\n")
     workspaces, issues = doctor.worker_patch_issues(data, {}, None)
     assert workspaces == 1
     assert [i["kind"] for i in issues] == ["patch_missing"]
+    assert set(issues[0]["missing"]) == set(doctor.PATCH_MARKERS)
+    assert "prompt-insert patch missing" in issues[0]["detail"]
 
-    _workspace(data, "bbbbbbbb-0000-0000-0000-000000000002", "// ninja:fast-prompt-insert\n")
+    # A fully patched workspace is clean; the unpatched one is still reported.
+    _workspace(data, "bbbbbbbb-0000-0000-0000-000000000002")
     workspaces, issues = doctor.worker_patch_issues(data, {}, None)
     assert workspaces == 2
-    # The unpatched workspace is still reported; patched one is not.
     assert len(issues) == 1 and issues[0]["account"].startswith("aaaaaaaa")
+
+    # One missing marker is named explicitly rather than failing the doctor.
+    partial = "\n".join(
+        marker
+        for key, marker in doctor.PATCH_MARKERS.items()
+        if key != "ready_image"
+    ) + "\n"
+    _workspace(data, "cccccccc-0000-0000-0000-000000000003", partial)
+    _, issues = doctor.worker_patch_issues(data, {}, None)
+    missing_ready = [i for i in issues if i["account"].startswith("cccccccc")]
+    assert len(missing_ready) == 1
+    assert missing_ready[0]["missing"] == ["ready_image"]
+    assert "ready_image" in missing_ready[0]["detail"]
+
+
+def test_doctor_warns_but_does_not_fail_for_missing_markers(tmp_path, monkeypatch):
+    doctor = _load("doctor")
+    data = tmp_path / "data"
+    _workspace(data, "dddddddd-0000-0000-0000-000000000004", "// pristine upstream\n")
+    monkeypatch.setattr(doctor, "_running_gateway_envs", lambda: {})
+    doctor.QUIET = True
+    doctor.check_worker_patches(data)
+    records = [r for r in doctor.RESULTS if r["name"] == "worker patches"]
+    assert len(records) == 1
+    assert records[0]["level"] == "warn"
+    assert "prompt-insert patch missing" in records[0]["detail"]
+    assert "missing patch markers:" in records[0]["detail"]
+    assert "ready_image" in records[0]["detail"]
+    assert not [r for r in doctor.RESULTS if r["level"] == "fail"]
+    assert [r["level"] for r in doctor.RESULTS if r["name"] == "worker patches"] == ["warn"]
 
 
 def test_doctor_flags_render_wait_mismatch(tmp_path):
     doctor = _load("doctor")
     data = tmp_path / "data"
-    _workspace(data, "cccccccc-0000-0000-0000-000000000003", "// ninja:fast-prompt-insert\n")
+    _workspace(data, "cccccccc-0000-0000-0000-000000000003")
     _, issues = doctor.worker_patch_issues(
         data, {41001: {"PORT": "41001", "RENDER_WAIT_SEC": "15"}}, 8
     )

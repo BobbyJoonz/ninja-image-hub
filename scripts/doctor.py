@@ -19,10 +19,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    # `python scripts/doctor.py` puts scripts/ on sys.path, not the repository root.
+    sys.path.insert(0, str(ROOT))
 try:
-    from hub.gateway_patches import FAST_INSERT_MARKER
+    # Single source of truth for patch markers; never duplicate marker literals here.
+    from hub.gateway_patches import PATCH_MARKERS
 except Exception:  # noqa: BLE001 - doctor must still run before the package is importable
-    FAST_INSERT_MARKER = "ninja:fast-prompt-insert"
+    PATCH_MARKERS = {}
 RESULTS = []
 QUIET = False
 PORT_HINT = None
@@ -450,10 +454,11 @@ def _running_gateway_envs():
 
 
 def worker_patch_issues(data_dir, running_envs=None, expected_wait=None):
-    """Pure check: account gateways must carry the prompt-insert patch and the wait cap.
+    """Pure check: installed gateways carry every registered patch marker and the wait cap.
 
     Anchors in the vendored gateway can change on upgrade, which silently disables the
-    patches (slow typing, fixed 15 s render wait). This reports it before a job does.
+    patches (slow typing, stale-image refinement, fixed 15 s render wait). This reports
+    what is missing before a job does. Every marker name comes from ``PATCH_MARKERS``.
     """
     data_dir = Path(data_dir)
     issues = []
@@ -464,23 +469,33 @@ def worker_patch_issues(data_dir, running_envs=None, expected_wait=None):
         if not source.is_file():
             continue
         workspaces += 1
+        files = sorted((gateway / "src").rglob("*.js"))
         try:
-            content = source.read_text(encoding="utf-8", errors="replace")
+            content = "\n".join(
+                path.read_text(encoding="utf-8", errors="replace") for path in files
+            )
         except OSError:
             issues.append(
                 {
                     "account": gateway.parent.name[:8],
                     "kind": "unreadable",
-                    "detail": "chatgpt.js could not be read",
+                    "detail": "worker gateway sources could not be read",
                 }
             )
             continue
-        if FAST_INSERT_MARKER not in content:
+        missing = [
+            key for key, marker in sorted(PATCH_MARKERS.items()) if marker not in content
+        ]
+        if missing:
+            detail = "missing patch markers: " + ", ".join(missing)
+            if "fast_prompt_insert" in missing:
+                detail = "prompt-insert patch missing (slow per-key typing); " + detail
             issues.append(
                 {
                     "account": gateway.parent.name[:8],
                     "kind": "patch_missing",
-                    "detail": "prompt-insert patch missing (slow per-key typing)",
+                    "detail": detail,
+                    "missing": missing,
                 }
             )
     if expected_wait is not None and running_envs:
@@ -514,11 +529,19 @@ def check_worker_patches(data):
     if not workspaces:
         record("ok", "worker patches", "no worker workspaces installed yet")
         return
+    if not PATCH_MARKERS:
+        record(
+            "warn",
+            "worker patches",
+            "patch marker registry unavailable (hub.gateway_patches not importable)",
+            "run doctor from the repository root",
+        )
+        return
     if not issues:
         record(
             "ok",
             "worker patches",
-            f"prompt-insert present in {workspaces} workspace(s); render cap matches",
+            f"all {len(PATCH_MARKERS)} patch markers present in {workspaces} workspace(s); render cap matches",
         )
         return
     details = "; ".join(f"{i['account']}: {i['detail']}" for i in issues[:5])

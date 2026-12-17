@@ -172,13 +172,43 @@
 | فاز | وضعیت | یادداشت |
 |---|---|---|
 | P0 | تقریباً کامل | baseline commit (`6b09467`)؛ README رفع شد؛ پنل بالا؛ REPORT و seal مانده |
-| P1 | ✅ کامل (موج ۱) | گیت هویت، verified مشروط، رفرش پس از auto-login، یکتایی، project URL سخت، purge overlay؛ ۴۴ تست |
-| P2 | آمادهٔ موج ۲ | یافته‌های ممیزی زیر مبنای آن است |
-| P3 | در جریان | overlay cleanup در maintenance/purge انجام شد؛ اصلاح `refine_no_stale`، reference scope و digest نامعلوم در موج ۲ |
-| P4 | در انتظار | شبیه‌سازی blocker/انقضا؛ TOTP segment در iframe از ممیزی |
-| P5 | بخش ۱ انجام شد | doctor خواندن DB زنده؛ طبقه‌بندی launch/crash و reclaim در موج ۲ |
-| P6 | در انتظار | ویندوز ACL/DPAPI، redaction، env فرزندان مرورگر |
-| P7 | در انتظار | soak و انتشار |
+| P1 | ✅ کامل (موج ۱ + ممیزی موج ۲) | گیت هویت، verified مشروط، رفرش پس از auto-login، یکتایی، project URL سخت، purge overlay؛ ۴۴ تست |
+| P2 | بخش‌های P1 انجام؛ صف/UX مانده | موج ۲: رقابت DELETE/resolve، requeue `queue_full`، رد ترکیب independent+quality، ثبت skip؛ دلایل صف و UX هنوز نیست |
+| P3 | ✅ هسته (موج ۲) | fallback فقط برای شکست قطعی، پچ `refine_no_stale`، scope متن، رد هش نامعلوم، Overlay غیرخاموش، کیفیت چندتصویری؛ باقی: نمره per-image، collectHubGallery scroll، ready-image fast path |
+| P4 | بخشی | TOTP با فیلد خالی حفظ می‌شود + خطای فایل خراب؛ باقی: تست ثبت‌شدهٔ انقضا، تاکسونومی blocker، TOTP سگمنتی iframe |
+| P5 | بخش ۱ | doctor از DB زنده و marker کامل؛ باقی: طبقه‌بندی `browserType.launch`، reclaim/race، RAM زنده |
+| P6 | در انتظار | ویندوز ACL/DPAPI، env فرزندان مرورگر، لاگ frame.url، rate-limit ورود، بکاپ |
+| P7 | در انتظار | soak، هشدارها، REPORT/seal، بازبینی نهایی |
+
+---
+
+## موج ۲ — انجام‌شده (پس از ممیزی موج ۱)
+
+| یافته | رفع |
+|---|---|
+| fallback به Image Edit بعد از خطای نامعلوم اصلاح (خطر دو تولید) | `_classify_refinement` + فقط شکست‌های قطعی/بایت‌تکراری/partial/URL تکراری؛ timeout/۵۰۰ نامعلوم/هش نامعلوم → `refine_uncertain` و حفظ تصویر. `no_new_image` و `conversation_not_found` در `certain` |
+| هش نامعلوم پذیرفته می‌شد | نامعلوم = رد؛ URL تکراری قبل از هش رد می‌شود |
+| `refine_no_stale` در چت reuse بی‌اثر بود | عبارت انتخاب `newImageId` در reuse به `null` می‌رسد؛ upgrade-aware برای workerهای قدیمی |
+| `reference_output_scope` با متن چندنودی/مارک‌داون/emoji | `ninjaReferencePromptMatches` + انتخاب آخرین پیام کاربر از DOM؛ تست Node + upgrade از نسخهٔ قدیمی |
+| عبارت «Image generation failed» در پرامپت کاربر | اسکن فقط روی نوبت assistant؛ `image_generation_failed`/`generation_failed`/`no_new_image` در metrics و ۴۲۲ |
+| DELETE صف‌شده در رقابت با dispatch | لغو شرطی داخل `queue_guard` با rowcount؛ اگر running شد ۴۰۹ و آپلود حفظ می‌شود |
+| resolve هم‌زمان | UPDATE شرطی با `resolved_at IS NULL` و rowcount؛ فقط یک برنده و یک audit |
+| کیفیت درخواست‌شده بی‌صدا رد می‌شد | `quality_verdict=skipped` و error در `quality_meta`؛ ترکیب independent+quality_rounds در صف ۴۲۲ |
+| Overlay ناموفق بی‌صدا `completed` | خطا در جمع‌آوری و status `partial`/`failed` + پیام؛ تصاویر ذخیره‌شده می‌مانند |
+| `queue_full` با ۴۲۹ → cooldown provider | Job به صف برمی‌گردد، بدون cooldown |
+| TOTP ذخیره‌شده با ذخیرهٔ رمز پاک می‌شد | خالی = حفظ TOTP؛ `clear_totp` برای حذف؛ نمایش وضعیت TOTP/ایمیل/فایل خراب در UI؛ `auto_login_configured` از فایل قابل‌خواندن |
+| doctor فقط چند marker را می‌دید | همهٔ markerهای ثبت‌شده روی همهٔ فایل‌های worker بررسی و warn (exit 0)؛ `PATCH_MARKERS` کامل شد |
+| باگ پنجرهٔ آنالیتیکس (رویداد دقیقاً روی `end` در سطل آخر نیفتد / مقایسهٔ رشته‌ای زمان) | `_event_in_window` + `_bucket_slot` با datetime و clamp سطل آخر؛ تست |
+
+**خروجی تست موج ۲:** ۳۲۹+ تست سبز (جزئیات در گزارش کامیت)؛ `node --test` ۶/۶؛ ruff پاک.
+
+### باقی‌ماندهٔ ممیزی (موج ۳)
+- P2: شکست نوشتن وضعیت نهایی/Job گیر در `running`؛ دلایل صف و لغو گروهی؛ UI هویت مسدود و دلیل صف؛ Quality+Overlay prompt no-text؛ ready-image fast path پیش از Stop/A-B؛ `collectHubGallery` بدون scrollIntoView و first.url از download.
+- P4: تست خودکار انقضا، تاکسونومی `login_blocker` و متن راهنما، TOTP سگمنتی/iframe و دکمهٔ submit در frame.
+- P5: طبقه‌بندی `browserType.launch` پیش از ارسال، reclaim/پورت، هم‌ترازی RAM.
+- P6: ویندوز ACL/DPAPI برای `auto-login.json`، env حساس فرزندان Chrome، لاگ `frame.url()`، rate-limit ورود، بکاپ امن.
+- P7: soak ۲۴–۴۸h، هشدارهای `watch.py`، REPORT/seal/release، بازبینی دشمنانهٔ نهایی.
+
 
 ---
 

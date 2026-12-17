@@ -160,9 +160,25 @@ worker یک Chrome **واقعی** (headless نیست) باز می‌کند؛ ر�
 
 ![بخش لاگین خودکار](images/login-auto.png)
 
+### ویرایش رمز بدون از دست دادن TOTP (مهم)
+
+دیالوگ لاگین **رمز و TOTP ذخیره‌شده را هیچ‌وقت نشان نمی‌دهد**؛ فقط ایمیل ذخیره‌شده در فیلد ایمیل پر می‌شود و زیر فیلد TOTP وضعیت نوشته می‌شود:
+
+| وضعیت زیر فیلد TOTP | معنا |
+|---|---|
+| `TOTP: configured — leave blank to keep the saved secret.` | یک TOTP ذخیره شده است؛ فیلد را خالی بگذار تا همان بماند |
+| `TOTP: not set — leave blank unless 2FA is enabled on this account.` | TOTP ذخیره نشده است |
+
+قاعده‌ها:
+
+- **فیلد TOTP خالی = نگه‌داشتن TOTP قبلی.** اگر فقط رمز را عوض می‌کنی، فیلد TOTP را خالی بگذار و **Save credentials** را بزن؛ TOTP ذخیره‌شده دست‌نخورده می‌ماند (`has_totp` همچنان `true`).
+- **مقدار جدید و غیرخالی** در فیلد TOTP جایگزین TOTP قبلی می‌شود (base32، ۱۶ تا ۶۴ کاراکتر، فاصله‌ها مجازند).
+- **حذف TOTP**: تیک **Clear saved TOTP** را بزن (فیلد TOTP هم خالی می‌شود) و Save؛ فقط این حالت TOTP را پاک می‌کند. برای حذف کامل ایمیل/رمز از **Remove credentials** استفاده کن.
+- اگر 2FA را در ChatGPT خاموش کرده‌ای و TOTP قدیمی مانده، اول **Clear saved TOTP** را بزن و بعد Save؛ در غیر این صورت کد ساخته‌شده از TOTP قدیمی ممکن است رد شود.
+
 ### امنیت این روش (بخوان)
 
-- رمز در **دیتابیس ذخیره نمی‌شود**؛ در `data/accounts/<ACCOUNT_ID>/auto-login.json` با مجوز فایل **0600** نگهداری می‌شود و هیچ API‌ای آن را برنمی‌گرداند (فقط `configured` و `has_totp`).
+- رمز در **دیتابیس ذخیره نمی‌شود**؛ در `data/accounts/<ACCOUNT_ID>/auto-login.json` با مجوز فایل **0600** نگهداری می‌شود و هیچ API‌ای آن را برنمی‌گرداند. وضعیت فقط `configured`، `has_totp` و ایمیل ذخیره‌شده را برمی‌گرداند؛ رمز و TOTP هرگز از API بیرون نمی‌آیند.
 - در audit فقط `has_totp` ثبت می‌شود، نه ایمیل/رمز.
 - فقط از **اکانت اختصاصی** استفاده کن؛ نه اکانت اصلی. اگر دیسک رمزنگاری‌شده نیست، این فایل رمزنگاری نشده است.
 - برای حذف: **Remove credentials**.
@@ -297,7 +313,8 @@ data/accounts/<ID>/gateway/auth/session.json
 | دو تب لاگین هم‌زمان | کلیک‌ها قاطی می‌شدند | اکشن‌ها سریال می‌شوند (busy lock)، اسکرین‌شات مشترک است، Save در gateway صف می‌شود |
 | دسکتاپ بدون پنجره (Xvfb) | کاربر دنبال پنجرهٔ ناموجود می‌گشت | در دیالوگ لاگین و در خود صفحه نوشته می‌شود که پنجره‌ای روی میز نیست و باید از روش ۱/۳ استفاده شود |
 | auto-login با رمز/2FA اشتباه | فقط `unverified` بی‌توضیح | `session_blocker` از متریک gateway خوانده و در کارت اکانت/دیالوگ نشان داده می‌شود (`mfa_required`, `cloudflare_challenge`, `credentials_rejected`, …) |
-| فایل auto-login خراب/دستی‌ویرایش‌شده | بی‌صدا نادیده گرفته می‌شد | وضعیت `configured: false` با هشدار «credentials are unreadable; save them again» |
+| فایل auto-login خراب/دستی‌ویرایش‌شده | بی‌صدا نادیده گرفته می‌شد؛ کارت اکانت هم «auto-login saved» نشان می‌داد | وضعیت `configured: false` با `error: "stored credentials are unreadable; save them again"`؛ کارت `auto_login_configured: false`؛ دیالوگ خطا را جدا (به‌جای «Not configured») نشان می‌دهد |
+| ویرایش رمز بدون پرکردن TOTP | TOTP ذخیره‌شده پاک می‌شد و لاگین بعدی 2FA می‌خورد | فیلد TOTP خالی = نگه‌داشتن TOTP قبلی؛ فقط تیک **Clear saved TOTP** یا مقدار جدید آن را عوض می‌کند |
 | auto-login ذخیره شد ولی worker ری‌استارت نشد | انتظار بی‌نتیجه | در UI صریح: «Stop → Start تا اعمال شود» |
 | بستن پنجرهٔ Chrome در روش ۲ | سشن ذخیره‌نشده از دست می‌رفت | supervisor برمی‌گرداند؛ اما درس: قبل از بستن، Save Session بزن |
 | مختصات کلیک با اندازهٔ واقعی اسکرین‌شات نمی‌خواند | کلیک به جای غلط می‌رفت | مختصات با `naturalWidth/naturalHeight` تصویر مقیاس می‌شود و سقف مجاز به ۴۰۹۶ بزرگ شد |
@@ -314,7 +331,7 @@ data/accounts/<ID>/gateway/auth/session.json
 | `session: unverified` می‌ماند | watchdog هنوز بررسی نکرده یا Cloudflare | تا ۵ دقیقه یا یک Job بفرست؛ بعد Stop/Start |
 | Save Session خطا می‌دهد | session فعال نیست | اول Open ChatGPT، بعد Save |
 | After login still logged out | مرورگر/پروفایل عوض شده (worker ری‌استارت بین لاگین) | دوباره لاگین؛ برای پایداری روش ۳ |
-| Auto-login کار نمی‌کند | worker ری‌استارت نشده، یا TOTP/رمز غلط | Stop/Start؛ Logs را ببین؛ TOTP base32 بدون فاصله هم قبول است |
+| Auto-login کار نمی‌کند | worker ری‌استارت نشده، یا TOTP/رمز غلط، یا فایل `auto-login.json` خراب/دستی‌ویرایش‌شده | Stop/Start؛ Logs را ببین؛ TOTP base32 بدون فاصله هم قبول است. اگر دیالوگ «stored credentials are unreadable; save them again» نشان داد، ایمیل/رمز (و TOTP اگر 2FA فعال است) را دوباره وارد و Save کن |
 | 2FA/Turnstile/کپچا | چالش امنیتی ارائه‌دهنده | روش ۲ یا VNC؛ Hub آن را دور نمی‌زند |
 | `429` بعد از لاگین | محدودیت نرخ | cooldown ۳۰ دقیقه؛ اکانت عوض نکن |
 | اکانت Stop شده، Job در صف می‌ماند | طراحی عمدی | Start بزن (یا job برای اکانت دیگر بفرست) |
