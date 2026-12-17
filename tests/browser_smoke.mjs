@@ -469,6 +469,10 @@ async function main() {
     mobile: false,
   });
   await new Promise((r) => setTimeout(r, 300));
+  // Audit the settled UI: disable animations/transitions while axe runs so a mid-flight
+  // opacity/transform cannot be mistaken for a real colour-contrast problem.
+  await evaluate(`document.documentElement.dataset.motion = 'reduce'; true`);
+  await new Promise((r) => setTimeout(r, 250));
   const here = path.dirname(fileURLToPath(import.meta.url));
   const axeSource = fs.readFileSync(path.join(here, "vendor", "axe.min.js"), "utf8");
   await evaluate(axeSource + "; true");
@@ -484,7 +488,7 @@ async function main() {
   let axeTotal = 0;
   for (const view of viewNames) {
     await evaluate(`document.querySelector('[data-view="${view}"]').click(); true`);
-    await new Promise((r) => setTimeout(r, 480));
+    await new Promise((r) => setTimeout(r, 420));
     axeTotal += (await axeRun(view)).length;
   }
   console.log(`axe: ${axeTotal} violation type(s) across ${viewNames.length} views`);
@@ -506,6 +510,7 @@ async function main() {
   await new Promise((r) => setTimeout(r, 900));
   axeTotal += (await axeRun("job drawer")).length;
   await evaluate(`document.getElementById('jobDrawerClose')?.click(); true`);
+  await evaluate(`document.documentElement.dataset.motion = 'system'; true`);
   console.log(`axe: ${axeTotal} violation type(s) including overlays`);
 
   if (exceptions.length) fail(`uncaught exceptions: ${exceptions.join(" | ")}`);
