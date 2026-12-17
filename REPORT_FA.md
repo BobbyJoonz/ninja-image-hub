@@ -362,3 +362,62 @@ browser (Chrome action + panel تازه). همه required.
 
 **هنوز انجام نشده (بدون تعارف):** اجرای ۴۸ ساعته، اندازه‌گیری ۱۰ اکانت واقعی، type کردن
 execution/worker_process/accounts، و اطمینان از سبز بودن اولین اجرای CI با lock/browser seed.
+
+## v0.18.0 — سخت‌سازی P0–P7: چهار موج ممیزی دشمنانه و رفع
+
+چهار موج موازیِ پیاده‌سازی/ممیزی روی خط تولید تصویر اجرا شد؛ نقشهٔ کامل و وضعیت هر فاز در
+[HARDENING_PHASES_FA.md](docs/HARDENING_PHASES_FA.md) است.
+
+### موج ۱ — هویت و یکپارچگی حساب
+- `identity_state` برابر `mismatch`/`workspace_changed` حالا **گیت dispatch** است (Job در صف می‌ماند؛
+  شمارندهٔ `accounts_identity_blocked` در `/api/health`). `verified` فقط با ایمیل موردانتظار معلوم؛
+  رفرش هویت پس از auto-login میان‌اجرا در پس‌زمینه.
+- جلوگیری از حساب تکراری (نام/ایمیل‌لیبل/ایمیل auto-login → 409)؛ `project_url` فقط
+  `https://chatgpt.com/g/g-p-.../project`؛ purge، `overlay_originals` را هم پاک می‌کند.
+- پاک‌سازی `overlay_originals` توسط maintenance (فقط Jobهای terminal قدیمی)؛ doctor مقدار زندهٔ
+  `max_running_accounts`/`min_free_memory_mb` را از DB می‌خواند.
+
+### موج ۲ — ایمنی اصلاح، رقابت‌ها و TOTP
+- Quality Loop: fallback به Image Edit فقط برای شکست قطعی/بایت‌تکراری/partial/URL تکراری/`no_new_image`/
+  `conversation_not_found`؛ timeout/۵۰۰ نامعلوم/هش نامعلوم → حفظ تصویر + `refine_uncertain` (هرگز تولید دوم).
+- پچ‌های gateway: `refine_no_stale` واقعاً در چت reuse مؤثر شد؛ `reference_output_scope` متن چندنودی/
+  مارک‌داون/emoji را می‌فهمد؛ تشخیص «Image generation failed» فقط روی نوبت assistant؛ خطاهای typed
+  (`image_generation_failed`/`generation_failed`/`no_new_image`) در metrics و ۴۲۲.
+- `queue_full` با ۴۲۹ → requeue بدون cooldown؛ کیفیت درخواست‌شدهٔ بی‌هندل/چندتصویری مستقل صریحاً
+  `skipped`؛ ترکیب independent+quality_rounds با ۴۲۲؛ خطای Overlay → `partial`/`failed` نه `completed`.
+- DELETE صف‌شده داخل `queue_guard` با rowcount (اگر dispatch برد → ۴۰۹ و آپلود حفظ)؛ resolve شرطی با
+  `resolved_at IS NULL` (یک برنده/یک audit)؛ باگ مرز پنجرهٔ analytics رفع شد.
+- TOTP ذخیره‌شده با ذخیرهٔ رمز پاک نمی‌شود (خالی = حفظ؛ `clear_totp` برای حذف)؛ فایل خراب صریح خطا.
+
+### موج ۳ — UX صف/هویت، TOTP iframe، طبقه‌بندی و امنیت
+- `queue_reason`/`queue_reason_text` سروری برای Jobهای صف‌شده + نمایش در Jobs؛ حساب identity-blocked در
+  کارت/جزئیات مشخص؛ دکمهٔ تأیید هویت فقط با ایمیل تشخیص‌داده‌شده؛ خطاهای 409/422 خوانا و داخل فرم؛
+  `refreshData` با `allSettled`؛ ۴۰۱ دیالوگ‌ها را می‌بندد.
+- `totp-all-frames-v2`: ۶ فیلد سگمنتی داخل iframe + submit فریم مالک؛ `browser_launch_failed` قطعی؛
+  راهنمای فارسی `login_blocker` (`session_blocker_hint`).
+- فرزندان Chrome env تمیز می‌گیرند (بدون `API_KEY`/`CHATGPT_*`/`APP_SECRET`/`ADMIN_PASSWORD`/`AGENT_API_KEY`/
+  `DATABASE_URL`)؛ لاگ URL فریم بدون query؛ ACL مالک‌محور ویندوز (`icacls`) برای `auto-login.json`؛
+  throttle ورود ادمین با `Retry-After` و prune.
+
+### موج ۴ — پایداری و عملیات
+- `_settle_job` با تلاش محدود و fallback حداقلی؛ `_reap_stale_running` (Job `running` خارج از `active_jobs`
+  بعد از ۱۲۰s → `unknown`، هرگز retry)؛ `collectHubGallery` با scroll و تطبیق تصویر اول؛ ready-image
+  محافظه‌کار (بدون preview/A-B/Stop)؛ Overlay+Quality → `skipped`؛ `backup.py --exclude-credentials` +
+  هشدار اسرار + مجوز آرشیو؛ هشدار `identity_blocked` در `watch.py`.
+
+### شواهد تست و اجرا
+- `python -m pytest -q` → **۴۱۵ passed، ۲ skipped** (skip دوم = تست مجوز POSIX روی ویندوز؛ اجرا با TEMP روی D:
+  چون C: پر است).
+- `node --test tests/frontend.test.mjs` → **۹ pass**؛ `node --check` همهٔ ماژول‌ها و پچ‌ها؛ ruff پاک؛
+  `python scripts/doctor.py` → ۲۳ pass / ۲ warn / ۰ fail (warn: RAM میزبان و workerهای متوقف با پچ قدیمی).
+- روی کپی vendor تازه: `apply_worker_patches` هر ۲۷ فایل JS را با `node --check` پاس کرد؛ markerها کامل‌اند.
+- تست زندهٔ قبلی auto-login (ایمیل → Continue with password → رمز → TOTP → session) و انقضای نشست
+  (جابه‌جایی `session.json` → بازیابی خودکار → `connected` → Job موفق) روی اکانت DeenRosamond ثبت شده است.
+
+### محدودیت‌های صادقانه (تأییدنشده)
+- **Soak ۲۴–۴۸ ساعته و ۱۰ اکانت واقعی اجرا نشده**؛ ابزار آماده است.
+- تست‌های زندهٔ provider پس از موج‌های ۳/۴ تکرار نشده‌اند؛ بخشی از رفتارها (TOTP سگمنتی، collectHubGallery،
+  ready-image) با DOM/داده‌های ساختگی تست شده‌اند نه UI واقعی ChatGPT.
+- نمرهٔ Quality Loop برای `n>1` یک نمرهٔ batch است (per-image نیست).
+- پچ‌های gateway مبتنی بر DOM غیررسمی‌اند (fail-open)؛ تغییر UI توسط OpenAI می‌تواند آن‌ها را بی‌اثر کند.
+- TLS/احراز هویت پنل برای دسترسی عمومی خارج از محدوده است (فقط loopback/SSH tunnel).

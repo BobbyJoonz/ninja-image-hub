@@ -1,24 +1,39 @@
 """Back up and restore the Hub's durable state (SQLite + originals + account sessions).
 
     python scripts/backup.py create --dest D:\\backups                # snapshot now
+    python scripts/backup.py create --dest D:\\backups --exclude-credentials
     python scripts/backup.py verify --path D:\\backups\\2026-11-06_1200
     python scripts/backup.py restore --path ... --target D:\\new-data --force
 
 What is included: an online SQLite snapshot of ``hub.db`` (WAL-safe), ``.env`` (mode
-0600), ``gallery/`` originals, and per-account ``auto-login.json`` + ``gateway/auth/``
-session state. What is **not** included by default: WebP previews, temporary export
-ZIPs and worker logs — they are derived/regenerable and can be huge.
+0600), ``gallery/`` originals, and — unless ``--exclude-credentials`` is given —
+per-account ``auto-login.json`` + ``gateway/auth/`` session state. What is **not**
+included by default: WebP previews, temporary export ZIPs and worker logs — they are
+derived/regenerable and can be huge.
+
+The archive is sensitive and **not encrypted** by this script: by default it contains
+passwords/TOTP secrets, ChatGPT session cookies and ``.env`` keys. ``create`` warns on
+stderr when credentials/session state is included, lists only the files actually
+included in ``backup.json``, and makes the archive owner-only (0600 files / 0700
+directories on POSIX; best-effort owner-only ACL via ``icacls`` on Windows). Store it
+on an encrypted, owner-only volume. ``--exclude-credentials`` skips ``auto-login.json``
+and ``gateway/auth/`` (``.env`` is still copied when present); ``restore`` works from
+either archive shape.
 
 ``verify`` re-hashes every file against ``backup.json``; ``restore`` refuses a non-empty
-target unless ``--force`` is given and never touches the source.
+target unless ``--force`` is given and never touches the source. With ``--force`` into
+an existing destination, files from an earlier backup that are not in the new manifest
+stay on disk (``--exclude-credentials`` warns about stale credential files).
 """
 
 import argparse
+import getpass
 import hashlib
 import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -63,7 +78,17 @@ def snapshot_sqlite(source, destination):
         source_conn.close()
 
 
-def collect_files(data, include_derived=False):
+def is_credential_path(relative):
+    """True when a data-relative path holds account credentials or session state."""
+    parts = Path(relative).parts
+    if len(parts) < 3 or parts[0] != "accounts":
+        return False
+    if parts[2] == "auto-login.json":
+        return True
+    return len(parts) >= 5 and parts[2] == "gateway" and parts[3] == "auth"
+
+
+def collect_files(data, include_derived=False, include_credentials=True):
     """Relative paths of everything worth backing up (sorted, deterministic)."""
     files = []
     gallery = data / "gallery"
@@ -74,7 +99,7 @@ def collect_files(data, include_derived=False):
         if previews.is_dir():
             files.extend(sorted(previews.glob("*.webp")))
     accounts = data / "accounts"
-    if accounts.is_dir():
+    if accounts.is_dir() and include_credentials:
         for account in sorted(accounts.iterdir()):
             if not account.is_dir():
                 continue
@@ -86,6 +111,95 @@ def collect_files(data, include_derived=False):
             if auth.is_dir():
                 files.extend(sorted(p for p in auth.rglob("*") if p.is_file()))
     return files
+
+
+def _owner_only_windows_acl(root):
+    """Best-effort owner-only ACL for the archive on Windows (mirrors accounts.py).
+
+    Two passes are needed: ``(OI)(CI)F`` on a *file* is not a valid inheritance
+    mask and icacls then leaves the file with an empty DACL (unreadable, even for
+    its owner), so directories first get the inheritable grant and files then get
+    a plain full-control grant. Both passes are ``/T`` so one call each is enough.
+    """
+    try:
+        user = (os.getenv("USERNAME") or "").strip()
+        if not user:
+            try:
+                user = (getpass.getuser() or "").strip()
+            except Exception:
+                user = ""
+        if not user:
+            return
+        base = ["icacls", str(root), "/inheritance:r", "/grant:r"]
+        subprocess.run(
+            [*base, f"{user}:(OI)(CI)F", "/T"],
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+        subprocess.run(
+            ["icacls", str(root), "/grant:r", f"{user}:(F)", "/T"],
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+    except Exception:
+        pass
+
+
+def restrict_archive_permissions(root):
+    """Best-effort owner-only permissions for a finished backup archive.
+
+    On POSIX every directory becomes 0700 and every file 0600. On Windows
+    ``os.chmod`` only toggles the read-only bit, so we run ``icacls`` to remove
+    inheritance and grant the current user only (the same approach as
+    ``hub/accounts.py``; two passes are needed, see ``_owner_only_windows_acl``).
+    This is a permission boundary, not encryption: the archive still holds
+    plaintext secrets. Never raises.
+    """
+    try:
+        if os.name == "nt":
+            _owner_only_windows_acl(root)
+            return
+        for current, _dirs, names in os.walk(root):
+            try:
+                os.chmod(current, 0o700)
+            except OSError:
+                pass
+            for name in names:
+                try:
+                    os.chmod(os.path.join(current, name), 0o600)
+                except OSError:
+                    pass
+    except Exception:
+        pass
+
+
+def existing_credential_files(destination):
+    """Credential/session files already on disk in a --force destination."""
+    data = destination / "data"
+    if not data.is_dir():
+        return []
+    return sorted(
+        p.relative_to(data).as_posix()
+        for p in data.rglob("*")
+        if p.is_file() and is_credential_path(p.relative_to(data))
+    )
+
+
+SECRETS_WARNING = (
+    "warning: backup contains secrets (passwords/TOTP/session cookies) and is not "
+    "encrypted - store it encrypted and owner-only."
+)
+ENV_SECRETS_WARNING = (
+    "warning: .env was copied and contains secrets; the backup is not encrypted - "
+    "store it encrypted and owner-only."
+)
+STALE_CREDENTIALS_WARNING = (
+    "warning: {count} credential/session file(s) from an earlier backup remain in "
+    "this destination; they are not in the new manifest - use a fresh --dest for a "
+    "credential-free archive."
+)
 
 
 def create(args):
@@ -100,6 +214,10 @@ def create(args):
     destination.mkdir(parents=True, exist_ok=True)
 
     entries = []
+    credential_entries = []
+    include_credentials = not getattr(args, "exclude_credentials", False)
+    stale_credentials = existing_credential_files(destination) if not include_credentials else []
+    env_copied = False
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     if database.is_file():
         target = destination / "hub.db"
@@ -119,24 +237,44 @@ def create(args):
             os.chmod(target, 0o600)
         except OSError:
             pass
+        env_copied = True
         entries.append(
             {"path": ".env", "bytes": target.stat().st_size, "sha256": sha256_of(target)}
         )
         print("secrets file copied (mode 0600)")
 
-    for source in collect_files(data, include_derived=args.include_derived):
+    for source in collect_files(
+        data, include_derived=args.include_derived, include_credentials=include_credentials
+    ):
         relative = source.relative_to(data)
         target = destination / "data" / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
-        entries.append(
-            {
-                "path": str(Path("data") / relative).replace("\\", "/"),
-                "bytes": target.stat().st_size,
-                "sha256": sha256_of(target),
-            }
-        )
+        entry = {
+            "path": str(Path("data") / relative).replace("\\", "/"),
+            "bytes": target.stat().st_size,
+            "sha256": sha256_of(target),
+        }
+        entries.append(entry)
+        if is_credential_path(relative):
+            credential_entries.append(entry["path"])
+    includes_credentials = bool(credential_entries)
     total = sum(item["bytes"] for item in entries)
+    if includes_credentials:
+        note = (
+            "Contains ChatGPT session state/credentials and .env secrets. Store encrypted "
+            "and private."
+        )
+    elif env_copied:
+        note = (
+            "Created with --exclude-credentials (no auto-login.json or gateway/auth/ session "
+            "state); .env is still included and contains secrets. Store encrypted and private."
+        )
+    else:
+        note = (
+            "Created with --exclude-credentials; no auto-login.json, gateway/auth/ session "
+            "state or .env secrets are included."
+        )
     metadata = {
         "format": 1,
         "created_at": started,
@@ -145,13 +283,24 @@ def create(args):
         "file_count": len(entries),
         "total_bytes": total,
         "includes_derived": bool(args.include_derived),
-        "note": "Contains ChatGPT session state and .env secrets. Store encrypted and private.",
+        "includes_credentials": includes_credentials,
+        "excluded_credentials": not include_credentials,
+        "note": note,
     }
     (destination / "backup.json").write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
     )
+    restrict_archive_permissions(destination)
+    if includes_credentials:
+        print(SECRETS_WARNING, file=sys.stderr)
+    elif env_copied:
+        print(ENV_SECRETS_WARNING, file=sys.stderr)
+    if stale_credentials:
+        print(STALE_CREDENTIALS_WARNING.format(count=len(stale_credentials)), file=sys.stderr)
     print(f"backup written: {destination}")
     print(f"files: {len(entries)} | bytes: {total}")
+    if not include_credentials:
+        print("credentials/session excluded (--exclude-credentials)")
     return 0
 
 
@@ -230,7 +379,22 @@ def main():
         action="store_true",
         help="also copy WebP previews (regenerable, can be large)",
     )
-    create_parser.add_argument("--force", action="store_true", help="write into a non-empty directory")
+    create_parser.add_argument(
+        "--exclude-credentials",
+        action="store_true",
+        help=(
+            "skip per-account auto-login.json and gateway/auth/ session state "
+            "(the archive still contains .env when present and is not encrypted)"
+        ),
+    )
+    create_parser.add_argument(
+        "--force",
+        action="store_true",
+        help=(
+            "write into a non-empty directory; files from an earlier backup that are not "
+            "in the new manifest remain on disk"
+        ),
+    )
     create_parser.set_defaults(func=create)
 
     verify_parser = sub.add_parser("verify", help="re-hash a backup")

@@ -1679,23 +1679,7 @@ def _patch_single_image_turn(worker):
     return True
 
 
-def _patch_ready_image(worker):
-    """Try the completed single-image card within the existing render budget."""
-    path=pathlib.Path(worker)/"src"/"chatgpt.js"
-    if not path.is_file():
-        return False
-    source=path.read_text(encoding="utf-8")
-    marker="// ninja:ready-image"
-    if marker in source:
-        return False
-    if "ninja:single-image-turn" not in source or "ninja:match-image-turn-prompt" not in source:
-        return False
-    edits=(
-        ("async function waitAndExtractImage(",_asset("ready_image.js").rstrip()+"\n\nasync function waitAndExtractImage("),
-        ("    hubPrompt: options.hubJobId ? finalPrompt : '',",
-         "    hubPrompt: options.hubJobId ? finalPrompt : '',\n    singleHubImage: !!options.hubJobId && options.hubOutputCount === 1,"),
-        ("  await p.waitForTimeout(RENDER_WAIT_MS).catch(() => console.log('Page navigated during render wait — continuing anyway'));",
-         """  const detectionMs = Date.now() - waitStart;
+_READY_IMAGE_PATH_BLOCK = """  const detectionMs = Date.now() - waitStart;
   const renderStarted = performance.now();
   if (context.singleHubImage && context.hubPrompt) {
     const ready = await waitForReadyGeneratedImage(p,{
@@ -1708,16 +1692,72 @@ def _patch_ready_image(worker):
     }
   }
   const renderRemaining = Math.max(0, RENDER_WAIT_MS-(performance.now()-renderStarted));
-  if (renderRemaining) await p.waitForTimeout(renderRemaining).catch(() => {});"""),
-        ("    console.log('Downloaded via button:', download.suggestedFilename());",
-         "    console.log(`[image-latency] path=download_button detect_ms=${detectionMs} extract_ms=${Math.round(performance.now()-renderStarted)}`);"),
-        ("      console.log('Canvas extraction successful.');",
-         "      console.log(`[image-latency] path=legacy_canvas detect_ms=${detectionMs} extract_ms=${Math.round(performance.now()-renderStarted)}`);"),
-    )
-    for anchor,replacement in edits:
-        if source.count(anchor)!=1:
+  if (renderRemaining) await p.waitForTimeout(renderRemaining).catch(() => {});"""
+
+
+def _patch_ready_image(worker):
+    """Try the completed single-image card within the existing render budget.
+
+    Upgrade-aware: an installed workspace already carrying ``// ninja:ready-image`` gets
+    its probe block replaced in place (the probe is deliberately conservative and must
+    be updatable without a fresh workspace copy). A second call is a no-op. Missing
+    anchors leave the file untouched (fail-open).
+    """
+    path=pathlib.Path(worker)/"src"/"chatgpt.js"
+    if not path.is_file():
+        return False
+    source=path.read_text(encoding="utf-8")
+    initial=source
+    marker="// ninja:ready-image"
+    asset=_asset("ready_image.js").rstrip()
+    if "ninja:single-image-turn" not in source or "ninja:match-image-turn-prompt" not in source:
+        return False
+    wait_anchor="async function waitAndExtractImage("
+    if source.count(wait_anchor)!=1:
+        return False
+    if marker in source:
+        begin=source.index(marker)
+        end=source.index(wait_anchor,begin)
+        source=source[:begin]+asset+"\n\n"+source[end:]
+    else:
+        source=source.replace(wait_anchor,asset+"\n\n"+wait_anchor,1)
+
+    hub_anchor="    hubPrompt: options.hubJobId ? finalPrompt : '',"
+    if "singleHubImage: !!options.hubJobId && options.hubOutputCount === 1," not in source:
+        if source.count(hub_anchor)!=1:
             return False
-        source=source.replace(anchor,replacement,1)
+        source=source.replace(
+            hub_anchor,
+            hub_anchor+"\n    singleHubImage: !!options.hubJobId && options.hubOutputCount === 1,",
+            1,
+        )
+    if "path=ready_card" not in source:
+        render_anchor="  await p.waitForTimeout(RENDER_WAIT_MS).catch(() => console.log('Page navigated during render wait — continuing anyway'));"
+        if source.count(render_anchor)!=1:
+            return False
+        source=source.replace(render_anchor,_READY_IMAGE_PATH_BLOCK,1)
+    if "path=download_button" not in source:
+        download_anchor="    console.log('Downloaded via button:', download.suggestedFilename());"
+        if source.count(download_anchor)!=1:
+            return False
+        source=source.replace(
+            download_anchor,
+            "    console.log(`[image-latency] path=download_button detect_ms=${detectionMs} extract_ms=${Math.round(performance.now()-renderStarted)}`);",
+            1,
+        )
+    if "path=legacy_canvas" not in source:
+        canvas_anchor="      console.log('Canvas extraction successful.');"
+        if source.count(canvas_anchor)!=1:
+            return False
+        source=source.replace(
+            canvas_anchor,
+            "      console.log(`[image-latency] path=legacy_canvas detect_ms=${detectionMs} extract_ms=${Math.round(performance.now()-renderStarted)}`);",
+            1,
+        )
+    if marker not in source:
+        return False
+    if source==initial:
+        return False
     path.write_text(source,encoding="utf-8")
     return True
 

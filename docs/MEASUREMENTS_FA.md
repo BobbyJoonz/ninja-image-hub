@@ -75,3 +75,15 @@ python scripts/soak.py --password "$ADMIN_PASSWORD" --hours 48 --interval 900 \
 | ۲۴–۴۸h auto-login | **اندازه‌گیری نشده** — `scripts/soak.py` آماده است |
 | ظرفیت sustained images/h | **ندارد** — فقط بعد از اجرای بالا ثبت شود |
 | رفتار High effort در پلن‌های مختلف | فقط از echo گیت‌وی تست شده؛ نه همهٔ پلن‌ها |
+
+## ثبت کوتاه soak در v0.18.0 (۱۳۹۵/۰۹/۲۶ — 2026-12-17 UTC)
+
+اجرای کوتاهِ فقط-پایش (بدون submit، بدون ادعای ظرفیت) برای صحت ابزار و پنل:
+
+```bash
+python scripts/soak.py --password ... --cycles 2 --interval 2 --out D:\\AAA\\tmp\\soak.csv --summary D:\\AAA\\tmp\\soak.json
+```
+- ۲ سیکل، `reachable=2`، `availability_percent=100.0`، `workers=2`, `queued=9`, `unknown=111`، `submitted_jobs=0`.
+- `login_issue_cycles=2`: در لحظهٔ ثبت، نشست هیچ‌کدام از دو workerِ online در گِیج `connected` نبود (Main نشستش منقضی است و auto-login ذخیره‌شده ندارد؛ Deen در حال بازیابی خودکار بود). این یک یافتهٔ محیطی/اپراتوری است، نه ظرفیت.
+- **soak بلندمدت ۲۴–۴۸ ساعته و ۱۰ اکانت واقعی هنوز اجرا نشده است.** ابزار `scripts/soak.py` و `deploy/ninja-soak.service` آماده‌اند؛ عدد بالا فقط smoke ابزار است و نباید به‌عنوان ظرفیت provider نقل شود.
+- یادآوری میزبان توسعه: درایو `C:` پر است و تست‌ها با `TEMP/TMP` روی `D:` اجرا شدند؛ RAM آزاد در زمان تست ~۰٫۳–۲٫۲GB بود.
