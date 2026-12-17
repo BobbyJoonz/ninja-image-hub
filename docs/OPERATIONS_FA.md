@@ -802,4 +802,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   خوانده شود.
 - **تست/انتشار:** `495 passed, 2 skipped`، coverage **86.94٪** (گیت ۸۳٪)؛ تست‌های جدید: ۵ (pin) +
   ۳ (CI seed) + ۵ (بک‌لاگ/صفحه‌بندی) = ۱۳؛ نسخه `0.21.0`؛ seal؛ push؛ پنل با کد جدید و vendor pin‌شده.
-  CI این commit پس از push بررسی می‌شود.
+  CI روی `1becc65` سبز شد (هر سه job: `static`، `full-suite`، `browser`؛ run `50183969145`). soak در حال اجراست؛ ۴ چرخهٔ اول `reachable=True` ثبت شد.

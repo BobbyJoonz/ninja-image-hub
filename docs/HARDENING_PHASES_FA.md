@@ -384,7 +384,7 @@ supervisor دیگر `idle_stopped` را revive نمی‌کند. رگرسیون�
 | **CI browser seed با گیت واقعی پلن:** fake gateway پاسخ `/login/plan` + `/login/settings` عضو signed-in Plus؛ `seed_demo.py` `email_label=demo@example.test` + probe صریح `/api/accounts/{id}/plan` + assert `paid` | `tests/test_ci_seed.py` (۳ تست)؛ اجرای محلی seed روی پنل تازهٔ موقت: plan=plus/paid، ok job complete، unknown job، exit 0 |
 | **بک‌لاگ unknown و صفحه‌بندی:** `/api/jobs` حالا `offset` + فیلتر `status` دارد؛ `resolve_unknown.py` همهٔ صفحه‌های `status=unknown` را می‌پیماید؛ `selftest` `unresolved_unknown` را می‌شمارد؛ ۱۰۲ unknown تاریخی (۳۶+۶۶) به‌صورت `abandoned` و audit‌شده reconcile شد | `tests/test_unknown_backlog.py` (۵ تست)؛ `unresolved_unknown=0`؛ selftest زنده **۱۵ PASS/۰ WARN/۰ FAIL**؛ audit **۱۱ PASS/۱ WARN/۰ FAIL** |
 | **soak ۲۴ ساعته:** `scripts/soak.py --hours 24 --interval 300 --submit --yes --jobs 3` detached (PID 48588) | `data/soak/soak.csv`؛ ۳ probe job (`f6ea173f`، `85a3e54e`، `f0535257`) همگی completed؛ **هنوز در حال اجرا** |
-| **انتشار:** `495 passed, 2 skipped`، coverage **86.94٪**؛ نسخه `0.21.0`؛ seal؛ push | CI پس از push بررسی شد (پایین همین گزارش در گیت‌هاب Actions) |
+| **انتشار:** `495 passed, 2 skipped`، coverage **86.94٪**؛ نسخه `0.21.0`؛ seal؛ push | CI روی `1becc65` هر سه job سبز شد (run `50183969145`) |
 
 **یافتهٔ صادقانه:** CI v0.20.0 به‌دلیل clone شدن `main` جدید در `prepare_gateway` (۲.۱۸.۰، drift چهار
 anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر دو رفع و با تست قفل شدند. soak ۲۴h هنوز کامل نشده و
