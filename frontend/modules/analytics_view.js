@@ -1,5 +1,13 @@
 import { S } from "./state.js";
-import { $, esc, compact, uiIcon, fmtSec, relativeMinutes } from "./dom.js";
+import {
+  $,
+  esc,
+  compact,
+  uiIcon,
+  fmtSec,
+  relativeMinutes,
+  fmtWhen,
+} from "./dom.js";
 
 
 export function chartHasData(series) {
@@ -39,12 +47,12 @@ export function renderAnalytics() {
     ? `<div class="chart-body"><div class="chart-y" aria-hidden="true"><span>${compact(max)}</span><span>${compact(Math.round(max / 2))}</span><span>0</span></div><div class="bar-chart" role="img" aria-label="Stored images by time bucket, ${compact(a.images)} in this window">${a.series
         .map(
           (x, i) =>
-            `<div class="bar-column" title="${esc(new Date(x.time).toLocaleString())}: ${x.images} image(s)" aria-label="Bucket ${i + 1}: ${x.images} images"><span class="bar-count">${x.images || ""}</span><div class="bar" style="height:${x.images ? Math.max(6, Math.round((x.images / max) * 100)) : 0}%"></div></div>`,
+            `<div class="bar-column" title="${esc(fmtWhen(x.time))}: ${x.images} image(s)"><span class="bar-count">${x.images || ""}</span><div class="bar" style="height:${x.images ? Math.max(6, Math.round((x.images / max) * 100)) : 0}%"></div></div>`,
         )
         .join("")}</div></div>`
     : `<div class="chart-empty">${uiIcon("image")}<strong>No images stored in this window</strong><p>Change the range above, or queue a job in Image Studio. Nothing is estimated here.</p><button class="btn secondary sm" data-go="studio">Open Image Studio</button></div>`;
-  $("chartFrom").textContent = new Date(a.window_start).toLocaleString();
-  $("chartTo").textContent = new Date(a.window_end).toLocaleString();
+  $("chartFrom").textContent = fmtWhen(a.window_start);
+  $("chartTo").textContent = fmtWhen(a.window_end);
   const statuses = [
     "completed",
     "partial",
@@ -79,7 +87,7 @@ export function renderAnalytics() {
     ? a.recent_failures
         .map(
           (x) =>
-            `<div class="incident"><span class="outcome-dot ${esc(x.status)}"></span><div><strong>${esc(x.status)} · ${esc(x.account)}</strong><p>${esc(x.error || "No error message reported")}</p></div><small>${x.time ? esc(new Date(x.time).toLocaleString()) : "—"}</small></div>`,
+            `<div class="incident"><span class="outcome-dot ${esc(x.status)}"></span><div><strong>${esc(x.status)} · ${esc(x.account)}</strong><p>${esc(x.error || "No error message reported")}</p></div><small>${x.time ? esc(fmtWhen(x.time)) : "—"}</small></div>`,
         )
         .join("")
     : '<div class="empty">No recorded exceptions in this window.</div>';

@@ -18,7 +18,7 @@
   --line-strong: #2a4160;
   --txt: #eaf1fc;
   --sub: #93a8c2;
-  --muted: #6e849f;
+  --muted: #8ea6c2;
   --accent: #b9f85c;
   --accent2: #79e3c4;
   --signal: #b9f85c;
@@ -1076,7 +1076,7 @@ textarea[aria-invalid="true"] {
   margin-bottom: 12px;
 }
 
-.mission-head h3 {
+.mission-head h2 {
   margin: 0;
   font-size: 14px;
   letter-spacing: -0.1px;
@@ -1433,6 +1433,16 @@ dialog.job-drawer[open] {
   flex-wrap: wrap;
 }
 
+.drawer-title-wrap .drawer-title,
+#jobDrawerTitle {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--txt);
+}
+
 .drawer-kicker {
   font-size: 10px;
   letter-spacing: 1.6px;
@@ -1458,6 +1468,7 @@ dialog.job-drawer[open] {
   margin-bottom: 18px;
 }
 
+.drawer-section h3,
 .drawer-section h4 {
   margin: 0 0 8px;
   font-size: 10.5px;

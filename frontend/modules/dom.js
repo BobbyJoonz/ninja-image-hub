@@ -1,3 +1,11 @@
+import {
+  formatCompact,
+  formatDateTime,
+  formatNumber,
+  getLocale,
+  relativeLabel,
+} from "./locale.js";
+
 export const $ = (id) => document.getElementById(id);
 export const esc = (val) =>
   String(val ?? "").replace(
@@ -38,17 +46,71 @@ export function toast(message, error = false) {
   return el;
 }
 export function compact(v) {
-  return Number(v || 0).toLocaleString("en-US");
+  return formatCompact(v, getLocale());
 }
 export function fmtSec(x) {
-  return x == null
-    ? "No samples"
-    : x < 60
-      ? `${x.toFixed(1)} sec`
-      : `${(x / 60).toFixed(1)} min`;
+  if (x == null) return getLocale() === "fa" ? "بدون نمونه" : "No samples";
+  const fa = getLocale() === "fa";
+  const num = (v, digits) =>
+    formatNumber(v, { maximumFractionDigits: digits });
+  return x < 60
+    ? `${num(x, 1)} ${fa ? "ثانیه" : "sec"}`
+    : `${num(x / 60, 1)} ${fa ? "دقیقه" : "min"}`;
 }
 export function relativeMinutes(x) {
-  return x == null ? "None queued" : `${x.toFixed(1)} min`;
+  if (x == null) return getLocale() === "fa" ? "هیچ در صف نیست" : "None queued";
+  const fa = getLocale() === "fa";
+  return `${formatNumber(x, { maximumFractionDigits: 1 })} ${fa ? "دقیقه" : "min"}`;
+}
+
+/** True when the OS or the in-app preference asks for reduced motion. */
+export function prefersReducedMotion() {
+  try {
+    if (
+      typeof document !== "undefined" &&
+      document.documentElement &&
+      document.documentElement.dataset.motion === "reduce"
+    )
+      return true;
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function")
+      return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
+/**
+ * Animate a stat counter from its previous value to the new one (skipped when the
+ * value is unchanged, motion is reduced, or rAF is unavailable). Locale-aware.
+ */
+export function setCounter(el, value) {
+  if (!el) return;
+  const target = Number(value) || 0;
+  const previous = el.dataset.counterValue != null ? Number(el.dataset.counterValue) : null;
+  el.dataset.counterValue = String(target);
+  const finish = () => {
+    el.textContent = formatNumber(target);
+  };
+  if (
+    previous == null ||
+    previous === target ||
+    prefersReducedMotion() ||
+    typeof requestAnimationFrame !== "function"
+  ) {
+    finish();
+    return;
+  }
+  const start = performance.now();
+  const duration = 340;
+  const step = (now) => {
+    const progress = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    el.textContent = formatNumber(Math.round(previous + (target - previous) * eased));
+    if (progress < 1) requestAnimationFrame(step);
+    else finish();
+  };
+  requestAnimationFrame(step);
 }
 
 export function uniqueId() {
@@ -67,37 +129,19 @@ export function uniqueId() {
 }
 
 
-/** Relative time near now ("12m ago"), absolute date further back. */
+/** Relative time near now ("12m ago" / "۱۲ دقیقه پیش"), absolute date further back. */
 export function relativeTime(value, now = Date.now()) {
   if (!value) return "—";
-  const t = Date.parse(value);
-  if (Number.isNaN(t)) return "—";
-  const diff = Math.max(0, now - t);
-  const sec = Math.floor(diff / 1000);
-  if (sec < 45) return "just now";
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${Math.max(1, min)}m ago`;
-  const hours = Math.floor(min / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  try {
-    return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  } catch {
-    return new Date(t).toISOString().slice(0, 10);
-  }
+  if (Number.isNaN(Date.parse(value))) return "—";
+  return relativeLabel(value, now, getLocale());
 }
 
-/** Absolute local timestamp for tooltips and the job drawer. */
+/** Absolute local timestamp for tooltips and the job drawer (locale-aware). */
 export function fmtWhen(value) {
   if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
-  try {
-    return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  } catch {
-    return d.toISOString();
-  }
+  return formatDateTime(d, getLocale());
 }
 
 /** Copy text to the clipboard; returns true on success (falls back for older browsers). */

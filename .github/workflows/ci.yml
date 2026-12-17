@@ -113,7 +113,7 @@ jobs:
           GATEWAY_VENDOR_DIR: ${{ runner.temp }}/browser-fake-vendor
         run: |
           python scripts/seed_demo.py             --panel "$PANEL_URL" --password "$PANEL_PASSWORD"             --vendor "$GATEWAY_VENDOR_DIR"             --out "$RUNNER_TEMP/browser-artifacts/seed.json"
-      - name: Browser smoke (8 views, reference picker, zero exceptions)
+      - name: Browser smoke (8 views, UX flows, axe a11y, zero exceptions)
         env:
           PANEL_URL: http://127.0.0.1:8095
           PANEL_PASSWORD: browser-smoke-passphrase-123456

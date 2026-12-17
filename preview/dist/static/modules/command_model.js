@@ -378,6 +378,30 @@ export function paletteEntries({
     icon: "sparkles",
     run: { kind: "ux", value: "save-preset" },
   });
+  entries.push({
+    id: "ux:open-tour",
+    group: "Actions",
+    label: "Run quick tour",
+    hint: "Guided walkthrough",
+    icon: "sparkles",
+    run: { kind: "ux", value: "open-tour" },
+  });
+  entries.push({
+    id: "ux:open-help",
+    group: "Actions",
+    label: "Help & keyboard shortcuts",
+    hint: "Reference",
+    icon: "logs",
+    run: { kind: "ux", value: "open-help" },
+  });
+  entries.push({
+    id: "ux:show-checklist",
+    group: "Actions",
+    label: "Show setup checklist",
+    hint: "Onboarding",
+    icon: "check",
+    run: { kind: "ux", value: "show-checklist" },
+  });
   for (const preset of presets || []) {
     entries.push({
       id: `preset:${preset.id}`,

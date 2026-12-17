@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/static/styles/base.css" />
     <link rel="stylesheet" href="/static/styles/features.css" />
     <link rel="stylesheet" href="/static/styles/command.css" />
+    <link rel="stylesheet" href="/static/styles/craft.css" />
   <script src="/demo.js"></script></head>
   <body class="booting">
     <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -100,6 +101,7 @@
               <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-search"></use></svg>
               <span>Search or jump</span><kbd>Ctrl K</kbd>
             </button>
+            <button type="button" class="btn ghost sm help-trigger" id="helpOpen" aria-label="Help and keyboard shortcuts" title="Help &amp; shortcuts">Help</button>
             <span id="runtimeBadge" class="top-badge">● Runtime checking</span>
             <button class="btn secondary sm" id="headerNew">
               <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-plus"></use></svg> Add account
@@ -124,6 +126,7 @@
               <span class="skeleton-line">Loading live operations…</span>
             </div>
             <div id="missionAlerts" class="alert-rail" aria-live="polite" aria-label="Operator alerts"></div>
+            <section id="onboardingCard" class="panel onboarding-card" aria-labelledby="onboardingTitle" hidden></section>
             <div class="hero">
               <div>
                 <span class="hero-tag"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-sparkles"></use></svg> YOUR PRIVATE IMAGE OPERATIONS</span>
@@ -178,21 +181,21 @@
             <div class="mission-grid">
               <section class="panel" aria-labelledby="queueExplainTitle">
                 <div class="mission-head">
-                  <h3 id="queueExplainTitle">Queue — waiting &amp; why</h3>
+                  <h2 id="queueExplainTitle">Queue — waiting &amp; why</h2>
                   <small>Explained by the dispatcher</small>
                 </div>
                 <div id="queueExplainer" aria-live="polite"></div>
               </section>
               <section class="panel" aria-labelledby="activityTitle">
                 <div class="mission-head">
-                  <h3 id="activityTitle">Recent activity</h3>
+                  <h2 id="activityTitle">Recent activity</h2>
                   <small>Newest jobs first</small>
                 </div>
                 <div id="activityFeed"></div>
               </section>
             </div>
             <div class="section-head">
-              <h3>Account health</h3>
+              <h2>Account health</h2>
               <button class="text-button" data-go="accounts">
                 Manage accounts <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-arrow-up-right"></use></svg>
               </button>
@@ -233,7 +236,7 @@
                 <div class="chart-head">
                   <div>
                     <div class="eyebrow">OUTPUT / VERIFIED FILES</div>
-                    <h3>Images delivered over time</h3>
+                    <h2>Images delivered over time</h2>
                   </div>
                   <span class="legend"><i></i> Stored images</span>
                 </div>
@@ -253,7 +256,7 @@
               </article>
               <article class="panel health-panel">
                 <div class="eyebrow">DIAGNOSTICS</div>
-                <h3>Job outcomes</h3>
+                <h2>Job outcomes</h2>
                 <div id="statusBreakdown" class="outcomes"></div>
                 <div class="chart-rule"></div>
                 <div class="stat-mini">
@@ -282,13 +285,13 @@
               <div class="chart-head">
                 <div>
                   <div class="eyebrow">ACCOUNT CONTRIBUTION</div>
-                  <h3>Productivity by account</h3>
+                  <h2>Productivity by account</h2>
                 </div>
                 <button class="text-button" data-go="accounts">
                   Manage accounts
                 </button>
               </div>
-              <div class="table-wrap">
+              <div class="table-wrap" tabindex="0" role="region" aria-label="Per-account outcomes (scrollable table)">
                 <table>
                   <thead>
                     <tr>
@@ -313,7 +316,7 @@
               <div class="chart-head">
                 <div>
                   <div class="eyebrow">EXCEPTIONS</div>
-                  <h3>Recent incidents</h3>
+                  <h2>Recent incidents</h2>
                 </div>
                 <button class="text-button" data-go="jobs">Open Jobs</button>
               </div>
@@ -339,7 +342,7 @@
                   <div class="panel-title">
                     <span class="rounded-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-clock"></use></svg></span>
                     <div>
-                      <h3>Dispatch control</h3>
+                      <h2>Dispatch control</h2>
                       <small
                         >Pausing only stops NEW jobs. Running requests finish
                         normally.</small
@@ -366,7 +369,7 @@
                   <div class="chart-head">
                     <div>
                       <div class="eyebrow">SCHEDULER POLICY</div>
-                      <h3>Runtime configuration</h3>
+                      <h2>Runtime configuration</h2>
                     </div>
                     <span class="state-chip">Saved in database</span>
                   </div>
@@ -631,10 +634,10 @@
 
                 </article>
               </div>
-              <aside class="ops-side">
+              <div class="ops-side">
                 <article class="panel">
                   <div class="eyebrow">LIVE ALLOCATION</div>
-                  <h3>Capacity now</h3>
+                  <h2>Capacity now</h2>
                   <div id="opsCapacity" class="capacity-table"></div>
                   <p class="fine-print">
                     Actual limits are bounded by your upstream provider; these
@@ -643,12 +646,12 @@
                 </article>
                 <article class="panel">
                   <div class="eyebrow">CHANGE HISTORY</div>
-                  <h3>Control audit</h3>
+                  <h2>Control audit</h2>
                   <div id="controlAudit" class="audit-list">
                     No changes yet.
                   </div>
                 </article>
-              </aside>
+              </div>
             </div>
             <div class="notice warning">
               Unofficial browser automation is not a supported production API
@@ -681,20 +684,20 @@
               >
             </div>
             <div class="section-head">
-              <h3>
+              <h2>
                 Active accounts
                 <span class="small-count" id="accountCount">0</span>
-              </h3>
+              </h2>
               <button class="text-button" id="accountsRefresh">
                 <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-refresh"></use></svg> Refresh
               </button>
             </div>
             <div id="accountList" class="account-grid"></div>
             <div class="section-head">
-              <h3>
+              <h2>
                 Archived accounts
                 <span class="small-count" id="archivedCount">0</span>
-              </h3>
+              </h2>
               <label class="archive-toggle"
                 ><input type="checkbox" id="showArchived" /> Show archived
                 accounts</label
@@ -718,7 +721,7 @@
                 <div class="panel-title">
                   <span class="rounded-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-sparkles"></use></svg></span>
                   <div>
-                    <h3>New generation</h3>
+                    <h2>New generation</h2>
                     <small>Powered by a selected account's browser</small>
                   </div>
                 </div>
@@ -891,13 +894,13 @@
                 <div class="panel-title">
                   <span class="rounded-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-grid"></use></svg></span>
                   <div>
-                    <h3>Latest result</h3>
+                    <h2>Latest result</h2>
                     <small>Progress, quality review and next actions</small>
                   </div>
                 </div>
                 <div id="latestPreview" class="preview-empty">
                   <div class="preview-graphic"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-mask"></use></svg></div>
-                  <h3>Ready when you are.</h3>
+                  <h2>Ready when you are.</h2>
                   <p>
                     Your next image will appear here when the job completes.
                   </p>
@@ -933,7 +936,7 @@
                 </label>
                 <span class="job-count" id="jobCount">—</span>
               </div>
-              <div class="table-wrap">
+              <div class="table-wrap" tabindex="0" role="region" aria-label="Jobs table (scrollable)">
                 <table class="jobs-table">
                   <thead>
                     <tr>
@@ -942,7 +945,7 @@
                       <th>STATUS</th>
                       <th>CREATED</th>
                       <th>OUTPUT</th>
-                      <th></th>
+                      <th>ACTION</th>
                     </tr>
                   </thead>
                   <tbody id="jobsTable">
@@ -988,13 +991,59 @@
                 </p>
               </div>
             </div>
+            <div class="panel settings-panel pref-panel" aria-labelledby="prefTitle">
+              <div class="pref-head">
+                <div>
+                  <h2 id="prefTitle">Appearance &amp; language</h2>
+                  <p class="muted">
+                    Preferences are stored in this browser only. Motion and contrast
+                    also follow your operating system unless you override them here.
+                  </p>
+                </div>
+                <div class="pref-actions">
+                  <button type="button" class="btn secondary sm" data-ux-action="open-tour"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-sparkles"></use></svg> Run quick tour</button>
+                  <button type="button" class="btn ghost sm" data-ux-action="open-help"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-logs"></use></svg> Help &amp; shortcuts</button>
+                </div>
+              </div>
+              <div class="pref-grid">
+                <div class="pref-field">
+                  <label for="prefContrast">Contrast</label>
+                  <select id="prefContrast">
+                    <option value="standard">Standard</option>
+                    <option value="high">High contrast</option>
+                  </select>
+                  <small>High contrast strengthens borders and secondary text, and turns off blur/translucency.</small>
+                </div>
+                <div class="pref-field">
+                  <label for="prefDensity">Density</label>
+                  <select id="prefDensity">
+                    <option value="comfortable">Comfortable</option>
+                    <option value="compact">Compact</option>
+                  </select>
+                  <small>Compact fits more rows, cards and steps on screen without shrinking touch targets on phones.</small>
+                </div>
+                <div class="pref-field">
+                  <label for="prefMotion">Motion</label>
+                  <select id="prefMotion">
+                    <option value="system">Follow system</option>
+                    <option value="reduce">Reduce motion</option>
+                  </select>
+                  <small>Reduce disables animations, View Transitions and smooth scrolling everywhere.</small>
+                </div>
+                <div class="pref-field">
+                  <label for="localeSelect">Numbers &amp; dates</label>
+                  <select id="localeSelect"></select>
+                  <small>Persian formatting uses Persian digits and the Jalali calendar. Prompt text keeps its own direction.</small>
+                </div>
+              </div>
+            </div>
             <div class="setting-grid">
               <div class="panel settings-panel">
-                <h3>Runtime environment</h3>
+                <h2>Runtime environment</h2>
                 <div id="settingsList"></div>
               </div>
               <div class="panel settings-panel">
-                <h3>Gateway installation</h3>
+                <h2>Gateway installation</h2>
                 <p class="muted">
                   Run once on your own computer. New accounts can then be
                   created in the web panel automatically.
@@ -1011,7 +1060,7 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8080</pre>
                 </div>
               </div>
               <div class="panel settings-panel wide">
-                <h3>Agent endpoint</h3>
+                <h2>Agent endpoint</h2>
                 <p class="muted">
                   Use <code>AGENT_API_KEY</code> as a Bearer token. POST creates
                   an asynchronous job; GET polls its status. Account ID must be
@@ -1326,7 +1375,7 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
       <div class="drawer-head">
         <div class="drawer-title-wrap">
           <span class="drawer-kicker">JOB</span>
-          <strong id="jobDrawerTitle">Job</strong>
+          <h2 id="jobDrawerTitle" class="drawer-title">Job</h2>
           <span id="jobDrawerBadges"></span>
         </div>
         <div class="drawer-head-actions">
@@ -1384,6 +1433,34 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
         <img id="lightboxImage" alt="Full-size image preview" draggable="false" />
       </div>
       <div class="lightbox-caption" id="lightboxCaption"></div>
+    </dialog>
+    <div id="a11yAnnouncer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+    <dialog id="tourDialog" class="tour-card" aria-labelledby="tourTitle" aria-describedby="tourBody">
+      <div class="tour-top">
+        <span class="tour-step" id="tourStepLabel">Step 1</span>
+        <div id="tourDots" class="tour-dots" aria-hidden="true"></div>
+        <button type="button" class="close-btn" id="tourClose" aria-label="Close tour">  <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-x"></use></svg></button>
+      </div>
+      <h2 id="tourTitle">Tour</h2>
+      <p id="tourBody"></p>
+      <div class="tour-actions">
+        <button type="button" class="btn ghost sm" id="tourSkip">Skip tour</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn secondary sm" id="tourPrev">Back</button>
+        <button type="button" class="btn primary sm" id="tourNext">Next</button>
+      </div>
+    </dialog>
+    <dialog id="helpDialog" class="modal help-dialog" aria-labelledby="helpTitle">
+      <div class="modal-top">
+        <span class="modal-tag">REFERENCE</span>
+        <button type="button" class="close-btn" id="helpClose" aria-label="Close help">  <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-x"></use></svg></button>
+      </div>
+      <h2 id="helpTitle">Help &amp; keyboard shortcuts</h2>
+      <div id="helpBody" class="help-body"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary sm" id="helpChecklist">Show setup checklist</button>
+        <button type="button" class="btn primary sm" id="helpTour">Run the tour</button>
+      </div>
     </dialog>
     <noscript
       ><p style="padding: 20px; color: white">

@@ -2,7 +2,16 @@
 // command palette, and delegated UX actions (open job, copy/use prompt, regenerate,
 // use-as-reference, verify identity, dispatch pause).
 import { S } from "./state.js";
-import { $, esc, trunc, uiIcon, toast, copyText, uniqueId } from "./dom.js";
+import {
+  $,
+  esc,
+  trunc,
+  uiIcon,
+  toast,
+  copyText,
+  uniqueId,
+  relativeTime,
+} from "./dom.js";
 import { api } from "./api.js";
 import { switchView, refreshData } from "./controller.js";
 import {
@@ -10,7 +19,6 @@ import {
   queueSummary,
   paletteEntries,
   filterPaletteEntries,
-  formatAge,
   REASONS,
 } from "./command_model.js";
 import { openJobDetail, currentJob } from "./job_detail.js";
@@ -19,6 +27,8 @@ import { openAccountDetails, onAccountAction } from "./accounts.js";
 import { applyOptions, openPresetDialog, applyPreset } from "./presets.js";
 import { addReferenceFromImage } from "./studio.js";
 import { renderJobs } from "./views.js";
+import { startTour, showChecklist } from "./onboarding.js";
+import { openHelp } from "./help.js";
 
 let liveSource = null;
 let reconnectTimer = null;
@@ -243,19 +253,12 @@ function renderActivity() {
           <span class="activity-prompt">${esc(trunc(job.prompt, 64))}</span>
           <span class="activity-meta">${esc(accountName(job.account_id))} · ${esc(job.status)} · ${esc(job.image_count || 0)}/${esc(job.n || 1)} images</span>
         </span>
-        <span class="activity-time" title="${esc(job.created_at || "")}">${esc(relative(job.created_at))}</span>
+        <span class="activity-time" title="${esc(job.created_at || "")}">${esc(relativeTime(job.created_at))}</span>
       </button>`,
     )
     .join("")}</div>`;
 }
 
-function relative(value) {
-  if (!value) return "—";
-  const t = Date.parse(value);
-  if (Number.isNaN(t)) return "—";
-  const diff = Math.max(0, Date.now() - t);
-  return formatAge(diff / 1000).replace(" ", "") + " ago";
-}
 
 export function renderCommand() {
   renderAlertRail();
@@ -506,6 +509,12 @@ async function performUx(action, id, element) {
       renderJobs();
     } else if (action === "save-preset") {
       openPresetDialog();
+    } else if (action === "open-tour") {
+      startTour();
+    } else if (action === "open-help") {
+      openHelp();
+    } else if (action === "show-checklist") {
+      showChecklist();
     } else if (action === "open-lightbox") {
       const data = element?.dataset || {};
       openLightbox({

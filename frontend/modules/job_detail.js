@@ -77,7 +77,7 @@ function qualitySection(job) {
     : "";
   return `
     <section class="drawer-section" aria-label="Quality Loop review">
-      <h4>Quality Loop</h4>
+      <h3>Quality Loop</h3>
       <div class="quality-card">
         <div class="quality-head">
           <span class="quality-score ${toneFor(score)}">${score == null ? "—" : esc(score)}<small>/10</small></span>
@@ -98,7 +98,7 @@ function imagesSection(job) {
   if (!images.length) return "";
   return `
     <section class="drawer-section" aria-label="Output images">
-      <h4>Output · ${images.length} image${images.length > 1 ? "s" : ""}</h4>
+      <h3>Output · ${images.length} image${images.length > 1 ? "s" : ""}</h3>
       <div class="drawer-images">
         ${images
           .map(
@@ -129,7 +129,7 @@ function compareSection(job) {
   if (!hasQualityCompare(job, meta)) return "";
   return `
     <section class="drawer-section" aria-label="Before and after quality compare">
-      <h4>Before / after Quality Loop</h4>
+      <h3>Before / after Quality Loop</h3>
       <div id="drawerCompare" data-job-id="${esc(job.id)}"></div>
     </section>`;
 }
@@ -138,7 +138,7 @@ function errorSection(job) {
   if (!job.error) return "";
   return `
     <section class="drawer-section" aria-label="Error">
-      <h4>Error</h4>
+      <h3>Error</h3>
       <div class="error-block">${esc(job.error)}</div>
     </section>`;
 }
@@ -147,7 +147,7 @@ function resolutionSection(job) {
   if (!job.resolution) return "";
   return `
     <section class="drawer-section" aria-label="Resolution">
-      <h4>Operator verdict</h4>
+      <h3>Operator verdict</h3>
       <div class="resolution-block">
         <strong>${esc(String(job.resolution).replaceAll("_", " "))}</strong>
         ${job.resolved_at ? ` · ${esc(fmtWhen(job.resolved_at))}` : ""}
@@ -239,7 +239,7 @@ function renderDrawer(job) {
   const scrollTop = body.scrollTop;
   body.innerHTML = `
     <section class="drawer-section" aria-label="Prompt">
-      <h4>Prompt</h4>
+      <h3>Prompt</h3>
       <div class="prompt-block">
         <p class="prompt-text" dir="auto">${esc(job.prompt)}</p>
         <div class="prompt-block-actions">
@@ -255,7 +255,7 @@ function renderDrawer(job) {
     ${compareSection(job)}
     ${qualitySection(job)}
     <section class="drawer-section" aria-label="Details">
-      <h4>Details</h4>
+      <h3>Details</h3>
       ${metaSection(job)}
     </section>`;
   body.scrollTop = scrollTop;

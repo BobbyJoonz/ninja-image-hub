@@ -8,6 +8,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const PANEL_URL = (process.env.PANEL_URL || "http://127.0.0.1:8081").replace(/\/$/, "");
 const PASSWORD = process.env.PANEL_PASSWORD;
@@ -305,6 +306,77 @@ async function main() {
   fs.writeFileSync(shot, Buffer.from(screenshot.data, "base64"));
   console.log("screenshot:", shot);
 
+  // ---- Phase 3: onboarding checklist, guided tour, help dialog, preferences.
+  if (seeded) {
+    await evaluate(`document.querySelector('[data-view="overview"]').click(); true`);
+    const onboarding = await waitFor(() =>
+      evaluate(`(() => { const c = document.getElementById('onboardingCard'); return Boolean(c && !c.hidden && c.querySelectorAll('.onboarding-step').length >= 6); })()`),
+      5000,
+    );
+    if (!onboarding) fail('onboarding checklist did not render with all setup steps');
+    const onboardingText = await evaluate(`document.getElementById('onboardingCard').innerText`);
+    if (!/Setup complete|Finish setup/.test(onboardingText)) fail('onboarding card has no progress heading');
+
+    // Hide checklist, then bring it back through the command palette.
+    const hid = await evaluate(`(() => { const b = document.querySelector('#onboardingCard [data-onboarding-action="dismiss"]'); if (!b) return false; b.click(); return document.getElementById('onboardingCard').hidden; })()`);
+    if (!hid) fail('Hide checklist did not hide the onboarding card');
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', {key:'k', ctrlKey:true, bubbles:true})); true`);
+    await waitFor(() => evaluate(`document.getElementById('commandPalette')?.open === true`), 4000);
+    await evaluate(`(() => { const i = document.getElementById('paletteInput'); i.value='setup checklist'; i.dispatchEvent(new Event('input', {bubbles:true})); return true; })()`);
+    const setupItems = await evaluate(`document.querySelectorAll('#paletteList .palette-item').length`);
+    if (setupItems < 1) fail('command palette did not find the setup checklist action');
+    await evaluate(`document.getElementById('paletteInput').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true})); true`);
+    const restored = await waitFor(() => evaluate(`(() => { const c = document.getElementById('onboardingCard'); return Boolean(c && !c.hidden); })()`), 4000);
+    if (!restored) fail('Show setup checklist did not reopen the onboarding card');
+
+    // Help dialog (topbar button at desktop width).
+    await evaluate(`document.getElementById('helpOpen').click(); true`);
+    const helpOpen = await waitFor(() => evaluate(`document.getElementById('helpDialog')?.open === true && document.querySelectorAll('#helpBody .help-section').length === 4`), 4000);
+    if (!helpOpen) fail('help dialog did not open with its four sections');
+    const helpText = await evaluate(`document.getElementById('helpBody').innerText`);
+    if (!helpText.includes('Keyboard shortcuts') || !helpText.includes('Unknown never auto-retries')) fail('help content is incomplete');
+    await evaluate(`document.getElementById('helpClose').click(); true`);
+    const helpClosed = await waitFor(() => evaluate(`document.getElementById('helpDialog')?.open === false`), 3000);
+    if (!helpClosed) fail('help dialog did not close');
+
+    // Guided tour: start via help, advance, escape; then verify the spotlight target class.
+    await evaluate(`document.getElementById('helpOpen').click(); true`);
+    await waitFor(() => evaluate(`document.getElementById('helpDialog')?.open === true`), 3000);
+    await evaluate(`document.getElementById('helpTour').click(); true`);
+    const tourOpen = await waitFor(() => evaluate(`document.getElementById('tourDialog')?.open === true && document.getElementById('tourStepLabel').textContent.includes('Step 1 of 8')`), 5000);
+    if (!tourOpen) fail('guided tour did not open at step 1');
+    const spot = await waitFor(() => evaluate(`Boolean(document.querySelector('.tour-target'))`), 3000);
+    if (!spot) fail('guided tour did not spotlight a target');
+    await evaluate(`document.getElementById('tourNext').click(); true`);
+    const step2 = await waitFor(() => evaluate(`document.getElementById('tourStepLabel').textContent.includes('Step 2 of 8') && document.getElementById('tourTitle').textContent.length > 3`), 5000);
+    if (!step2) fail('guided tour did not advance to step 2');
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})); true`);
+    const tourClosed = await waitFor(() => evaluate(`document.getElementById('tourDialog')?.open === false && !document.querySelector('.tour-target')`), 3000);
+    if (!tourClosed) fail('Escape did not close the tour and clear the spotlight');
+
+    // Preferences: locale (Persian digits), contrast, density, motion; then reset.
+    await evaluate(`document.querySelector('[data-view="settings"]').click(); true`);
+    await waitFor(() => evaluate(`Boolean(document.getElementById('localeSelect'))`), 4000);
+    const localeOptions = await evaluate(`document.querySelectorAll('#localeSelect option').length`);
+    if (localeOptions !== 2) fail('locale selector should offer English and Persian');
+    await evaluate(`(() => { const s = document.getElementById('localeSelect'); s.value='fa'; s.dispatchEvent(new Event('change', {bubbles:true})); return true; })()`);
+    const fa = await waitFor(() => evaluate(`document.documentElement.lang === 'fa' && localStorage.getItem('ninja.locale') === 'fa'`), 3000);
+    if (!fa) fail('Persian locale was not applied/persisted');
+    await evaluate(`document.querySelector('[data-view="jobs"]').click(); true`);
+    await waitFor(() => evaluate(`document.querySelectorAll('#jobsTable tr.job-row').length >= 2`), 6000);
+    const faDigits = await waitFor(() => evaluate(`/[\u06F0-\u06F9]/.test(document.querySelector('#jobsTable tr.job-row .job-time')?.innerText || '')`), 5000);
+    if (!faDigits) fail('Persian locale did not format job timestamps with Persian digits');
+    await evaluate(`document.querySelector('[data-view="settings"]').click(); true`);
+    await waitFor(() => evaluate(`Boolean(document.getElementById('prefContrast'))`), 4000);
+    await evaluate(`(() => { const set=(id,v)=>{const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));}; set('prefContrast','high'); set('prefDensity','compact'); set('prefMotion','reduce'); return true; })()`);
+    const prefState = await waitFor(() => evaluate(`(() => { const d=document.documentElement.dataset; return d.contrast==='high' && d.density==='compact' && d.motion==='reduce' && localStorage.getItem('ninja.contrast')==='high' && localStorage.getItem('ninja.density')==='compact' && localStorage.getItem('ninja.motion')==='reduce'; })()`), 3000);
+    if (!prefState) fail('contrast/density/motion preferences were not applied and persisted');
+    await evaluate(`(() => { const set=(id,v)=>{const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));}; set('localeSelect','en'); set('prefContrast','standard'); set('prefDensity','comfortable'); set('prefMotion','system'); return true; })()`);
+    const prefReset = await waitFor(() => evaluate(`(() => { const d=document.documentElement.dataset; return d.contrast==='standard' && d.density==='comfortable' && d.motion==='system' && document.documentElement.lang === 'en'; })()`), 3000);
+    if (!prefReset) fail('preferences did not reset to defaults');
+    await evaluate(`document.querySelector('[data-view="studio"]').click(); true`);
+  }
+
   // ---- Interactive components: compare slider (keyboard + drag value) and lightbox zoom.
   const pngPixel =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -387,6 +459,54 @@ async function main() {
   })()`);
   if (a11y.dup.length) fail(`duplicate ids: ${a11y.dup.join(", ")}`);
   if (a11y.buttons.length) fail(`buttons without an accessible name: ${a11y.buttons.join(" | ")}`);
+
+  // ---- axe-core audit (vendored under tests/vendor, MPL-2.0; never shipped in frontend).
+  // Serious/critical WCAG 2 A/AA violations fail the smoke. Moderates are reported only.
+  await cdp("Emulation.setDeviceMetricsOverride", {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await new Promise((r) => setTimeout(r, 300));
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const axeSource = fs.readFileSync(path.join(here, "vendor", "axe.min.js"), "utf8");
+  await evaluate(axeSource + "; true");
+  const axeRun = async (label) => {
+    const raw = await evaluate(`axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa'] } }).then(r => JSON.stringify(r.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))))`);
+    const violations = JSON.parse(raw);
+    for (const v of violations) {
+      if (v.impact === "serious" || v.impact === "critical")
+        fail(`axe [${v.impact}] ${v.id} in ${label} (${v.nodes} node(s))`);
+    }
+    return violations;
+  };
+  let axeTotal = 0;
+  for (const view of viewNames) {
+    await evaluate(`document.querySelector('[data-view="${view}"]').click(); true`);
+    await new Promise((r) => setTimeout(r, 480));
+    axeTotal += (await axeRun(view)).length;
+  }
+  console.log(`axe: ${axeTotal} violation type(s) across ${viewNames.length} views`);
+
+  // Overlay states: help dialog, command palette, job drawer.
+  await evaluate(`document.querySelector('[data-view="overview"]').click(); true`);
+  await new Promise((r) => setTimeout(r, 450));
+  await evaluate(`document.getElementById('helpOpen').click(); true`);
+  await new Promise((r) => setTimeout(r, 350));
+  axeTotal += (await axeRun("help dialog")).length;
+  await evaluate(`document.getElementById('helpClose').click(); true`);
+  await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', {key:'k', ctrlKey:true, bubbles:true})); true`);
+  await new Promise((r) => setTimeout(r, 350));
+  axeTotal += (await axeRun("command palette")).length;
+  await evaluate(`document.getElementById('commandPalette').close(); true`);
+  await evaluate(`document.querySelector('[data-view="jobs"]').click(); true`);
+  await new Promise((r) => setTimeout(r, 500));
+  await evaluate(`document.querySelector('#jobsTable tr.job-row[data-job-id]')?.click(); true`);
+  await new Promise((r) => setTimeout(r, 900));
+  axeTotal += (await axeRun("job drawer")).length;
+  await evaluate(`document.getElementById('jobDrawerClose')?.click(); true`);
+  console.log(`axe: ${axeTotal} violation type(s) including overlays`);
 
   if (exceptions.length) fail(`uncaught exceptions: ${exceptions.join(" | ")}`);
   if (failures.length) {

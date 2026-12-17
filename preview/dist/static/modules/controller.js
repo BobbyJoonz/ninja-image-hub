@@ -1,5 +1,5 @@
 import { S } from "./state.js";
-import { $, toast } from "./dom.js";
+import { $, toast, prefersReducedMotion } from "./dom.js";
 import { api } from "./api.js";
 import { renderAll, renderGallery } from "./views.js";
 
@@ -52,12 +52,20 @@ export async function boot() {
   }
 }
 
-export function switchView(name) {
-  S.view = name;
-  if (name === "gallery")
-    loadGallery(!S.galleryLoaded).catch((e) => toast(e.message, true));
-  else if (name === "analytics" || name === "operations")
-    refreshData().catch((e) => toast(e.message, true));
+const VIEW_LABELS = {
+  overview: "Overview",
+  accounts: "Accounts",
+  studio: "Image Studio",
+  jobs: "Jobs",
+  gallery: "Gallery",
+  analytics: "Analytics",
+  operations: "Operations",
+  settings: "Settings",
+};
+
+let activeTransition = null;
+
+function applyView(name) {
   document
     .querySelectorAll("[data-page]")
     .forEach((v) => (v.hidden = v.dataset.page !== name));
@@ -69,24 +77,53 @@ export function switchView(name) {
       if (isActive) b.setAttribute("aria-current", "page");
       else b.removeAttribute("aria-current");
     });
-  $("viewCrumb").textContent =
-    {
-      overview: "Overview",
-      accounts: "Accounts",
-      studio: "Image Studio",
-      jobs: "Jobs",
-      gallery: "Gallery",
-      analytics: "Analytics",
-      operations: "Operations",
-      settings: "Settings",
-    }[name] || name;
-  const reduceMotion =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const label = VIEW_LABELS[name] || name;
+  $("viewCrumb").textContent = label;
+  document.title = `${label} · Ninja Image Hub`;
+  const announcer = $("a11yAnnouncer");
+  if (announcer) announcer.textContent = `${label} view selected`;
+  const reduceMotion = prefersReducedMotion();
   window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
   // Mission Control (alerts, queue rail, presets, onboarding, tour) reacts to the view change.
   document.dispatchEvent(new CustomEvent("ninja:view", { detail: { view: name } }));
 }
+
+export function switchView(name) {
+  S.view = name;
+  if (name === "gallery")
+    loadGallery(!S.galleryLoaded).catch((e) => toast(e.message, true));
+  else if (name === "analytics" || name === "operations")
+    refreshData().catch((e) => toast(e.message, true));
+  const reduceMotion = prefersReducedMotion();
+  if (
+    typeof document.startViewTransition === "function" &&
+    !reduceMotion &&
+    !document.hidden &&
+    !activeTransition
+  ) {
+    try {
+      // Phase 3 motion: native View Transitions cross-fade between views. The DOM
+      // swap happens inside the callback (so the browser snapshots old/new states).
+      const transition = document.startViewTransition(() => applyView(name));
+      activeTransition = transition;
+      const clear = () => {
+        if (activeTransition === transition) activeTransition = null;
+      };
+      transition.finished.then(clear, clear);
+      // Safety net: if a newer navigation superseded this transition before the
+      // update callback ran, still paint the requested view.
+      setTimeout(() => {
+        const page = document.querySelector(`[data-page="${name}"]`);
+        if (S.view === name && page && page.hidden) applyView(name);
+      }, 240);
+      return;
+    } catch {
+      /* fall through to an immediate swap */
+    }
+  }
+  applyView(name);
+}
+
 let pendingRefresh = null;
 let lastRefreshFailure = "";
 const REFRESH_ENDPOINTS = [

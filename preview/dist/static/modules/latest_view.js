@@ -70,7 +70,7 @@ export function renderLatest() {
     if (statusEl) statusEl.textContent = "No active generation";
     if (previewEl)
       previewEl.innerHTML =
-        '<div class="preview-graphic">' + uiIcon("mask") + '</div><h3>Ready when you are.</h3><p>Your next image will appear here when the job completes.</p>';
+        '<div class="preview-graphic">' + uiIcon("mask") + '</div><h2>Ready when you are.</h2><p>Your next image will appear here when the job completes.</p>';
     return;
   }
   const fingerprint = JSON.stringify([

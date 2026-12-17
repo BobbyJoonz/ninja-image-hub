@@ -1,7 +1,8 @@
-# Mission Control و Studio Pro — راهنمای UX (فاز ۱ و ۲)
+# Mission Control، Studio Pro و Craft — راهنمای UX (فاز ۱ تا ۳)
 
-این سند قابلیت‌های رابط کاربری اضافه‌شده در برنچ `feat/ux-mission-control-studio` را شرح می‌دهد:
-چه چیزی اضافه شد، چطور کار می‌کند، چه APIهایی پشت آن است و چه محدودیت‌هایی دارد.
+این سند قابلیت‌های رابط کاربری اضافه‌شده در فازهای ۱ (Mission Control)، ۲ (Studio Pro) و
+۳ (Craft: طراحی، دسترس‌پذیری، آنبوردینگ، ترجیحات) را شرح می‌دهد: چه چیزی اضافه شد، چطور
+کار می‌کند، چه APIهایی پشت آن است و چه محدودیت‌هایی دارد.
 
 > جهت طراحی و تصمیم‌های بصری در [UX_DIRECTION_FA.md](UX_DIRECTION_FA.md) است. قابلیت‌های
 > سخت‌سازی (هویت، صف، Quality Loop، نشست) در [HARDENING_PHASES_FA.md](HARDENING_PHASES_FA.md)
@@ -245,13 +246,117 @@ dispatcher بررسی می‌کند:
 - **آیکون‌ها**: فقط از sprite موجود Lucide؛ هیچ آیکون تازه‌ای اضافه نشد (build_icons --check
   پاس). `command.css` فقط چیدمان/رنگ/حرکت و کلاس‌های جدید را اضافه می‌کند.
 
+---
+
+## فاز ۳ — Craft (طراحی، دسترس‌پذیری، آنبوردینگ، ترجیحات)
+
+### ۱. سیستم طراحی و لایهٔ `craft.css`
+
+- فایل جدید `frontend/styles/craft.css` (بارگذاری پس از `command.css`) اسکیل‌های spacing/type/
+  duration/z-index را به‌صورت توکن تعریف می‌کند و چهار حالت سراسری را روی `<html data-*>` پیاده
+  می‌کند:
+  - **کنتراست بالا** (`data-contrast="high"`): توکن‌های روشن‌تر برای متن ثانویه/خطوط، حذف
+    کامل blur/translucency، پس‌زمینهٔ مات برای topbar/hero، ضخیم‌ترشدن حلقهٔ فوکوس. اگر سیستم‌عامل
+    `prefers-contrast: more` را بخواهد و کاربر «Standard» را انتخاب نکرده باشد، همان توکن‌ها
+    خودکار اعمال می‌شوند.
+  - **فشردگی** (`data-density="compact"`): padding پنل‌ها/کارت‌ها/جدول‌ها/مراحل آنبوردینگ و
+    فاصلهٔ hero کم می‌شود تا ردیف‌های بیشتری روی صفحه جا شوند؛ در موبایل حداقل ارتفاع لمس‌ها
+    کوچک نمی‌شود.
+  - **کاهش حرکت** (`data-motion="reduce"`): همهٔ انیمیشن‌ها/ترنزیشن‌ها/View Transitions/
+    اسکرول نرم خاموش می‌شوند؛ علاوه بر `prefers-reduced-motion` سیستم‌عامل.
+  - **زبان اعداد/تاریخ** (`locale`): بخش ۲.
+- `prefers-reduced-motion: reduce` همچنان در CSS و JS رعایت می‌شود؛ `::view-transition-old/new`
+  فقط وقتی حرکت مجاز است اجرا می‌شوند.
+- polish: `:focus-visible` روی همهٔ کنترل‌های درون‌خطی، `content` بدون پنهان‌سازی پیش‌فرض،
+  اسکرول‌بار نازک، انیمیشن شمارنده‌ها، افکت‌های hover ملایم روی کارت‌ها، skeleton shimmer.
+- **View Transitions:** جابه‌جایی نماها در `controller.js` داخل `document.startViewTransition`
+  انجام می‌شود (با fallback فوری برای مرورگرهای قدیمی/حرکت کاهش‌یافته و یک safety-net در صورت
+  supersede شدن ترنزیشن). عنوان صفحه (`document.title`) و ناحیهٔ `#a11yAnnouncer` هم به‌روز
+  می‌شوند.
+
+### ۲. اعداد و تاریخ فارسی (Intl)
+
+- ماژول جدید `frontend/modules/locale.js`:
+  - انتخاب زبان: انگلیسی (ارقام لاتین/تاریخ میلادی) یا فارسی (`fa-IR`، ارقام فارسی، تقویم
+    جلالی). انتخاب در `localStorage` (`ninja.locale`) می‌ماند.
+  - `formatNumber`/`formatCompact` (جداکننده و ارقام فارسی)، `formatDate`/`formatDateTime`
+    (تقویم شمسی)، `relativeLabel` («همین حالا»، «۵ دقیقه پیش»، «۳ ساعت پیش»…).
+- `dom.js` (`relativeTime`, `fmtWhen`, `compact`, `fmtSec`, `relativeMinutes`)، `views.js`
+  (ستون CREATED/زمان‌ها، کارت‌ها، تنظیمات)، `accounts.js` (تاریخ پلن/cooldown)،
+  `analytics_view.js` (بازهٔ نمودار/عنوان ستون‌ها/رخدادها) و `command.js` (فعالیت اخیر) از این
+  توابع استفاده می‌کنند. تغییر زبان بدون رفرش اعمال و داده‌ها دوباره رندر می‌شوند.
+- متن پرامپت‌ها و نام حساب‌ها همیشه `dir="auto"` دارند؛ جهت کل رابط LTR باقی می‌ماند.
+
+### ۳. چک‌لیست راه‌اندازی (Onboarding)
+
+- مدل خالص `frontend/modules/onboarding_model.js` شش گام را از وضعیت واقعی مشتق می‌کند:
+  ۱) نصب بودن gateway runtime، ۲) وجود حساب فعال، ۳) اتصال حداقل یک نشست (`connected`)،
+  ۴) اولین تصویر تکمیل‌شده (فقط وقتی `image_count>0` یا `images` دارد)، ۵) اختیاری: auto-login،
+  ۶) اختیاری: وجود پریست. حساب آرشیوشده نادیده گرفته می‌شود.
+- کارت `#onboardingCard` در Overview: نوار پیشرفت `role="progressbar"`، هر گام با وضعیت
+  انجام/باقی‌مانده/اختیاری و دکمهٔ اقدام (`Add account`, `Open Login`, `Open Image Studio`,
+  …)، دکمهٔ «Run the 8-step tour» و «Hide checklist».
+- پنهان‌کردن در `localStorage` (`ninja.onboarding.dismissed`) ذخیره می‌شود؛ از Settings، Help یا
+  پالت («Show setup checklist») قابل بازگردانی است. وقتی همهٔ گام‌های الزامی تمام شوند کارت
+  «Setup complete» را نشان می‌دهد و همچنان قابل بستن است.
+
+### ۴. تور راهنما (Guided tour)
+
+- مدل خالص `frontend/modules/tour_model.js`: ۸ گام (کنترل‌روم، هشدارها، استودیو، مربی پرامپت،
+  Quality Loop/متن تضمینی، Jobs/دلیل صف، Accounts/هویت، Command palette) با `view` و `target`.
+- `onboarding.js`: تور را با `dialog.show()` (غیرمودال) باز می‌کند، نما را عوض می‌کند، هدف را
+  با کلاس `.tour-target` (outline + سایهٔ تیرهٔ ۹۹۹۹px) هایلایت می‌کند و کارت را پایین صفحه
+  نشان می‌دهد. کنترل‌ها: `Next/Back/Skip/Close`، کلیدهای `→/←` و `Esc`. فوکوس قبلی پس از بستن
+  بازگردانده می‌شود و `#tourStepLabel` («Step 2 of 8») + نقطه‌های پیشرفت به‌روز می‌شوند.
+- شروع از دکمهٔ کارت آنبوردینگ، Help، Settings یا پالت («Run quick tour»). اتمام تور در
+  `ninja.tour.done` ثبت می‌شود (اجرای خودکار ندارد تا مزاحم نباشد).
+
+### ۵. راهنما و میان‌برها
+
+- دکمهٔ **Help** در نوار بالا (دسکتاپ) و در Settings/پالت: دیالوگ `#helpDialog` با چهار بخش
+  (میان‌برها، جریان روزانه، گاردریل‌های ایمنی، مستندات) و دکمه‌های «Run the tour» و
+  «Show setup checklist». محتوای آن با `version` واقعی `/api/health` به‌روز می‌شود.
+- میان‌برها: `Ctrl/⌘+K` پالت، `?` پالت (وقتی در فیلد تایپ نمی‌کنید)، `Esc` بستن دیالوگ/کشو/تور،
+  `Enter` روی ردیف Job، `←/→` در تور و مقایسه/لایت‌باکس.
+
+### ۶. ترجیحات (Appearance & language)
+
+- پنل `#prefTitle` در Settings با چهار کنترل ذخیره‌شونده در `localStorage`:
+  `prefContrast` (`ninja.contrast`)، `prefDensity` (`ninja.density`)، `prefMotion`
+  (`ninja.motion`)، `localeSelect` (`ninja.locale`). `preferences.js` مقادیر را نرمال‌سازی،
+  اعمال (`<html data-*>`/`lang`) و persist می‌کند؛ مقادیر نامعتبر به پیش‌فرض برمی‌گردند.
+- تغییر زبان، toast راهنما نشان می‌دهد و داده‌های نمایشی را دوباره رندر می‌کند.
+
+### ۷. دسترس‌پذیری (Axe + قواعد ساختاری)
+
+- **axe-core 4.10.3** (MPL-2.0) فقط برای تست در `tests/vendor/axe.min.js` قرار گرفته و هرگز از
+  فرانت‌اند لود نمی‌شود؛ `tests/browser_smoke.mjs` آن را روی هر ۸ نما + دیالوگ Help + پالت +
+  کشوی Job اجرا می‌کند و هر نقض **serious/critical** را fail می‌کند.
+- اصلاحات حاصل از audit:
+  - سلسله‌مراتب هدینگ‌ها: عنوان صفحات `h1` → عنوان بخش‌ها `h2` → عنوان‌های داخلی دیالوگ/کشو
+    `h3` (به‌جای پرش h1→h3/h4). CSS سلکتورهای قبلی با `h2` هم‌راستا شد.
+  - کنتراست: `--muted` از `#6e849f` به `#8ea6c2` (روی همهٔ سطوح ≥ ۶:۱) و در حالت کنتراست بالا
+    ≥ ۱۱:۱.
+  - جدول‌ها: سرستون ACTION برای Jobs، `tabindex="0" role="region" aria-label=…` روی نواحی
+    اسکرول‌شو (جدول‌های Jobs/Account report) تا با کیبورد اسکرول شوند.
+  - نمودار میله‌ای: حذف `aria-label` از divهای بدون role (عنوان `title` باقی است؛ خود نمودار
+    `role="img"` دارد).
+  - `<aside class="ops-side">` داخل `<main>` به `<div>` تبدیل شد (landmark تودرتو نباشد).
+  - `aria-label` روی نشانگر «Done» با `role="img"`؛ `aria-live` برای اعلام تغییر نما.
+- تست Node هم نسبت کنتراست توکن‌ها (WCAG AA) و پوشش قواعد motion/contrast/density/tour در
+  `craft.css` را assert می‌کند.
+- محدودهٔ audit: ۸ نما + Help + پالت + کشوی Job در ۱۴۴۰px؛ axe در حالت موبایل/دیالوگ‌های
+  Accounts/Login/Add جداگانه اجرا نشده (بررسی موبایل با تست‌های چیدمان ۳۹۰px انجام می‌شود).
+
+---
+
 ## تست‌ها و شواهد
 
 | لایه | پوشش |
 |---|---|
 | `tests/test_ux_backend.py` (پایتون، ۱۴ تست) | دلایل صف و اولویت، cancel-queued و race/audit، CRUD پریست + ۴۰۹/۴۲۲/سقف، regenerate + ۴۰۹/۴۰۴/idempotency، پروکسی تصویر اصلی + رد URL/مسیر/سیم‌لینک، شمارنده‌های health، revision و SSE |
-| `tests/frontend.test.mjs` (Node، ۱۶ تست) | `command_model` (هویت، گروه‌های صف، هشدارها، پالت)، `prompt_lint`، `formatApiDetail`، زمان نسبی، `renderLatest`، رگرسیون importهای گم‌شدهٔ Operations/Analytics |
-| `tests/browser_smoke.mjs` (Chrome واقعی، گسترش‌یافته) | ۸ نما، هشدار روی unknown seed، SSE زنده، `Ctrl+K` و فیلتر/Enter پالت، «Use as reference» از گالری، ذخیره/اعمال پریست، کشوی Job از ردیف، اسلایدر مقایسه (مقدار + کیبورد)، لایت‌باکس (زوم/ریست/بستن)، عدم سرریز در ۱۴۴۰ و ۳۹۰، ناوبری پایین موبایل، نبود id تکراری/دکمهٔ بی‌نام |
+| `tests/frontend.test.mjs` (Node، ۲۵ تست) | `command_model` (هویت، گروه‌های صف، هشدارها، پالت)، `prompt_lint`، `formatApiDetail`، زمان نسبی، `renderLatest`، رگرسیون importها، locale/تقویم شمسی، مدل آنبوردینگ و تور (هدف‌ها در `index.html`)، نرمال‌سازی ترجیحات، نسبت کنتراست توکن‌ها و قرارداد `craft.css` |
+| `tests/browser_smoke.mjs` (Chrome واقعی، گسترش‌یافته) | ۸ نما، هشدار روی unknown seed، SSE زنده، `Ctrl+K` و فیلتر/Enter پالت، «Use as reference» از گالری، ذخیره/اعمال پریست، کشوی Job از ردیف، اسلایدر مقایسه (مقدار + کیبورد)، لایت‌باکس (زوم/ریست/بستن)، چک‌لیست آنبوردینگ + بستن/بازگردانی از پالت، Help، تور (شروع/گام بعد/Spotlight/`Esc`)، ترجیحات (فارسی با ارقام فارسی در Jobs، کنتراست/فشردگی/حرکت و persist)، عدم سرریز در ۱۴۴۰ و ۳۹۰، ناوبری پایین موبایل، نبود id تکراری/دکمهٔ بی‌نام، **axe: صفر نقض serious/critical در ۸ نما + Help + پالت + کشوی Job**، zero exceptions |
 | `pytest -q` کامل + doctor + `build_icons --check` + `preview/build.py` | در گزارش نهایی برنچ ثبت شده |
 
 ## محدودیت‌های صادقانه
@@ -272,4 +377,10 @@ dispatcher بررسی می‌کند:
   resolve شود (دکمهٔ Resolve) و هیچ retry خودکاری وجود ندارد.
 - تست‌های Node/مرورگر از mock/fake gateway و دادهٔ seed استفاده می‌کنند و ادعای رفتار
   واقعی ChatGPT نیستند. بررسی چشمی اسکرین‌شات در این محیط انجام نشد (مدل متن‌محور)؛
-  به‌جای آن تست‌های DOM/چیدمان/دسترس‌پذیری خودکار اجرا شدند.
+  به‌جای آن تست‌های DOM/چیدمان/دسترس‌پذیری خودکار (از جمله axe) اجرا شدند.
+- **فاز ۳**: زبان رابط هنوز انگلیسی است؛ انتخاب فارسی فقط **اعداد، تاریخ شمسی و زمان نسبی** را
+  فارسی می‌کند (ترجمهٔ کامل برچسب‌ها/RTL کل رابط انجام نشده). تم روشن (light theme) اضافه نشد؛
+  حالت‌های «کنتراست بالا» و «فشرده» جایگزین آن‌اند. `dir` کل صفحه LTR می‌ماند و فقط محتوای
+  کاربر (`dir="auto"`) جهت خود را می‌گیرد. `axe` فقط روی ۸ نما + Help + پالت + کشوی Job در
+  ۱۴۴۰px اجرا می‌شود؛ دیالوگ‌های Accounts/Login/Add و چیدمان ۳۹۰px با axe جدا تست نشده‌اند.
+  فونت‌ها همچنان محلی‌اند؛ برای فارسی از Vazirmatn موجود در استک استفاده می‌شود.

@@ -15,6 +15,9 @@ import { initCommand } from "./command.js";
 import { initJobDetail } from "./job_detail.js";
 import { initPresets } from "./presets.js";
 import { initLightbox } from "./lightbox.js";
+import { initOnboarding } from "./onboarding.js";
+import { initHelp } from "./help.js";
+import { initPreferences } from "./preferences.js";
 
 // Same rule as hub/accounts.py::_clean_project_url: https chatgpt.com project URL only,
 // no user info, port, query, fragment or whitespace.
@@ -84,6 +87,9 @@ export function initBootstrap() {
   initCommand();
   initPresets();
   initLightbox();
+  initPreferences();
+  initOnboarding();
+  initHelp();
 
   $("loginForm").addEventListener("submit", async (e) => {
       e.preventDefault();

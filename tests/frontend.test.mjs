@@ -5,6 +5,17 @@ import {S} from '../frontend/modules/state.js';
 import {filterJobs, chartHasData, renderLatest, renderJobs, accountCards, identityBlocked, dispatchEnabled} from '../frontend/modules/views.js';
 import {uniqueId, relativeTime} from '../frontend/modules/dom.js';
 import {api, formatApiDetail, extractFieldErrors} from '../frontend/modules/api.js';
+import {
+  formatCompact, formatDate, formatDateTime, formatNumber, getLocale,
+  normalizeLocale, relativeLabel, setLocale,
+} from '../frontend/modules/locale.js';
+import {
+  setupSteps, setupProgress, nextSetupStep, isRequiredStep,
+} from '../frontend/modules/onboarding_model.js';
+import {
+  TOUR_STEPS, tourCount, clampStep, getStep, isLastStep, nextIndex, prevIndex, stepLabel,
+} from '../frontend/modules/tour_model.js';
+import {normalizePreferences} from '../frontend/modules/preferences.js';
 import {lintPrompt, extractOverlayLiterals} from '../frontend/modules/prompt_lint.js';
 import {
   accountBlockCode, queueGroups, queueSummary, deriveAlerts, paletteEntries,
@@ -275,4 +286,177 @@ test('modules import every helper they call (renderOperations regression)',()=>{
   for(const name of ['fmtSec','relativeMinutes','compact','esc','uiIcon','$']){
     assert.ok(domImports(analytics).includes(name),`analytics_view must import ${name}`);
   }
+});
+
+// ---------------------------------------------------------------- Phase 3: craft
+
+test('locale formats numbers and dates for English and Persian',()=>{
+  assert.equal(normalizeLocale('fa'),'fa');
+  assert.equal(normalizeLocale('de'),'en');
+  assert.equal(formatNumber(1234567,{locale:'en'}),'1,234,567');
+  assert.equal(formatNumber(1234,{locale:'fa'}),'۱٬۲۳۴');
+  assert.ok(/^[\u06F0-\u06F9\u066C]+$/.test(formatNumber(1234,{locale:'fa'})));
+  assert.equal(formatCompact(1234,'en'),'1,234');
+  assert.ok(/[\u06F0-\u06F9]/.test(formatCompact(1234,'fa')));
+  assert.ok(formatDate('2026-12-17T12:00:00Z','en').includes('2026'));
+  const faDate=formatDate('2026-12-17T12:00:00Z','fa');
+  assert.ok(/[\u06F0-\u06F9]{4}/.test(faDate));
+  assert.ok(!faDate.includes('2026'),'Persian must use the Jalali year, not Gregorian 2026');
+  assert.ok(formatDateTime('2026-12-17T12:00:00Z','en').includes('2026'));
+  const now=Date.parse('2026-12-01T12:00:00Z');
+  assert.equal(relativeLabel('2026-12-01T11:59:30Z',now,'en'),'just now');
+  assert.equal(relativeLabel('2026-12-01T11:55:00Z',now,'en'),'5m ago');
+  assert.equal(relativeLabel('2026-12-01T09:00:00Z',now,'en'),'3h ago');
+  assert.equal(relativeLabel('2026-11-29T12:00:00Z',now,'en'),'2d ago');
+  assert.equal(relativeLabel('2026-12-01T11:59:30Z',now,'fa'),'همین حالا');
+  const faMin=relativeLabel('2026-12-01T11:55:00Z',now,'fa');
+  assert.ok(faMin.includes('دقیقه پیش')&&/[\u06F0-\u06F9]/.test(faMin));
+  assert.equal(relativeLabel('not-a-date',now,'en'),'—');
+  // Default locale in Node is English; switching is in-memory without storage and restores cleanly.
+  assert.equal(getLocale(),'en');
+  assert.equal(setLocale('fa',{persist:false,notify:false}),'fa');
+  assert.equal(getLocale(),'fa');
+  assert.equal(setLocale('xx',{persist:false,notify:false}),'en');
+});
+
+test('first-run checklist derives steps and progress from live state',()=>{
+  const empty=setupSteps({settings:{gateway_installed:false},accounts:[],jobs:[],presets:[]});
+  assert.equal(empty.length,6);
+  assert.equal(isRequiredStep(empty[0]),true);
+  assert.equal(isRequiredStep(empty[4]),false);
+  let progress=setupProgress(empty);
+  assert.equal(progress.complete,false);
+  assert.equal(progress.requiredDone,0);
+  assert.equal(progress.requiredTotal,4);
+  assert.equal(progress.percent,0);
+  assert.equal(nextSetupStep(empty).id,'gateway');
+  assert.equal(empty[0].action.value,'settings');
+
+  const afterGateway=setupSteps({settings:{gateway_installed:true},accounts:[],jobs:[]});
+  assert.equal(nextSetupStep(afterGateway).id,'account');
+  assert.equal(afterGateway[1].action.value,'add-account');
+
+  const account={id:'a1',name:'Main',runtime:'online',session:'unverified',archived_at:null};
+  const withAccount=setupSteps({settings:{gateway_installed:true},accounts:[account],jobs:[]});
+  assert.equal(nextSetupStep(withAccount).id,'session');
+  assert.equal(withAccount[2].action.value,'open-login');
+  assert.equal(withAccount[2].action.id,'a1');
+
+  // A session flag alone is not enough when the account is archived.
+  const archivedOnly=setupSteps({settings:{gateway_installed:true},accounts:[{id:'x',archived_at:'2026-01-01',session:'connected'}],jobs:[]});
+  assert.equal(archivedOnly[1].done,false);
+  assert.equal(archivedOnly[2].done,false);
+
+  // A completed job counts only when it delivered at least one image.
+  const noImage=setupSteps({settings:{gateway_installed:true},accounts:[account],jobs:[{status:'completed',image_count:0,images:[]}]});
+  assert.equal(noImage[3].done,false);
+  const connected={...account,session:'connected'};
+  const ready=setupSteps({
+    settings:{gateway_installed:true},
+    accounts:[connected],
+    jobs:[{status:'completed',image_count:1,images:[{position:0}]}],
+    presets:[{id:'p1'}],
+  });
+  assert.equal(ready[3].done,true);
+  progress=setupProgress(ready);
+  assert.equal(progress.complete,true);
+  assert.equal(progress.percent,100);
+  assert.equal(progress.requiredDone,4);
+  // Optional preset is done; auto-login is the remaining optional step.
+  assert.equal(nextSetupStep(ready).id,'auto_login');
+  const auto={...connected,auto_login_configured:true};
+  const fully=setupSteps({settings:{gateway_installed:true},accounts:[auto],jobs:[{status:'completed',image_count:2}],presets:[{id:'p1'}]});
+  assert.equal(nextSetupStep(fully),null);
+  assert.equal(setupProgress(fully).done,6);
+});
+
+test('tour steps are complete, navigable and point at real targets in index.html',()=>{
+  const html=fs.readFileSync(new URL('../frontend/index.html',import.meta.url),'utf8');
+  assert.equal(tourCount(),TOUR_STEPS.length);
+  assert.ok(TOUR_STEPS.length>=6);
+  const ids=new Set(TOUR_STEPS.map(s=>s.id));
+  assert.equal(ids.size,TOUR_STEPS.length,'tour step ids must be unique');
+  for(const step of TOUR_STEPS){
+    assert.ok(step.title.length>4&&step.body.length>20,`step ${step.id} needs real copy`);
+    assert.ok(html.includes(`data-page="${step.view}"`),`step ${step.id} references missing view ${step.view}`);
+    const m=step.target.match(/^#([\w-]+)$/);
+    if(m) assert.ok(html.includes(`id="${m[1]}"`),`step ${step.id} target #${m[1]} missing from index.html`);
+    else if(step.target.startsWith('[data-view="')){
+      const v=step.target.match(/data-view="([^"]+)"/)[1];
+      assert.ok(html.includes(`data-view="${v}"`),`step ${step.id} nav target missing`);
+    }
+  }
+  assert.equal(clampStep(-4),0);
+  assert.equal(clampStep(99),TOUR_STEPS.length-1);
+  assert.equal(clampStep('x'),0);
+  assert.equal(getStep(0).id,TOUR_STEPS[0].id);
+  assert.equal(isLastStep(TOUR_STEPS.length-1),true);
+  assert.equal(isLastStep(0),false);
+  assert.equal(nextIndex(0),1);
+  assert.equal(prevIndex(0),0);
+  assert.equal(nextIndex(TOUR_STEPS.length-1),TOUR_STEPS.length-1);
+  assert.equal(stepLabel(2),'Step 3 of 8');
+});
+
+test('command palette exposes tour, help and checklist actions',()=>{
+  const entries=paletteEntries({accounts:[],jobs:[],presets:[]});
+  for(const id of ['ux:open-tour','ux:open-help','ux:show-checklist']){
+    assert.ok(entries.some(e=>e.id===id),`missing palette action ${id}`);
+  }
+  assert.equal(filterPaletteEntries(entries,'tour')[0].id,'ux:open-tour');
+  assert.equal(filterPaletteEntries(entries,'shortcuts')[0].id,'ux:open-help');
+  assert.equal(filterPaletteEntries(entries,'setup')[0].id,'ux:show-checklist');
+});
+
+test('preferences normalize unknown values and keep valid choices',()=>{
+  assert.deepEqual(normalizePreferences({}),{contrast:'standard',density:'comfortable',motion:'system',locale:'en'});
+  assert.deepEqual(normalizePreferences({contrast:'high',density:'compact',motion:'reduce',locale:'fa'}),{contrast:'high',density:'compact',motion:'reduce',locale:'fa'});
+  assert.deepEqual(normalizePreferences({contrast:'neon',density:'tiny',motion:'warp',locale:'de'}),{contrast:'standard',density:'comfortable',motion:'system',locale:'en'});
+});
+
+test('design tokens meet WCAG AA contrast and craft CSS covers motion/contrast/density',()=>{
+  const readCss=name=>fs.readFileSync(new URL(`../frontend/styles/${name}`,import.meta.url),'utf8');
+  const baseCss=readCss('command.css');
+  const craftCss=readCss('craft.css');
+  const token=(css,name)=>{const m=css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`));assert.ok(m,`token --${name} missing`);return m[1];};
+  const lum=hex=>{
+    const h=hex.replace('#','');
+    const parts=[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);
+    const lin=c=>c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4;
+    const [r,g,b]=parts.map(lin);
+    return 0.2126*r+0.7152*g+0.0722*b;
+  };
+  const ratio=(a,b)=>{const [hi,lo]=[lum(a),lum(b)].sort((x,y)=>y-x);return (hi+0.05)/(lo+0.05);};
+  const panel=token(baseCss,'panel'), bg=token(baseCss,'bg');
+  const pairs=[
+    ['txt on panel',token(baseCss,'txt'),panel,7],
+    ['txt on bg',token(baseCss,'txt'),bg,7],
+    ['sub on panel',token(baseCss,'sub'),panel,4.5],
+    ['muted on panel',token(baseCss,'muted'),panel,4.5],
+    ['signal on panel',token(baseCss,'signal'),panel,4.5],
+    ['signal ink on signal',token(baseCss,'signal-ink'),token(baseCss,'signal'),7],
+    ['warning on panel',token(baseCss,'warning'),panel,4.5],
+    ['coral on panel',token(baseCss,'coral'),panel,4.5],
+    ['sky on panel',token(baseCss,'sky'),panel,4.5],
+    ['high-contrast txt on panel',token(craftCss,'txt'),token(craftCss,'panel'),7],
+    ['high-contrast sub on panel',token(craftCss,'sub'),token(craftCss,'panel'),7],
+    ['high-contrast muted on panel',token(craftCss,'muted'),token(craftCss,'panel'),7],
+    ['high-contrast signal on panel',token(craftCss,'signal'),token(craftCss,'panel'),7],
+  ];
+  for(const [label,a,b,min] of pairs){
+    const actual=ratio(a,b);
+    assert.ok(actual>=min,`${label}: ${actual.toFixed(2)} < ${min}`);
+  }
+  for(const needle of [
+    'prefers-reduced-motion','data-motion="reduce"','html[data-contrast="high"]',
+    'prefers-contrast: more','html[data-density="compact"]','::view-transition-old(root)',
+    '::view-transition-new(root)','.tour-target','.onboarding-step','.shortcut-row','pref-grid',
+  ]){
+    assert.ok(craftCss.includes(needle),`craft.css must cover ${needle}`);
+  }
+  const html=fs.readFileSync(new URL('../frontend/index.html',import.meta.url),'utf8');
+  for(const id of ['onboardingCard','tourDialog','helpDialog','a11yAnnouncer','prefContrast','prefDensity','prefMotion','localeSelect']){
+    assert.ok(html.includes(`id="${id}"`),`index.html missing #${id}`);
+  }
+  assert.ok(html.includes('/static/styles/craft.css'));
 });

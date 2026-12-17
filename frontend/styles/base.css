@@ -55,6 +55,7 @@ h1 {
   letter-spacing: -2px;
   margin-bottom: 6px;
 }
+h2,
 h3 {
   font-size: 16px;
   letter-spacing: -0.25px;
@@ -423,7 +424,7 @@ h3 {
   align-items: center;
   margin: 30px 0 14px;
 }
-.section-head h3 {
+.section-head h2 {
   margin: 0;
 }
 .text-button {
@@ -583,7 +584,7 @@ h3 {
   gap: 13px;
   margin-bottom: 28px;
 }
-.panel-title h3 {
+.panel-title h2 {
   margin: 0 0 5px;
 }
 .panel-title small {
@@ -692,7 +693,7 @@ h3 {
   color: #315950;
   line-height: 1.15;
 }
-.preview-empty h3 {
+.preview-empty h2 {
   font-size: 18px;
   margin: 9px 0;
 }
@@ -775,7 +776,7 @@ tr:last-child td {
 .gallery-meta {
   padding: 14px;
 }
-.gallery-meta h3 {
+.gallery-meta h2 {
   font-size: 12px;
   margin: 0 0 8px;
   line-height: 1.5;
@@ -785,7 +786,7 @@ tr:last-child td {
   font-size: 11px;
   color: #758ba4;
 }
-.settings-panel h3 {
+.settings-panel h2 {
   margin-bottom: 14px;
 }
 .settings-panel p {
@@ -848,7 +849,7 @@ code {
   color: #92a8be;
   grid-column: 1/-1;
 }
-.empty h3 {
+.empty h2 {
   margin-bottom: 7px;
 }
 .auth-screen {
@@ -1346,7 +1347,7 @@ textarea:focus-visible {
   align-items: start;
   margin-bottom: 17px;
 }
-.chart-head h3 {
+.chart-head h2 {
   margin: 4px 0 0;
 }
 .legend {

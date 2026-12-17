@@ -152,13 +152,22 @@ The docs above are the current description. Older versioned documents were remov
   handshake in a new script. Capacity claims come only from `scripts/capacity_report.py`
   runs recorded in `docs/MEASUREMENTS_FA.md`; soak/session evidence comes from
   `scripts/soak.py`. Never describe arithmetic from software limits as measured capacity.
-- Styles are `frontend/styles/base.css` + `features.css` (the UI links both); `style.css`
-  remains an aggregating `@import` entry point for compatibility. Tests read `all_css()`.
+- Styles are `frontend/styles/base.css` + `features.css` + `command.css` (Mission Control /
+  Studio Pro layer) + `craft.css` (tokens, contrast/density/motion, onboarding/tour, help,
+  preferences); `index.html` links all four in that order and `style.css` remains an
+  aggregating `@import` entry point for compatibility. Tests read `all_css()`.
 - `frontend/app.js` is only the entrypoint: bootstrap/login/nav/account wiring lives in
   `modules/bootstrap.js`, generation in `modules/generate.js`, gallery/operations/jobs
   toolbars in their own modules, account dialogs in `account_login.js` /
-  `resolve_dialog.js`, and each large view renderer in its own `*_view.js`. Do not grow
-  app.js, accounts.js or views.js back into god files.
+  `resolve_dialog.js`, and each large view renderer in its own `*_view.js`. Mission Control
+  lives in `command.js` + `command_model.js` (+ `job_detail.js`, `compare.js`, `lightbox.js`),
+  Studio Pro in `presets.js` / `prompt_lint.js`, and Phase 3 craft in `onboarding.js` /
+  `onboarding_model.js` / `tour_model.js` / `help.js` / `preferences.js` / `locale.js`. Do not
+  grow app.js, accounts.js or views.js back into god files.
+- `tests/vendor/axe.min.js` (axe-core 4.10.3, MPL-2.0, license alongside) is test-only: never
+  reference it from `frontend/`. `tests/browser_smoke.mjs` injects it and fails on any
+  serious/critical WCAG 2 A/AA violation across the 8 views plus Help, palette and the job
+  drawer; keep the audit green when touching markup.
 - `.github/workflows/ci.yml` runs static checks (ruff real errors, strict mypy for the pure
   modules in `pyproject.toml`, compile, JS syntax, node tests, icons, seal, offline test
   subset), the full suite with a coverage gate, a pip-audit of the runtime lock, and a

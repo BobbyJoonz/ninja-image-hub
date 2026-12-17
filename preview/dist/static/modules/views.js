@@ -9,6 +9,7 @@ import {
   relativeMinutes,
   relativeTime,
   fmtWhen,
+  setCounter,
 } from "./dom.js";
 import { filterJobs } from "./jobs.js";
 import { chartHasData, renderAnalytics } from "./analytics_view.js";
@@ -99,10 +100,10 @@ export function renderAll() {
   $("navAccountCount").textContent = active.length;
   $("accountCount").textContent = active.length;
   $("archivedCount").textContent = archived.length;
-  $("statAccounts").textContent = S.overview.accounts || 0;
-  $("statComplete").textContent = S.overview.completed || 0;
-  $("statJobs").textContent = S.overview.jobs || 0;
-  $("statActive").textContent = S.overview.active || 0;
+  setCounter($("statAccounts"), S.overview.accounts || 0);
+  setCounter($("statComplete"), S.overview.completed || 0);
+  setCounter($("statJobs"), S.overview.jobs || 0);
+  setCounter($("statActive"), S.overview.active || 0);
   $("runtimeBadge").textContent = S.settings.gateway_installed
     ? "● Gateway runtime installed"
     : "● Gateway runtime missing";
@@ -190,7 +191,7 @@ export function accountCards(arr, archived = false, queuedByAccount = {}) {
   if (!arr.length)
     return archived
       ? '<div class="empty"><p>No archived accounts.</p></div>'
-      : `<div class="empty"><h3>No active accounts yet</h3><p>Add an account to create an isolated browser workspace.</p><button class="btn primary" data-action="add">${uiIcon("plus")} Add account</button></div>`;
+      : `<div class="empty"><h2>No active accounts yet</h2><p>Add an account to create an isolated browser workspace.</p><button class="btn primary" data-action="add">${uiIcon("plus")} Add account</button></div>`;
   return arr
     .map((a) => {
       const p = a.plan || null;
@@ -388,7 +389,7 @@ export function renderGallery() {
             <a href="${esc(im.url)}" target="_blank" rel="noopener" data-ux-action="open-lightbox" data-url="${esc(full)}" data-download="${esc(full)}?download=true" data-title="${esc(title)}" data-caption="${esc(`${im.image_width} × ${im.image_height} · ${im.image_format} · ${(im.image_bytes / 1048576).toFixed(2)} MiB`)}"><img alt="${esc(title)}" src="${esc(im.preview_url || im.url)}" loading="lazy" decoding="async" width="640" height="480"></a>
             <div class="gallery-meta">
               <div class="asset-kicker">ORIGINAL · ${esc(im.image_format)} <span>#${esc(im.position + 1)}</span></div>
-              <h3 title="${esc(im.prompt)}">${esc(trunc(im.prompt, 100))}</h3>
+              <h2 title="${esc(im.prompt)}">${esc(trunc(im.prompt, 100))}</h2>
               <p>${im.image_width} × ${im.image_height} · ${(im.image_bytes / 1048576).toFixed(2)} MiB</p>
               <div class="asset-actions gallery-actions">
                 <a class="text-button" href="${esc(im.url)}?download=true">${uiIcon("download")} Download original</a>
@@ -400,7 +401,7 @@ export function renderGallery() {
           </article>`;
         })
         .join("")
-    : '<div class="empty"><h3>Your private image archive</h3><p>Original files and their metadata will appear here after a job finishes.</p><button class="btn secondary" data-go="studio">Create your first image</button></div>';
+    : '<div class="empty"><h2>Your private image archive</h2><p>Original files and their metadata will appear here after a job finishes.</p><button class="btn secondary" data-go="studio">Create your first image</button></div>';
   $("galleryMore").hidden = !S.galleryCursor;
   $("galleryCount").textContent = items.length + " images loaded";
 }

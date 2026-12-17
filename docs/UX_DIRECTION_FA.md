@@ -89,5 +89,11 @@ Ninja Image Hub یک ابزار تک‌اپراتوری است برای تولی
 - [x] `preview/dist` همگام، sprite بدون آیکون گم‌شده، همهٔ تست‌ها سبز، doctor پاس.
 - [x] پوشش API و UI در `docs/UX_MISSION_CONTROL_FA.md` و README.
 
-**وضعیت:** فاز ۱ و ۲ پیاده و تست شده‌اند؛ جزئیات رفتاری/محدودیت‌ها در
+**وضعیت:** فاز ۱، ۲ و ۳ پیاده و تست شده‌اند؛ جزئیات رفتاری/محدودیت‌ها در
 [UX_MISSION_CONTROL_FA.md](UX_MISSION_CONTROL_FA.md).
+
+**فاز ۳ (Craft) — تحقق‌یافته:** `craft.css` (توکن‌ها، کنتراست بالا، فشردگی، کاهش حرکت،
+View Transitions)، `locale.js` (اعداد/تاریخ فارسی با Intl و تقویم شمسی)، چک‌لیست آنبوردینگ
+مبتنی بر وضعیت واقعی + تور ۸ گامی + دیالوگ Help، پنل ترجیحات در Settings، سلسله‌مراتب هدینگ و
+کنتراست AA، و audit خودکار axe-core در `tests/browser_smoke.mjs` (صفر نقض serious/critical).
+ترجمهٔ کامل رابط و تم روشن عمداً در محدوده نبودند (به `UX_MISSION_CONTROL_FA.md` مراجعه کنید).

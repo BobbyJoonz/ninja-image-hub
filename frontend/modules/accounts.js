@@ -10,6 +10,7 @@ import { refreshData, switchView } from "./controller.js";
 import { initLoginDialog, openLoginDialog } from "./account_login.js";
 import { initResolveDialog, openResolveDialog } from "./resolve_dialog.js";
 import { planSummary } from "./account_shared.js";
+import { formatDate, formatDateTime } from "./locale.js";
 
 export { initLoginDialog, openLoginDialog, initResolveDialog, openResolveDialog };
 
@@ -17,8 +18,7 @@ let detailsAccountId = null;
 
 function fmtDay(value) {
   if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString();
+  return formatDate(value);
 }
 
 function detailRow(label, valueHtml) {
@@ -73,8 +73,8 @@ function cooldownDetail(a) {
   const until = new Date(a.cooldown_until);
   if (Number.isNaN(until.getTime())) return esc(String(a.cooldown_until));
   if (until.getTime() > Date.now())
-    return `<span class="chip warn">cooldown active until ${esc(until.toLocaleString())}</span>`;
-  return `<span class="fine-print">expired ${esc(until.toLocaleString())}</span>`;
+    return `<span class="chip warn">cooldown active until ${esc(formatDateTime(until))}</span>`;
+  return `<span class="fine-print">expired ${esc(formatDateTime(until))}</span>`;
 }
 
 function planSourceText(plan) {
