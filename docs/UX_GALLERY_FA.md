@@ -52,6 +52,14 @@
 `account_paused` روی Campaign Lab)؛ Jobهای `unknown` دکمهٔ Resolve دارند و ردیف‌ها با کلیک
 کشوی Job را باز می‌کنند.
 
+ستون STATUS حالا یک `.status-stack` ساخت‌یافته است: پیل وضعیت → دلیل صف (در صورت وجود) →
+تعداد تصاویر → ردیف جداگانهٔ نشان‌ها (`High ✓` و `Q 8.3/10 · fixed` با فاصلهٔ ۶px) → نتیجهٔ
+اپراتور. قبلاً این عناصر inline بودند و در ستون باریک به هم می‌چسبیدند/روی هم می‌افتادند.
+
+![Jobs status before and after](images/ux/jobs-status-before-after.png)
+
+![Jobs status close-up](images/ux/jobs-status-closeup.png)
+
 ![Jobs full page](images/ux/jobs.png)
 
 ![Jobs viewport](images/ux/jobs-viewport.png)
@@ -134,8 +142,14 @@ python D:\AAA\tmp\scripts\make-shot-vendor.py       # fake gateway با ۳ تص�
 # پنل را با DATA_DIR=D:\AAA\tmp\shots-data، GATEWAY_VENDOR_DIR=D:\AAA\tmp\shot-vendor و پورت 8095 اجرا کنید
 python D:\AAA\tmp\scripts\seed-shots.py             # حساب‌ها/Jobها/پریست‌ها/Quality Loop/زمان‌ها
 node D:\AAA\tmp\scripts\take-shots.mjs              # ضبط تصاویر در docs/images/ux
+node D:\AAA\tmp\scripts\crop-status.mjs             # برش ۲x ستون STATUS
+python D:\AAA\tmp\scripts\make-before-after.py      # مقایسهٔ قبل/بعد ستون STATUS
 python D:\AAA\tmp\scripts\make-contact-sheet.py     # بهینه‌سازی + contact sheet
 ```
+
+> پایداری چیدمان در `tests/browser_smoke.mjs` هم به‌صورت خودکار بررسی می‌شود:
+> `overlap audit` هیچ هم‌پوشانی بین pill/chip/badge/buttonها در ۸ نما، دیالوگ‌ها و موبایل
+> نمی‌پذیرد و فاصلهٔ عمودی فرزندان `.status-stack` باید ≥ ۳px باشد.
 
 > این تصاویر برای مستندات و بازبینی بصری‌اند؛ تست‌های خودکار (axe، چیدمان ۱۴۴۰/۳۹۰، جریان‌های
 > تعاملی) در `tests/browser_smoke.mjs` و مستندات در `docs/UX_MISSION_CONTROL_FA.md` هستند.

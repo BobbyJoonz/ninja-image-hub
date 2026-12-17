@@ -460,6 +460,9 @@ textarea[aria-invalid="true"] {
 
 /* chips, pills, badges */
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: #0f1f34;
@@ -467,7 +470,24 @@ textarea[aria-invalid="true"] {
   padding: 4px 9px;
   font-size: 11px;
   font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
   transition: border-color 0.16s var(--ease-out), color 0.16s var(--ease-out), background 0.16s var(--ease-out);
+}
+
+/* Every status pill/chip uses the same centred, baseline-safe box so stacks and rows
+   cannot visually collide. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.25;
+  vertical-align: middle;
+}
+
+.effort-badge {
+  line-height: 1.25;
+  vertical-align: middle;
 }
 
 .chip.good {
@@ -1279,6 +1299,55 @@ textarea[aria-invalid="true"] {
   border-top: 1px solid rgba(28, 46, 71, 0.65);
 }
 
+.jobs-table td[data-label="STATUS"] {
+  vertical-align: top;
+}
+
+/* Structured STATUS cell: pill(s) -> optional queue reason -> image count -> badge row ->
+   resolution. Flex column + fixed gaps replace the old inline flow that let badges
+   touch/overlap in narrow columns. */
+.status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.status-stack > .pill {
+  margin: 0;
+}
+
+.status-stack .job-id {
+  margin-top: 0;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  letter-spacing: 0.1px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.status-stack .queue-reason,
+.status-stack .job-resolution {
+  margin-top: 0;
+}
+
+.status-stack .job-resolution {
+  line-height: 1.5;
+}
+
+.status-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.status-badges .effort-badge,
+.status-badges .chip {
+  margin-top: 0;
+}
+
 .job-prompt {
   color: var(--txt);
   font-size: 12.5px;
@@ -1433,6 +1502,20 @@ dialog.job-drawer[open] {
   flex-wrap: wrap;
 }
 
+#jobDrawerBadges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+#jobDrawerBadges .pill,
+#jobDrawerBadges .effort-badge,
+#jobDrawerBadges .chip {
+  margin-top: 0;
+}
+
 .drawer-title-wrap .drawer-title,
 #jobDrawerTitle {
   margin: 0;
@@ -1564,7 +1647,7 @@ dialog.job-drawer[open] {
 .drawer-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 8px;
   padding: 12px 22px 16px;
   border-top: 1px solid var(--line);
   background: rgba(9, 18, 32, 0.92);
@@ -1603,9 +1686,15 @@ dialog.job-drawer[open] {
 
 .drawer-image-actions {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   padding: 6px;
   flex-wrap: wrap;
+}
+
+.drawer-image-actions .small-action {
+  flex: 1 1 auto;
+  justify-content: center;
+  white-space: nowrap;
 }
 
 /* quality card */
@@ -1841,15 +1930,21 @@ dialog.job-drawer[open] {
 .result-card-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
   padding: 7px;
   border-top: 1px solid var(--line);
+}
+
+.result-card-actions .small-action {
+  flex: 1 1 auto;
+  justify-content: center;
+  white-space: nowrap;
 }
 
 .result-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
 
@@ -2268,6 +2363,7 @@ dialog.preset-dialog {
   margin-top: 4px;
   color: var(--warning);
   font-size: 10.5px;
+  line-height: 1.35;
 }
 
 .identity-block {

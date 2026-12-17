@@ -513,6 +513,103 @@ async function main() {
   await evaluate(`document.documentElement.dataset.motion = 'system'; true`);
   console.log(`axe: ${axeTotal} violation type(s) including overlays`);
 
+  // ---- Layout hygiene: no overlapping chips/pills/buttons, and STATUS stacks keep real
+  // vertical gaps (regression guard for the cramped Jobs status column).
+  await evaluate(`document.documentElement.dataset.motion = 'reduce'; true`);
+  const OVERLAP_CHECK = `(() => {
+    const sels = '.pill, .chip, .effort-badge, .small-action, .btn, .queue-reason, .palette-item, .live-badge, .palette-trigger, .top-badge';
+    const openDialog = document.querySelector('dialog[open]');
+    const scope = openDialog || document;
+    const els = [...scope.querySelectorAll(sels)].filter((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return false;
+      if (getComputedStyle(el).visibility === 'hidden' || getComputedStyle(el).display === 'none') return false;
+      if (el.closest('details:not([open])')) return false;
+      if (el.closest('dialog:not([open])')) return false;
+      if (el.closest('.tour-card')) return false;
+      const style = getComputedStyle(el);
+      if (style.pointerEvents === 'none' && style.position === 'absolute') return false;
+      return true;
+    });
+    const bad = [];
+    for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
+      const a = els[i], b = els[j];
+      if (a.contains(b) || b.contains(a)) continue;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      const ox = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+      const oy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+      if (ox > 1.5 && oy > 1.5) {
+        bad.push({
+          a: (a.className || a.tagName) + ' [' + (a.innerText || '').trim().slice(0, 22) + ']',
+          b: (b.className || b.tagName) + ' [' + (b.innerText || '').trim().slice(0, 22) + ']',
+          ox: Math.round(ox), oy: Math.round(oy),
+        });
+      }
+    }
+    const tight = [];
+    for (const st of document.querySelectorAll('.status-stack')) {
+      const kids = [...st.children].map((k) => ({ r: k.getBoundingClientRect(), t: (k.innerText || '').trim().slice(0, 26) })).filter((x) => x.r.width > 0 && x.r.height > 0);
+      for (let i = 1; i < kids.length; i++) {
+        const gap = kids[i].r.top - kids[i - 1].r.bottom;
+        if (gap < 3) tight.push({ gap: +gap.toFixed(1), row: st.innerText.replace(/\\s+/g, ' ').slice(0, 46) });
+      }
+    }
+    return { checked: els.length, bad: bad.slice(0, 6), tight: tight.slice(0, 4) };
+  })()`;
+  const auditOverlap = async (label) => {
+    const res = await evaluate(OVERLAP_CHECK);
+    if (res.bad.length)
+      fail(`overlapping chips/buttons in ${label}: ${JSON.stringify(res.bad)}`);
+    if (res.tight.length)
+      fail(`cramped status stack in ${label}: ${JSON.stringify(res.tight)}`);
+    return res.checked;
+  };
+  let overlapChecked = 0;
+  for (const view of viewNames) {
+    await evaluate(`document.querySelector('[data-view="${view}"]').click(); true`);
+    await new Promise((r) => setTimeout(r, 350));
+    overlapChecked += await auditOverlap(`desktop ${view}`);
+  }
+  await evaluate(`document.querySelector('[data-view="jobs"]').click(); true`);
+  await new Promise((r) => setTimeout(r, 450));
+  await evaluate(`document.querySelector('#jobsTable tr.job-row[data-job-id]')?.click(); true`);
+  await new Promise((r) => setTimeout(r, 900));
+  await auditOverlap('desktop job drawer');
+  await evaluate(`(() => { const b = document.getElementById('jobDrawerBody'); if (b) b.scrollTop = 520; return true; })()`);
+  await new Promise((r) => setTimeout(r, 350));
+  await auditOverlap('desktop job drawer scrolled');
+  await evaluate(`document.getElementById('jobDrawerClose')?.click(); true`);
+  await new Promise((r) => setTimeout(r, 250));
+  await evaluate(`document.querySelector('[data-view="overview"]').click(); true`);
+  await new Promise((r) => setTimeout(r, 350));
+  await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', {key:'k', ctrlKey:true, bubbles:true})); true`);
+  await new Promise((r) => setTimeout(r, 400));
+  await auditOverlap('command palette');
+  await evaluate(`document.getElementById('commandPalette').close(); true`);
+  await new Promise((r) => setTimeout(r, 200));
+  await evaluate(`document.getElementById('helpOpen').click(); true`);
+  await new Promise((r) => setTimeout(r, 400));
+  await auditOverlap('help dialog');
+  await evaluate(`document.getElementById('helpClose').click(); true`);
+  await new Promise((r) => setTimeout(r, 200));
+  // Mobile pass
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await new Promise((r) => setTimeout(r, 400));
+  for (const view of ["overview", "jobs", "studio", "accounts", "gallery"]) {
+    await evaluate(`document.querySelector('[data-view="${view}"]').click(); true`);
+    await new Promise((r) => setTimeout(r, view === "gallery" ? 1000 : 420));
+    overlapChecked += await auditOverlap(`mobile ${view}`);
+  }
+  await evaluate(`document.querySelector('[data-view="jobs"]').click(); true`);
+  await new Promise((r) => setTimeout(r, 450));
+  await evaluate(`document.querySelector('#jobsTable tr.job-row[data-job-id]')?.click(); true`);
+  await new Promise((r) => setTimeout(r, 900));
+  await auditOverlap('mobile job drawer');
+  await evaluate(`document.getElementById('jobDrawerClose')?.click(); true`);
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await evaluate(`document.documentElement.dataset.motion = 'system'; true`);
+  console.log(`overlap audit: ${overlapChecked} badges/buttons checked, 0 overlaps`);
+
   if (exceptions.length) fail(`uncaught exceptions: ${exceptions.join(" | ")}`);
   if (failures.length) {
     console.error(`${failures.length} browser smoke failure(s)`);

@@ -361,10 +361,16 @@ export function renderJobs() {
           const output = j.image_url
             ? `<a href="${esc(j.image_url)}" target="_blank" rel="noopener">${uiIcon("external")} View ${j.image_count || 1} image(s)</a>`
             : `<span class="job-out-error" title="${esc(j.error || "—")}">${esc(trunc(j.error || "—", 60))}</span>`;
+          const effort = effortBadge(j);
+          const quality = qualityBadge(j);
+          const badgeRow =
+            effort || quality
+              ? `<div class="status-badges">${effort}${quality}</div>`
+              : "";
           return `<tr class="job-row" data-job-id="${esc(j.id)}" tabindex="0" aria-label="Open job ${esc(j.id.slice(0, 8))} details">
             <td data-label="JOB / PROMPT"><div class="job-prompt" title="${esc(j.prompt)}">${esc(trunc(j.prompt, 90))}</div><div class="job-id">${esc(j.id.slice(0, 8))}${j.reference_count ? " · " + j.reference_count + " ref image(s)" : ""}${j.text_overlay ? " · guaranteed text" : ""}</div></td>
             <td data-label="ACCOUNT">${esc(map[j.account_id] || "Deleted account")}</td>
-            <td data-label="STATUS">${statusPill(j.status)}${queueReason}<div class="job-id">${j.image_count || 0}/${j.n || 1} images</div>${resolution}${effortBadge(j)}${qualityBadge(j)}</td>
+            <td data-label="STATUS"><div class="status-stack">${statusPill(j.status)}${queueReason}<div class="job-id">${j.image_count || 0}/${j.n || 1} images</div>${badgeRow}${resolution}</div></td>
             <td data-label="CREATED"><span title="${esc(fmtWhen(j.created_at))}">${esc(relativeTime(j.created_at))}</span><span class="job-time">${esc(fmtWhen(j.created_at))}</span></td>
             <td data-label="OUTPUT">${output}</td>
             <td data-label="ACTION"><div class="job-actions">${action}<button type="button" class="small-action" data-ux-action="open-job" data-job-id="${esc(j.id)}" aria-label="Open details for job ${esc(j.id.slice(0, 8))}">${uiIcon("external")} Details</button></div></td>

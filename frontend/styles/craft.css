@@ -756,8 +756,14 @@ html[data-motion="reduce"] .result-generating .icon {
 .job-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
+  align-items: center;
   justify-content: flex-end;
+}
+
+.job-actions .small-action,
+.job-actions .btn {
+  white-space: nowrap;
 }
 
 .job-out-error {
