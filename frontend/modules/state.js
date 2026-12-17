@@ -23,6 +23,7 @@ export const S = {
   referenceFiles: [],
   optimizeReferences: false,
   health: {},
+  notices: { items: [], unread: 0 },
   presets: [],
   presetMax: 100,
   live: "off",

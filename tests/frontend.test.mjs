@@ -21,6 +21,7 @@ import {
   accountBlockCode, queueGroups, queueSummary, deriveAlerts, paletteEntries,
   filterPaletteEntries, formatAge, VIEWS, REASONS,
 } from '../frontend/modules/command_model.js';
+import {renderOwnerNotices} from '../frontend/modules/notices_ui.js';
 
 const elements=new Map(['latestStatus','latestPreview','jobsTable','jobCount'].map(id=>[id,{textContent:'',innerHTML:''}]));
 globalThis.document={getElementById:id=>elements.get(id)};
@@ -478,4 +479,51 @@ test('design tokens meet WCAG AA contrast and craft CSS covers motion/contrast/d
   assert.ok(html.includes('/static/styles/craft.css'));
   assert.ok(html.includes('/static/styles/darkroom.css'));
   assert.ok(html.includes('BigShoulders-latin.woff2'));
+});
+
+test('owner notices banner renders unread notices and the no-paid-account fallback', () => {
+  const originalDocument = globalThis.document;
+  const box = {hidden: true, innerHTML: ''};
+  const ackBtn = {disabled: false, textContent: '', handler: null, addEventListener(ev, fn) { this.handler = fn; }};
+  const prevNotices = S.notices;
+  const prevHealth = S.health;
+  try {
+    globalThis.document = {
+      getElementById(id) {
+        if (id === 'ownerNotice') return box;
+        if (id === 'ownerNoticeAck') return box.innerHTML ? ackBtn : undefined;
+        return undefined;
+      },
+    };
+    // No durable notice but health says no usable paid account: banner still tells the owner.
+    S.notices = {items: [], unread: 0};
+    S.health = {no_paid_accounts: true};
+    renderOwnerNotices();
+    assert.equal(box.hidden, false);
+    assert.ok(box.innerHTML.includes('اعلان مالک'));
+    assert.ok(box.innerHTML.includes('هیچ اکانت'));
+    assert.ok(box.innerHTML.includes('ownerNoticeAck'));
+
+    // Unread durable notices are rendered with their text; ack button wires its handler.
+    S.health = {no_paid_accounts: false};
+    S.notices = {items: [
+      {id: 'n1', kind: 'free_accounts_removed', message: 'اکانت‌های فری حذف شدند: X', acknowledged_at: null},
+    ], unread: 1};
+    renderOwnerNotices();
+    assert.equal(box.hidden, false);
+    assert.ok(box.innerHTML.includes('اکانت‌های فری حذف شدند'));
+    assert.equal(typeof ackBtn.handler, 'function');
+    assert.equal(ackBtn.disabled, false);
+
+    // Acknowledged notices + a paid account hide the banner.
+    S.notices = {items: [{id: 'n1', kind: 'free_accounts_removed', message: 'm', acknowledged_at: '2026-12-17T00:00:00Z'}], unread: 0};
+    S.health = {no_paid_accounts: false};
+    renderOwnerNotices();
+    assert.equal(box.hidden, true);
+    assert.equal(box.innerHTML, '');
+  } finally {
+    S.notices = prevNotices;
+    S.health = prevHealth;
+    globalThis.document = originalDocument;
+  }
 });

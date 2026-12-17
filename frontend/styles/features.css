@@ -867,3 +867,38 @@ body.booting .stat-value {
   margin-top: 3px;
   line-height: 1.5;
 }
+/* Owner notice banner (no usable paid account / Free accounts auto-removed). */
+.owner-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 0 18px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  border: 1px solid #7a2b2b;
+  background: #3a1a1a;
+  color: #ffd6d6;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.owner-notice[hidden] {
+  display: none;
+}
+.owner-notice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.owner-notice-text strong {
+  color: #fff0f0;
+}
+.owner-notice .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .owner-notice {
+    flex-direction: column;
+  }
+}

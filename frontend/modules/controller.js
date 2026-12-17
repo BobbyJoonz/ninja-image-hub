@@ -134,6 +134,7 @@ const REFRESH_ENDPOINTS = [
   ["queue", "/api/queue"],
   ["control", "/api/control"],
   ["health", "/api/health"],
+  ["notices", "/api/notices"],
 ];
 export function refreshData(showToast = false) {
   if (pendingRefresh) return pendingRefresh;

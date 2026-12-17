@@ -15,6 +15,7 @@ import { filterJobs } from "./jobs.js";
 import { chartHasData, renderAnalytics } from "./analytics_view.js";
 import { renderOperations } from "./operations_view.js";
 import { renderLatest } from "./latest_view.js";
+import { renderOwnerNotices } from "./notices_ui.js";
 
 export { chartHasData, renderAnalytics, renderOperations, renderLatest };
 
@@ -121,6 +122,7 @@ export function renderAll() {
   $("runtimeNotice").textContent = S.settings.gateway_installed
     ? ""
     : "The image gateway is not installed yet. You can still explore the panel and add accounts. Run the one-time gateway preparation command in Settings before using Login or Generate.";
+  renderOwnerNotices();
     const queuedByAccount = {};
   for (const job of S.jobs || []) {
     if (job.status === "queued")
