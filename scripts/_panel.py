@@ -88,8 +88,11 @@ class Panel:
     def health(self):
         return self.client.get("/api/health").json()
 
-    def jobs(self, limit=200):
-        return self.get_json(f"/api/jobs?limit={int(limit)}")
+    def jobs(self, limit=200, offset=0, status=""):
+        query = f"/api/jobs?limit={int(limit)}&offset={int(offset)}"
+        if status:
+            query += f"&status={status}"
+        return self.get_json(query)
 
     def queue(self):
         return self.get_json("/api/queue")

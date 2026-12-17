@@ -10,7 +10,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Node.js](https://img.shields.io/badge/node-22%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/wal.html)
-[![Tests](https://img.shields.io/badge/tests-482%20passed%20%C2%B7%202%20skipped-2ea043)](#verification)
+[![Tests](https://img.shields.io/badge/tests-495%20passed%20%C2%B7%202%20skipped-2ea043)](#verification)
 [![Accounts](https://img.shields.io/badge/accounts-1%20to%2016-8957e5)](#multi-account-model)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20windows-6e7681)](#quick-start)
@@ -102,8 +102,9 @@ HTTP 5xx into `unknown`. Page-load/login/composer-upload/validation failures and
 provider refusals or "generation failed" turns become `failed` with the real kind and message
 ("nothing was delivered; safe to re-submit"), while only genuinely ambiguous outcomes
 (`timeout`, `server_error`, empty kind) stay `unknown`. `scripts/resolve_unknown.py` lists
-those unresolved jobs and applies an operator verdict (dry-run by default, `--yes` to write),
-and a resolution now releases the job's reference workspace. `doctor.py` also checks that
+those unresolved jobs (walking every `unknown` page, not only the newest 200) and applies an
+operator verdict (dry-run by default, `--yes` to write), and a resolution now releases the
+job's reference workspace. `doctor.py` also checks that
 each worker workspace still carries the prompt-insert patch and that running workers received
 `RENDER_WAIT_SEC`, so a gateway upgrade cannot silently disable the optimisations.
 
@@ -448,14 +449,14 @@ All of these are **live** unless marked *restart*. Every change requires admin s
 |---|---|---|
 | `python scripts/bootstrap.py` | — | Create `.env` with unique secrets once; refuses to overwrite an existing one |
 | `python scripts/doctor.py` | `--json` | Pre-flight checklist: Python/Node/Chrome, packages, secrets, JS MIME, data dir, WAL, gateway + browser binaries, RAM budget, ports, Linux display/libraries/fonts. Exit `0` = ready, `1` = at least one FAIL with the fixing command |
-| `python scripts/prepare_gateway.py` | `--yes`, `--skip-browsers` | Complete gateway install: lockfile refusal, pinned revision, `npm ci`, `npx playwright install chromium`, `npx patchright install chrome`. Falls back to a `codeload.github.com` tarball when GitHub is blocked, and tolerates a geo-blocked browser CDN when system Chrome exists |
+| `python scripts/prepare_gateway.py` | `--yes`, `--skip-browsers`, `--revision` | Complete gateway install: lockfile refusal, **pinned upstream `v2.16.11` with verified commit** (default; upstream HEAD drift breaks DOM-patch anchors), `npm ci`, `npx playwright install chromium`, `npx patchright install chrome`. Falls back to the pinned `codeload.github.com` tarball when GitHub is blocked, tolerates a geo-blocked browser CDN when system Chrome exists, and resolves Windows `npm`/`npx` shims. `--revision` is a deliberate upgrade after the patch tests pass |
 | `python scripts/build_icons.py` | `--check` | Regenerates the bundled Lucide icon sprite (`frontend/icons/sprite.svg`, ISC) and the Darkroom favicon from a pinned version; `--check` verifies every icon the UI references |
 | `python scripts/selftest.py` | `--panel`, `--password`, `--timeout`, `--json` | Read-only live readiness check: panel health, gateway, disk, paid+fresh plan per active account, connected session for online workers, no identity block, usable account, open owner notices, gallery API |
 | `python scripts/audit_integrity.py` | `--data-dir`, `--db`, `--json`, `--strict` | Read-only DB/file audit: missing gallery files, orphan image rows and duplicate ports are FAIL; historical jobs of removed accounts, unknown jobs and orphan files are WARN |
-| `python scripts/seed_demo.py` | `--panel`, `--password`, `--vendor`, `--out` | Browser-e2e seed: fake gateway, one completed job, one `unknown` job, connected account; never talks to ChatGPT |
+| `python scripts/seed_demo.py` | `--panel`, `--password`, `--vendor`, `--out` | Browser-e2e seed: fake gateway answering `/login/plan` + `/login/settings` as a signed-in Plus member, explicit plan probe, one completed job, one `unknown` job, connected account; never talks to ChatGPT |
 | `python scripts/backup.py` | `create`, `verify`, `restore` | WAL-safe SQLite snapshot + originals + per-account sessions + `.env`; `verify` re-hashes every file; `restore` requires an empty target or `--force` |
 | `python scripts/watch.py` | `--once`, `--interval`, `--webhook` | Alerts on unresolved unknown jobs, low disk, queue stalls and an unreachable panel; de-duplicated via a state file; JSON webhook payload |
-| `python scripts/resolve_unknown.py` | `--match`, `--older-than-hours`, `--resolution`, `--yes` | Lists unresolved `unknown` jobs and records an operator verdict through the one-shot resolve endpoint; read-only unless `--yes`; never re-submits upstream; resolving releases the job's reference workspace |
+| `python scripts/resolve_unknown.py` | `--match`, `--older-than-hours`, `--resolution`, `--yes` | Lists unresolved `unknown` jobs across **all pages** (`/api/jobs?status=unknown&offset=...`, not only the newest 200) and records an operator verdict through the one-shot resolve endpoint; read-only unless `--yes`; never re-submits upstream; resolving releases the job's reference workspace |
 | `python scripts/capacity_report.py` | `--submit --yes`, `--accounts`, `--out` | Read-only capacity snapshot by default; with `--submit` measures real wall time, queue wait, generation p50/p95 and sustained images/hour against a real panel; `--out` saves the JSON evidence |
 | `python scripts/soak.py` | `--hours`, `--interval`, `--submit --yes --jobs` | 48h monitor: health/session/queue CSV every interval; optional quota-capped real probe jobs; never auto-retries |
 | `python scripts/serve_preview.py` | `--host`, `--port` | Serves `preview/dist` with correct MIME types (the sample-data preview) |
@@ -511,7 +512,7 @@ All of these are **live** unless marked *restart*. Every change requires admin s
 | `DELETE /api/uploads/{id}` | CSRF | Drop an unused upload (409 while a queued/running job uses it) |
 | `POST /v1/uploads` | Bearer | Same upload for agent automation |
 | `POST /api/generate` | CSRF | `{account_id, prompt, aspect_ratio, quality_preference, n, upload_id?, idempotency_key?}` → `202` |
-| `GET /api/jobs?limit=` | admin | Recent jobs (≤ 200) with image metadata |
+| `GET /api/jobs?limit=&offset=&status=` | admin | Newest-first page of jobs (limit 1–200, optional `status` filter) with image metadata |
 | `GET /api/jobs/{id}` | admin | One job with all outputs |
 | `DELETE /api/jobs/{id}` | CSRF | Cancel queued / delete settled job |
 | `POST /api/jobs/{id}/resolve` | CSRF | `{resolution: "delivered_manually" \| "not_delivered" \| "abandoned", note?}` — one-shot reconciliation of an `unknown` job; never retries upstream |
@@ -607,7 +608,7 @@ Guardrails:
 ## Verification
 
 ```bash
-python -m pytest -q --cov=hub --cov-fail-under=83   # 482 passed, 2 skipped, coverage 86.78%
+python -m pytest -q --cov=hub --cov-fail-under=83   # 495 passed, 2 skipped, coverage 86.94%
 node --test tests/frontend.test.mjs                 # 26 passed
 node --check frontend/app.js                        # + all modules + preview/demo.js
 node tests/browser_smoke.mjs                        # headless: 8 views, contact sheet + develop signature, axe 0, overlap 0

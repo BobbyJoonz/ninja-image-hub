@@ -163,7 +163,9 @@ def evaluate(health, accounts, notices=None, gallery_ok=None):
         add("WARN", "queue", f"{queued} queued job(s) waiting")
     else:
         add("PASS", "queue", "queue empty")
-    unknown = int(health.get("unknown") or 0)
+    # Resolved unknown jobs stay status="unknown" (the resolve endpoint never rewrites
+    # status); operator action is only needed for still-unresolved ones.
+    unknown = int(health.get("unresolved_unknown", health.get("unknown")) or 0)
     if unknown:
         add("WARN", "unknown_jobs", f"{unknown} unresolved unknown job(s) need operator reconciliation")
     else:

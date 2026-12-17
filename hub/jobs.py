@@ -445,18 +445,37 @@ def resolve_job(ctx, job_id: str, body: ResolveBody):
     return ctx.job_detail(job_id)
 
 
-def list_jobs(ctx, limit: int = 100):
+JOB_STATUSES = (
+    "queued",
+    "running",
+    "completed",
+    "partial",
+    "failed",
+    "unknown",
+    "rate_limited",
+    "canceled",
+)
+
+
+def list_jobs(ctx, limit: int = 100, offset: int = 0, status: str = ""):
+    """Newest-first job page (limit 1..200, optional status filter).
+
+    ``offset`` + ``status`` let operator tools (resolve_unknown.py) walk every unknown job
+    instead of silently seeing only the newest 200 rows.
+    """
+    status = (status or "").strip().lower()
+    if status and status not in JOB_STATUSES:
+        raise HTTPException(422, f"Unknown job status: {status}")
+    stmt = select(ctx.jobs)
+    if status:
+        stmt = stmt.where(ctx.jobs.c.status == status)
+    stmt = (
+        stmt.order_by(ctx.jobs.c.created_at.desc(), ctx.jobs.c.id.desc())
+        .limit(min(max(int(limit), 1), 200))
+        .offset(max(int(offset), 0))
+    )
     with ctx.engine.connect() as conn:
-        rows = [
-            dict(r)
-            for r in conn.execute(
-                select(ctx.jobs)
-                .order_by(ctx.jobs.c.created_at.desc())
-                .limit(min(max(limit, 1), 200))
-            )
-            .mappings()
-            .all()
-        ]
+        rows = [dict(r) for r in conn.execute(stmt).mappings().all()]
         ids = [r["id"] for r in rows]
         grouped = defaultdict(list)
         if ids:

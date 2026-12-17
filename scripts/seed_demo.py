@@ -67,7 +67,12 @@ def main(argv=None):
                 account = accounts[0]
             else:
                 account = panel.post_json(
-                    "/api/accounts", {"name": "Browser Demo", "autostart": False}
+                    "/api/accounts",
+                    {
+                        "name": "Browser Demo",
+                        "email_label": "demo@example.test",
+                        "autostart": False,
+                    },
                 )
             # Restart the worker so a re-seed starts with a fresh fake-gateway response
             # sequence and never reuses stale per-process call counters.
@@ -87,6 +92,23 @@ def main(argv=None):
             else:
                 raise RuntimeError(f"worker did not become online: {state}")
             summary["account"] = {"id": account["id"], "name": account["name"]}
+
+            # Since v0.19 a fresh account starts with an unknown plan and the real panel
+            # gate (v0.20: TTL + Settings-confirmed Free) only dispatches for a confirmed
+            # paid plan. The fake gateway answers /login/plan + /login/settings like a
+            # signed-in Plus member; trigger the real probe explicitly so the seed is
+            # deterministic (the session-connected refresh may race it).
+            plan = panel.get_json(f"/api/accounts/{account['id']}/plan")
+            state = [a for a in panel.get_json("/api/accounts") if a["id"] == account["id"]][0]
+            if state.get("plan_status") != "paid":
+                raise RuntimeError(
+                    f"seeded account plan is not paid after probe: {state.get('plan_status')} "
+                    f"(probe returned {plan.get('plan') if isinstance(plan, dict) else plan})"
+                )
+            summary["plan"] = {
+                "plan": state.get("plan_label"),
+                "status": state.get("plan_status"),
+            }
 
             ok = panel.post_json(
                 "/api/generate",

@@ -606,3 +606,72 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 - مسیر fast-fail «پاسخ متنی → Edit» و fallback مودال لاگین هنوز در تست زنده trigger نشده‌اند.
 - `C:` توسط Chrome کاربر دوباره پر می‌شود؛ نیاز به پایش/تمیزکاری دوره‌ای.
 - `pip-audit`/CI گیت‌هاب در این دور اجرا/مشاهده نشد.
+
+## v0.21.0 — تثبیت CI (pin دروازه + seed پلن paid)، بک‌لاگ ۱۰۲ unknown، صفحه‌بندی ابزار و شروع soak
+
+### یافته‌ها (2026-12-18)
+- remote `main` با کار هم‌زمان UX جلو رفته بود (`07aa7fb` سپس `f34983d`)؛ local fast-forward شد.
+- `vendor/` محلی خالی بود و پنل `gateway_installed=false`؛ vendor **pristine** از tag `v2.16.11`
+  (commit `40dca726992f3d2d91cef175620e4c4c52f3a63f`) با `npm ci` (۱۲۴ پکیج) بازنصب شد؛
+  `doctor` → `[PASS] gateway revision` و تنها هشدار RAM میزبان؛ ۲۸/۲۸ پچ روی درخت پاک اعمال می‌شوند
+  و ۱۷/۱۷ patch tests سبزند. ویرایش محلی قبلی `chatgpt.js` (از v0.20) دیگر در vendor نیست و رفتار
+  مالکیت خروجی از `ninja:reference-output-scope` می‌آید.
+- **هر دو run از CI نسخهٔ v0.20.0 قرمز بود:**
+  * `full-suite`: `prepare_gateway.py` شاخهٔ `main` بالا (2.18.0، `a15c8cc`) را clone می‌کرد؛ چهار
+    anchor پچ (`refine_no_stale`، `reference_output_scope`، `single_image_turn`، `ready_image`) در
+    2.17/2.18 تغییر کرده بودند → **۱۴ تست fail**.
+  * `browser`: `seed_demo.py` اکانت با پلن `unknown` می‌ساخت و fake gateway به `/login/plan` و
+    `/login/settings` پاسخ generic `{"ok":true}` می‌داد؛ گیت واقعی «فقط paid» هیچ Jobی dispatch نمی‌کرد
+    → seed در ۹۰ ثانیه timeout می‌خورد.
+
+### فاز A — زنجیرهٔ تأمین دروازه (pin + نصب قابل‌تکرار)
+- `scripts/prepare_gateway.py`: `PINNED_TAG = "v2.16.11"`، `PINNED_COMMIT = "40dca726992f3d2d91cef175620e4c4c52f3a63f"`؛
+  clone با `--branch v2.16.11 --depth 1` و **تأیید sha** (عدم تطابق → پاک‌سازی و abort)؛ tarball
+  fallback دقیقاً از commit؛ `--revision`/`GATEWAY_REVISION` برای ارتقای آگاهانه؛ `_exe()` برای
+  resolve کردن `npm`/`npx` روی ویندوز (رفع `FileNotFoundError`).
+- تست‌ها: `tests/test_gateway_pin.py` (۵ تست: ثابت‌ها، tarball pin، نصب tag + تأیید commit، override،
+  mismatch abort).
+- نتیجه: `vendor/PINNED_COMMIT.txt = 40dca726…`؛ doctor فقط هشدار RAM؛ patch tests ۱۷/۱۷.
+
+### فاز B — seed مرورگر CI با پلن paid واقعی
+- `scripts/fake_gateway.py`: پاسخ `/login/plan` (entitlement `chatgptplusplan` + session user) و
+  `/login/settings` (صفحهٔ Settings با Plan/Plus و workspaceId=personal).
+- `scripts/seed_demo.py`: اکانت با `email_label=demo@example.test`؛ پس از online/connected،
+  `GET /api/accounts/{id}/plan` صدا زده می‌شود و `plan_status == "paid"` assert می‌شود؛ سپس Jobها.
+- تأیید زندهٔ محلی: پنل تازهٔ موقت (DATA_DIR جدا، پورت 8097، fake vendor) + `seed_demo.py` →
+  `plan: plus/paid`، `ok_job: completed (1 image)`، `unknown_job: unknown`، exit 0.
+- تست‌ها: `tests/test_ci_seed.py` (۳ تست: پاسخ probeها، مسیر unknown→probe→paid→Job کامل،
+  شمارنده‌های health).
+
+### فاز C — بک‌لاگ unknown، صفحه‌بندی ابزار، soak و انتشار
+- **باگ ابزار:** `resolve_unknown.py` فقط `panel.jobs(limit=200)` می‌گرفت؛ از ۱۰۲ unknown حل‌نشده فقط
+  ۳۶ مورد (۲۰۰ ردیف جدید) دیده می‌شد و ۶۶ مورد قدیمی‌تر پشت صفحه پنهان بود.
+  رفع: `/api/jobs` حالا `limit` (۱..۲۰۰)، `offset` و فیلتر `status` اعتبارسنجی‌شده دارد؛
+  `resolve_unknown.py` همهٔ صفحه‌های `status=unknown` را می‌پیماید (dedupe)؛ `selftest.py` برای
+  هشدار اقدام اپراتور `unresolved_unknown` را می‌شمارد (نه کل `unknown` تاریخی).
+  تست‌ها: `tests/test_unknown_backlog.py` (۵ تست).
+- **پاک‌سازی بک‌لاگ:** ۱۰۲ Job `unknown` (همگی متعلق به دو اکانت Free حذف‌شده؛ ۶۹+۳۳) با
+  `resolve_unknown.py --resolution abandoned --note "Historical job of a removed Free account; outcome
+  not verifiable (audited backlog cleanup 2026-12-18)" --yes` یک‌بار و audit‌شده reconcile شدند
+  (۳۶ + ۶۶). هیچ‌چیز upstream دوباره ارسال نشد؛ تصاویر گالری حفظ شد؛ طبق invariant وضعیت `unknown`
+  بازنویسی نشد. الان `unresolved_unknown=0` و `unknown=102` تاریخی است.
+- **soak ۲۴ ساعته (در حال اجرا):** `scripts/soak.py --hours 24 --interval 300 --submit --yes --jobs 3
+  --out data/soak/soak.csv --summary data/soak/summary.json` به‌صورت detached (PID 48588).
+  سه Job probe (`f6ea173f`، `85a3e54e`، `f0535257`) همگی `completed` با ۱ تصویر؛ CSV در
+  `data/soak/soak.csv` هر ۵ دقیقه یک ردیف می‌گیرد. **در زمان گزارش کامل نشده** (۲۴h لازم است).
+- **وضعیت زنده:** پنل با کد جدید و vendor pin‌شده بالا؛ worker پس از restart در ۱۵ ثانیه `connected`؛
+  `gateway_installed=true`؛ `plan=paid`؛ `unresolved_unknown=0`.
+  * `selftest.py`: **۱۵ PASS، ۰ WARN، ۰ FAIL**.
+  * `audit_integrity.py`: **۱۱ PASS، ۱ WARN (فقط ۵۶۳ Job تاریخچهٔ اکانت‌های حذف‌شده)، ۰ FAIL**.
+- **تست/پوشش/انتشار:** `495 passed, 2 skipped`، coverage **86.94٪** (گیت ۸۳٪)؛ ۱۳ تست جدید
+  (۵ pin + ۳ CI seed + ۵ بک‌لاگ/صفحه‌بندی) از ۴۸۲ → ۴۹۵؛ ruff پاک؛ seal جدید؛ نسخه `0.21.0`؛
+  commit و push به `main`.
+
+### نکات صادقانه
+- CI این commit: `__CI_LINE__`
+- soak ۲۴h کامل نشده؛ فقط سه probe واقعی (هر سه موفق) تا این لحظه اجرا شده و مانیتور در حال نوشتن CSV است.
+- در اجرای اول full-suite بعد از تغییرات، یک تست (`test_in_memory_sqlite_is_usable`) به‌صورت گذرا زیر
+  بار fail شد؛ به‌تنهایی pass است و اجرای کامل نهایی (همین اعداد) سبز شد — به‌عنوان نوسان منابع میزبان
+  ثبت می‌شود.
+- RAM میزبان همچنان هشدار محیطی doctor است؛ فقط یک اکانت Plus فعال است (مقیاس ۱۰ اکانتی آزموده نشده).
+- تاریخچهٔ ۵۶۳ Job اکانت‌های حذف‌شده طبق سیاست حفظ می‌شود (WARN عمدی audit).

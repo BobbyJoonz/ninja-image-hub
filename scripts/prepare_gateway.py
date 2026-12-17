@@ -17,6 +17,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor" / "gpt-web-gateway"
 UPSTREAM = "https://github.com/stufently/gpt-web-gateway.git"
+# The Hub's DOM patches are literal anchors against this upstream revision (the same
+# revision the host vendor is pinned to, see vendor/PINNED_COMMIT.txt). Installing
+# upstream HEAD silently breaks anchors whenever upstream ships a new release (CI proved
+# it: 2.18.0 drifted 4 anchors, 14 tests failed). Default to the known-good tag and verify
+# the commit; an explicit --revision overrides it for a deliberate upgrade, after the
+# upgrade has been validated against the patch tests.
+PINNED_TAG = "v2.16.11"
+PINNED_COMMIT = "40dca726992f3d2d91cef175620e4c4c52f3a63f"
 BROWSER_STEPS = (
     ["npx", "--yes", "playwright", "install", "chromium"],
     ["npx", "--yes", "patchright", "install", "chrome"],
@@ -47,15 +55,19 @@ def run(command, cwd=None):
     subprocess.run(command, cwd=cwd, check=True)
 
 
-def install_from_tarball():
-    """Download refs/heads/main from codeload when git://github.com is unreachable."""
+def _exe(name):
+    """Resolve a command on PATH (Windows cannot spawn ``npm``/``npx`` shims directly)."""
+    return shutil.which(name) or name
+
+
+def install_from_tarball(ref=None):
+    """Download a tag/commit from codeload when git://github.com is unreachable."""
     import tarfile
     import tempfile
     import urllib.request
 
-    url = (
-        "https://codeload.github.com/stufently/gpt-web-gateway/tar.gz/refs/heads/main"
-    )
+    ref = ref or PINNED_COMMIT
+    url = f"https://codeload.github.com/stufently/gpt-web-gateway/tar.gz/{ref}"
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "gateway.tar.gz"
         print("+ download", url, flush=True)
@@ -66,8 +78,10 @@ def install_from_tarball():
         if len(roots) != 1:
             sys.exit("Unexpected tarball layout; review it manually and install by hand.")
         shutil.copytree(roots[0], VENDOR, dirs_exist_ok=True)
+    if ref == PINNED_COMMIT:
+        return PINNED_COMMIT
     return (
-        "tarball refs/heads/main "
+        f"tarball {ref} "
         f"(github.com blocked; fetched {datetime.now(timezone.utc).isoformat(timespec='seconds')})"
     )
 
@@ -76,7 +90,7 @@ def already_installed(vendor):
     return (vendor / "src" / "server.js").exists() and (vendor / "node_modules").is_dir()
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--yes",
@@ -88,7 +102,24 @@ def main():
         action="store_true",
         help="only install Node dependencies (browser binaries must be installed manually)",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--revision",
+        default=os.getenv("GATEWAY_REVISION", ""),
+        help=(
+            f"upstream tag or commit to install (default: {PINNED_TAG} / {PINNED_COMMIT[:12]}); "
+            "upgrade only after the patch tests pass against it"
+        ),
+    )
+    args = parser.parse_args(argv)
+    revision_requested = (args.revision or "").strip()
+    if revision_requested:
+        clone_ref = ["--branch", revision_requested]
+        tarball_ref = revision_requested
+        expected_commit = ""
+    else:
+        clone_ref = ["--branch", PINNED_TAG]
+        tarball_ref = PINNED_COMMIT
+        expected_commit = PINNED_COMMIT
 
     if not (shutil.which("git") and shutil.which("npm") and shutil.which("node")):
         sys.exit("Git, Node.js >=22, and npm must be available on PATH.")
@@ -110,6 +141,10 @@ def main():
         "and the OpenAI Terms of Use before proceeding."
     )
     print("Upstream:", UPSTREAM)
+    if revision_requested:
+        print(f"Revision override: {revision_requested} (validate the patch tests before using it).")
+    else:
+        print(f"Pinned upstream: {PINNED_TAG} ({PINNED_COMMIT})")
     print("This is NOT an official OpenAI product; UI automation may lead to account suspension.")
     if not args.yes:
         choice = input("Type INSTALL to proceed: ").strip()
@@ -118,15 +153,21 @@ def main():
 
     revision = ""
     try:
-        run(["git", "clone", "--depth", "1", UPSTREAM, str(VENDOR)])
+        run(["git", "clone", "--depth", "1", *clone_ref, UPSTREAM, str(VENDOR)])
         revision = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=VENDOR, text=True
         ).strip()
+        if expected_commit and revision != expected_commit:
+            shutil.rmtree(VENDOR, ignore_errors=True)
+            sys.exit(
+                f"Upstream {PINNED_TAG} resolved to {revision}, expected {expected_commit}; "
+                "refusing to install an unverified gateway revision."
+            )
     except subprocess.CalledProcessError:
         # github.com:443 is blocked on some networks while codeload/npm still work, so
         # fall back to the source tarball instead of leaving the user with no gateway.
         print("git clone failed; falling back to the codeload tarball ...")
-        revision = install_from_tarball()
+        revision = install_from_tarball(tarball_ref)
 
     pin = ROOT / "vendor" / "PINNED_COMMIT.txt"
     pin.parent.mkdir(parents=True, exist_ok=True)
@@ -138,7 +179,7 @@ def main():
             "Upstream has no package-lock.json; refusing npm install with unverified "
             "dependency resolution. Review upstream and pin a commit that has a lockfile."
         )
-    run(["npm", "ci"], cwd=VENDOR)
+    run([_exe("npm"), "ci"], cwd=VENDOR)
 
     if args.skip_browsers:
         print("Skipped browser binaries (--skip-browsers).")
@@ -146,7 +187,7 @@ def main():
         browser_failure = None
         for step in BROWSER_STEPS:
             try:
-                run(step, cwd=VENDOR)
+                run([_exe("npx"), *step[1:]], cwd=VENDOR)
             except subprocess.CalledProcessError as exc:
                 browser_failure = exc
                 print("browser download failed:", step[2] if len(step) > 2 else step)

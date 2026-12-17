@@ -59,6 +59,31 @@ def filter_unknown(jobs, match="", older_than_hours=0, ids=None, now=None):
     return selected
 
 
+def collect_unknown(panel, page_size=200):
+    """Every unresolved-unknown candidate across pages.
+
+    The panel returns at most 200 rows per page; a single ``limit=200`` call silently
+    missed older unknowns (2026-12-18: 102 unresolved, only 36 in the newest 200 rows).
+    Walk ``status=unknown`` pages until a short page, de-duplicating by id.
+    """
+    rows = []
+    seen = set()
+    offset = 0
+    while True:
+        page = panel.jobs(limit=page_size, offset=offset, status="unknown")
+        if not page:
+            break
+        for job in page:
+            job_id = job.get("id")
+            if job_id and job_id not in seen:
+                seen.add(job_id)
+                rows.append(job)
+        if len(page) < page_size:
+            break
+        offset += page_size
+    return rows
+
+
 def describe(job):
     return {
         "id": job.get("id"),
@@ -101,7 +126,7 @@ def main():
     try:
         with Panel(args.panel, password) as panel:
             panel.login()
-            jobs = panel.jobs(limit=200)
+            jobs = collect_unknown(panel)
             selected = filter_unknown(
                 jobs,
                 match=args.match,

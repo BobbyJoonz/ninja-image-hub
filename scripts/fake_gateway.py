@@ -23,6 +23,49 @@ DEFAULT_RESPONSE = {
     },
 }
 
+# A signed-in Plus account for the fake gateway's plan/settings probes. Since v0.19 the
+# panel only dispatches for a confirmed paid plan (and v0.20 requires Settings
+# confirmation + a fresh probe), so a fresh browser-e2e panel needs a fake account whose
+# probe answers like a real Plus member. Never talks to ChatGPT.
+DEMO_PLAN_PAYLOAD = {
+    "me": {"status": 200, "body": {"id": "demo-user", "email": "demo@example.test"}},
+    "check": {
+        "status": 200,
+        "body": {
+            "accounts": {
+                "default": {
+                    "account": {
+                        "plan_type": "plus",
+                        "plan_display_name": "Plus",
+                        "structure": "personal",
+                        "has_previously_paid_subscription": False,
+                    },
+                    "entitlement": {
+                        "subscription_plan": "chatgptplusplan",
+                        "has_active_subscription": True,
+                    },
+                }
+            }
+        },
+    },
+    "session": {
+        "status": 200,
+        "expires": "2027-03-17T00:00:00.000Z",
+        "user": {"id": "demo-user", "email": "demo@example.test"},
+    },
+}
+DEMO_SETTINGS_PAYLOAD = {
+    "page": {
+        "workspaceId": "personal",
+        "url": "https://chatgpt.com/settings/account",
+        "title": "Settings",
+        "text": (
+            "Plan\nThe plan for your current workspace\nPlus\n"
+            "Email\nThe email address linked to your account\ndemo@example.test\n"
+        ),
+    }
+}
+
 
 def png_bytes(size=(9, 7), color="green"):
     buffer = io.BytesIO()
@@ -60,6 +103,8 @@ const app=http.createServer((req,res)=>{
   if(req.url.startsWith('/metrics')) { res.setHeader('Content-Type','text/plain');res.end('gpt_web_gateway_session_valid 1\n');return; }
   if(req.url.startsWith('/login/screenshot')) {res.setHeader('Content-Type','image/jpeg');res.end(Buffer.from('ffd8ffd9','hex'));return;}
   if(req.url==='/login' && req.method==='GET') {res.setHeader('Content-Type','text/html');res.end('<html>fake login</html>');return;}
+  if(req.url==='/login/plan') {res.setHeader('Content-Type','application/json');res.end(JSON.stringify(__PLAN_PAYLOAD__));return; }
+  if(req.url==='/login/settings') {res.setHeader('Content-Type','application/json');res.end(JSON.stringify(__SETTINGS_PAYLOAD__));return; }
   if(req.url.startsWith('/login/')) {res.setHeader('Content-Type','application/json');res.end('{"ok":true}');return;}
   if(req.url.startsWith('/v1/images/generations') || req.url.startsWith('/v1/chat/completions')) {
     if(req.headers.authorization !== 'Bearer '+process.env.API_KEY){res.writeHead(401);res.end();return;}
@@ -97,6 +142,8 @@ const app=http.createServer((req,res)=>{
 app.listen(PORT, (err) => { if(err) throw err; });
 """.replace("__ENCODED__", json.dumps(encoded)).replace(
         "__CAPTURE__", json.dumps(str(capture))
-    ).replace("__RESPONSES__", json.dumps(responses))
+    ).replace("__RESPONSES__", json.dumps(responses)).replace(
+        "__PLAN_PAYLOAD__", json.dumps(DEMO_PLAN_PAYLOAD)
+    ).replace("__SETTINGS_PAYLOAD__", json.dumps(DEMO_SETTINGS_PAYLOAD))
     (vendor / "src" / "server.js").write_text(node_js, encoding="utf-8")
     return vendor, capture

@@ -257,7 +257,7 @@ python scripts/selftest.py --password "$ADMIN_PASSWORD" --json
 بررسی‌ها: سلامت پنل، نصب gateway، دیسک، dispatch، identity-blocked، تازگی پلن‌ها، هر حساب فعال
 (پلن paid و تازه، session متصل برای worker آنلاین، نبود identity block)، وجود حساب قابل‌استفاده،
 نبود notice باز `no_paid_accounts`، پاسخ gallery، صف و unknownها (WARN). خروجی ۰ فقط وقتی هیچ FAIL نباشد.
-خروجی زندهٔ مرجع (2026-12-18): `14 passed, 1 warnings, 0 failures` (WARN = ۱۰۲ unknown).
+خروجی زندهٔ مرجع (2026-12-18، v0.20.0): `14 passed, 1 warnings, 0 failures` (WARN = ۱۰۲ unknown)؛ در v0.21.0 پس از resolve بک‌لاگ: **`15 passed, 0 warnings, 0 failures`**.
 
 ### `scripts/audit_integrity.py` — ممیزی یکپارچگی DB/فایل (read-only)
 ```bash
@@ -270,7 +270,7 @@ python scripts/audit_integrity.py --strict   # warnings هم خروجی ۱
 - **WARN:** Jobهای تاریخیِ اکانت‌های حذف‌شده (طبق سیاست حفظ تاریخچه؛ «Deleted account»)، Jobهای `unknown`
   حل‌نشده، Jobهای `running` قدیمی (reaper باید تبدیل کند)، صف، فایل گالری بی‌ارجاع، `overlay_originals`
   یا upload بدون Job.
-- خروجی زندهٔ مرجع: `10 passed, 2 warnings, 0 failures` (۵۶۳ Job تاریخچهٔ اکانت‌های حذف‌شده، ۱۰۲ unknown).
+- خروجی زندهٔ v0.20.0: `10 passed, 2 warnings, 0 failures` (۵۶۳ Job تاریخچهٔ اکانت‌های حذف‌شده، ۱۰۲ unknown)؛ در v0.21.0 پس از resolve: **`11 passed, 1 warning, 0 failures`** (تنها WARN = ۵۶۳ Job تاریخچه).
 
 ### ورک‌اسپیس/لاگین (تأیید زندهٔ 2026-12-18)
 - چرخهٔ انقضای نشست: `session.json` کنار گذاشته شد → auto-login کامل در **۷۲s** (ایمیل → Continue with
@@ -284,10 +284,17 @@ python scripts/audit_integrity.py --strict   # warnings هم خروجی ۱
 - کش‌های `.cache/huggingface` و `.cache/codex-runtimes` به `D:\AAA\caches` منتقل و با junction در جای
   قبلی نگه داشته شدند؛ کش پروفایل‌های Chrome پاک شد. Chrome کاربر با مرور مجدد کش می‌سازد؛ **`C:` را
   زیر نظر بگیرید (هدف: ≥۵GB آزاد)**. `TEMP/TMP` تست‌ها روی `D:` باشد.
-- `vendor/PINNED_COMMIT.txt` = tag `v2.16.11` (commit `40dca726…`)؛ هات‌فیکس محلی `src/chatgpt.js` در
-  `vendor/LOCAL_PATCH_chatgpt_inUserTurn.diff` ثبت شده و نباید هنگام بازنصب `prepare_gateway.py` گم شود
-  (نصب تازه از upstream این هات‌فیکس را ندارد؛ پیش از upgrade بررسی کنید). `doctor` باید gateway revision
-  را PASS نشان دهد.
+- `prepare_gateway.py` به‌طور پیش‌فرض همان tag `v2.16.11` (commit `40dca726…`) را نصب و commit را
+  تأیید می‌کند؛ `--revision` فقط برای ارتقای آگاهانه پس از سبز شدن تست‌های پچ است. (CI نشان داد
+  upstream `2.18.0` چهار anchor پچ را جابه‌جا می‌کند و ۱۴ تست را می‌شکند.)
+- `vendor/PINNED_COMMIT.txt` = tag `v2.16.11` (commit `40dca726…`)؛ vendor در 2026-12-18 **pristine** از
+  همان tag بازنصب شد (`npm ci`، ۱۲۴ پکیج) و همهٔ ۲۸ پچ روی درخت پاک اعمال می‌شوند (۲۸/۲۸ نشانگر؛
+  `LOCAL_PATCH_chatgpt_inUserTurn.diff` دیگر لازم نیست؛ رفتار خروجی از `ninja:reference-output-scope`
+  می‌آید). تغییر رفتار عمدی فقط در `hub/gateway_patches.py` / `hub/patches/` باشد، نه ویرایش دستی vendor.
+  `prepare_gateway.py` به‌طور پیش‌فرض `--branch v2.16.11` clone می‌کند و sha را برابر `40dca726…` تأیید
+  می‌کند (عدم تطابق = abort + حذف پوشهٔ نیمه)؛ tarball fallback از همان commit است؛ `--revision` فقط
+  برای ارتقای آگاهانه پس از سبز شدن patch tests؛ `npm`/`npx` روی ویندوز با `which` resolve می‌شوند.
+  `doctor` باید gateway revision را PASS نشان دهد.
 
 ## سیاست پلن: فقط اکانت غیرفری (v0.19.0)
 
@@ -653,6 +660,11 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 
 - پیش‌فرض read-only است؛ بدون `--yes` هیچ نوشتنی انجام نمی‌شود.
 - فقط Jobهای `unknown` که هنوز `resolution` ندارند.
+- اسکریپت **همهٔ صفحه‌های** `unknown` را با `GET /api/jobs?status=unknown&offset=…` می‌پیماید
+  (نه فقط ۲۰۰ ردیف جدید). در رخداد ۲۰۲۶-۱۲-۱۸، ۱۰۲ unknown باز وجود داشت که فقط ۳۶ موردش در
+  صفحهٔ جدید بود؛ `offset/status` به `/api/jobs` اضافه شد تا هیچ موردی پشت صفحه اول پنهان نماند.
+- `selftest.py` برای هشدار «نیاز به اقدام اپراتور» `unresolved_unknown` را می‌شمارد؛
+  `unknown` کل شامل تاریخچهٔ resolve‌شده هم هست و نباید ملاک هشدار باشد.
 - هر resolve از مسیر endpoint یک‌بارمصرف + audit استفاده می‌کند و upload مرجع را آزاد می‌کند.
 - هرگز چیزی را دوباره submit نمی‌کند.
 
@@ -764,3 +776,30 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   `requirements.lock` را اجرا می‌کند؛ نصب‌ها hash-pinned هستند.
 
 - برای اجرای ۴۸ ساعته روی سرور: deploy/ninja-soak.service را نصب کن؛ CSV هر سیکل fsync می‌شود و پس از ری‌استارت سرویس، بدون هدر تکراری ادامه می‌دهد. رمز را در /etc/ninja-soak.env بگذار.
+
+### به‌روزرسانی v0.21.0 — بک‌لاگ unknown، pin دروازه، seed مرورگر و soak
+
+- **بک‌لاگ unknown:** ۱۰۲ Job `unknown` تاریخی (همگی از دو اکانت Free حذف‌شده؛ ۶۹+۳۳) با
+  `resolve_unknown.py --resolution abandoned --note "..." --yes` یک‌بار و audit‌شده reconcile شدند
+  (۳۶ + ۶۶). هیچ‌چیز upstream دوباره ارسال نشد؛ تصاویر گالری حفظ شد؛ طبق invariant وضعیت `unknown`
+  بازنویسی نشد. الان `unresolved_unknown=0` (و `unknown=102` تاریخی)؛ `selftest` باید ۱۵ PASS / ۰ WARN /
+  ۰ FAIL و `audit_integrity` باید ۱۱ PASS / ۱ WARN (فقط تاریخچهٔ ۵۶۳ Job اکانت‌های حذف‌شده) / ۰ FAIL بدهد.
+- **باگ ابزار resolve (رفع‌شده):** نسخهٔ قبلی فقط `GET /api/jobs?limit=200` را می‌خواند و از ۱۰۲ unknown
+  فقط ۳۶ مورد جدید را می‌دید. `/api/jobs` حالا `offset` و فیلتر `status` (اعتبارسنجی‌شده) دارد و
+  `resolve_unknown.py` همهٔ صفحه‌های `status=unknown` را می‌پیماید (با dedupe). `selftest` نیز برای هشدار
+  «نیاز به اقدام» `unresolved_unknown` را می‌شمارد، نه کل `unknown`.
+- **CI (وضعیت v0.20.0):** `full-suite` به‌دلیل clone شدن `main` بالا (2.18.0، `a15c8cc`) و drift چهار
+  anchor پچ (`refine_no_stale`، `reference_output_scope`، `single_image_turn`، `ready_image`) ۱۴ تست را
+  می‌شکست؛ `browser` به‌دلیل پلن `unknown` اکانت seed و گیت واقعی paid هیچ Jobی dispatch نمی‌شد.
+  رفع: pin دروازه + `tests/test_gateway_pin.py`؛ پاسخ‌های `/login/plan` و `/login/settings` در fake
+  gateway (عضو signed-in پلن Plus) + probe صریح `/api/accounts/{id}/plan` و assert پلن paid در
+  `seed_demo.py` + `tests/test_ci_seed.py`. تأیید زندهٔ محلی seed روی پنل تازهٔ موقت: `plan=plus/paid`،
+  Job موفق complete، Job دوم unknown، exit 0.
+- **soak ۲۴ ساعته (در حال اجرا):** `scripts/soak.py --hours 24 --interval 300 --submit --yes --jobs 3
+  --out data/soak/soak.csv --summary data/soak/summary.json` به‌صورت detached (PID 48588). سه Job
+  probe (`f6ea173f`، `85a3e54e`، `f0535257`) همگی `completed` با ۱ تصویر؛ چرخه‌ها هر ۵ دقیقه در
+  `data/soak/soak.csv` ثبت می‌شوند. **در زمان گزارش کامل نشده**؛ نتیجهٔ نهایی پس از ۲۴ ساعت از CSV
+  خوانده شود.
+- **تست/انتشار:** `495 passed, 2 skipped`، coverage **86.94٪** (گیت ۸۳٪)؛ تست‌های جدید: ۵ (pin) +
+  ۳ (CI seed) + ۵ (بک‌لاگ/صفحه‌بندی) = ۱۳؛ نسخه `0.21.0`؛ seal؛ push؛ پنل با کد جدید و vendor pin‌شده.
+  CI این commit پس از push بررسی می‌شود.
