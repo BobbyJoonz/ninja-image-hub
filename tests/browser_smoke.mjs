@@ -163,6 +163,13 @@ async function main() {
 
   const seeded = process.env.EXPECT_SEEDED === "1";
   if (seeded) {
+    // Alerts + live SSE are checked BEFORE the seeded unknown job is reconciled below.
+    await evaluate(`document.querySelector('[data-view="overview"]').click(); true`);
+    await waitFor(() => evaluate(`(document.getElementById('overviewAccounts')?.children.length || 0) > 0`), 5000);
+    const seededAlerts = await waitFor(() => evaluate(`document.querySelectorAll('#missionAlerts .alert').length >= 1`), 5000);
+    if (!seededAlerts) fail('mission alerts did not render for the seeded unknown job');
+    const liveEarly = await waitFor(() => evaluate(`document.getElementById('liveBadge')?.dataset.live === 'live'`), 9000);
+    if (!liveEarly) fail('live SSE badge did not reach live');
     await evaluate(`document.querySelector('[data-view="jobs"]').click(); true`);
     await new Promise((resolve) => setTimeout(resolve, 250));
     const rows = await evaluate(`document.querySelectorAll('#jobsTable tr').length`);
@@ -228,6 +235,49 @@ async function main() {
     if (cards < 1) fail(`seeded account list has ${cards} cards`);
     if (!connected) fail("seeded account is not shown as connected");
     console.log(`seeded: rows=${rows} gallery=${images} accounts=${cards}`);
+
+    // ---- Mission Control: alerts, live SSE, palette, reference reuse, presets, drawer
+    await evaluate(`document.querySelector('[data-view="overview"]').click(); true`);
+    await waitFor(() => evaluate(`(document.getElementById('overviewAccounts')?.children.length || 0) > 0`), 5000);
+    const railText = await evaluate(`(document.getElementById('queueRail')?.innerText || '').trim().length`);
+    if (railText < 5) fail('queue rail did not render');
+
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', {key:'k', ctrlKey:true, bubbles:true})); true`);
+    const palOpen = await waitFor(() => evaluate(`document.getElementById('commandPalette')?.open === true`), 4000);
+    if (!palOpen) fail('command palette did not open with Ctrl+K');
+    await evaluate(`(() => { const i = document.getElementById('paletteInput'); i.value='gallery'; i.dispatchEvent(new Event('input', {bubbles:true})); return true; })()`);
+    const palItems = await evaluate(`document.querySelectorAll('#paletteList .palette-item').length`);
+    if (palItems !== 1) fail(`palette filter expected 1 item, got ${palItems}`);
+    await evaluate(`document.getElementById('paletteInput').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true})); true`);
+    const onGallery = await waitFor(() => evaluate(`document.querySelector('[data-page="gallery"]')?.hidden === false`), 4000);
+    if (!onGallery) fail('command palette did not navigate to gallery');
+
+    const refClicked = await evaluate(`(() => { const b = document.querySelector('#galleryGrid [data-ux-action="use-reference"]'); if (!b) return false; b.click(); return true; })()`);
+    if (!refClicked) fail('gallery has no use-as-reference button');
+    const refAdded = await waitFor(() => evaluate(`document.querySelectorAll('.file-chip').length >= 1 && document.querySelector('[data-page="studio"]')?.hidden === false`), 12000);
+    if (!refAdded) fail('use-as-reference did not add a reference chip and open Studio');
+
+    await evaluate(`(() => { const p = document.getElementById('genPrompt'); p.value='Neon test preset with «EXACT 42»'; p.dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('presetSave').click(); return true; })()`);
+    const presetOpen = await waitFor(() => evaluate(`document.getElementById('presetDialog')?.open === true`), 3000);
+    if (!presetOpen) fail('preset dialog did not open');
+    await evaluate(`(() => { document.getElementById('presetName').value='Smoke preset ' + Date.now(); document.getElementById('presetForm').requestSubmit(); return true; })()`);
+    const presetSaved = await waitFor(() => evaluate(`document.getElementById('presetDialog')?.open === false && [...document.querySelectorAll('.preset-chip .apply')].some(b => b.innerText.includes('Smoke preset'))`), 6000);
+    if (!presetSaved) fail('preset was not saved/rendered');
+    await evaluate(`(() => { const p = document.getElementById('genPrompt'); p.value=''; p.dispatchEvent(new Event('input',{bubbles:true})); return true; })()`);
+    await evaluate(`(() => { const b=[...document.querySelectorAll('.preset-chip .apply')].find(x=>x.innerText.includes('Smoke preset')); b && b.click(); return true; })()`);
+    const presetApplied = await waitFor(() => evaluate(`document.getElementById('genPrompt').value.includes('Neon test preset')`), 3000);
+    if (!presetApplied) fail('applying a preset did not restore the prompt');
+
+    await evaluate(`document.querySelector('[data-view="jobs"]').click(); true`);
+    await waitFor(() => evaluate(`document.querySelectorAll('#jobsTable tr.job-row').length >= 2`), 5000);
+    await evaluate(`document.querySelector('#jobsTable tr.job-row[data-job-id]').click(); true`);
+    const drawerOpen = await waitFor(() => evaluate(`document.getElementById('jobDrawer')?.open === true && (document.getElementById('jobDrawerBody')?.innerText || '').length > 80`), 6000);
+    if (!drawerOpen) fail('job drawer did not open from a Jobs row');
+    const drawerText = (await evaluate(`document.getElementById('jobDrawerBody').innerText`)).toLowerCase();
+    if (!drawerText.includes('prompt') || !drawerText.includes('details')) fail('job drawer is missing prompt/details sections');
+    await evaluate(`document.getElementById('jobDrawerClose').click(); true`);
+    const drawerClosed = await waitFor(() => evaluate(`document.getElementById('jobDrawer')?.open === false`), 3000);
+    if (!drawerClosed) fail('job drawer did not close');
   }
 
   await evaluate(`document.querySelector('[data-view="studio"]').click(); true`);
@@ -254,6 +304,89 @@ async function main() {
   const screenshot = await cdp("Page.captureScreenshot", { format: "png" });
   fs.writeFileSync(shot, Buffer.from(screenshot.data, "base64"));
   console.log("screenshot:", shot);
+
+  // ---- Interactive components: compare slider (keyboard + drag value) and lightbox zoom.
+  const pngPixel =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const compare = await evaluate(`(async () => {
+    const mod = await import('/static/modules/compare.js');
+    const box = document.createElement('div');
+    box.id = 'smokeCompare';
+    document.body.appendChild(box);
+    mod.mountCompare(box, {beforeUrl: ${JSON.stringify(pngPixel)}, afterUrl: ${JSON.stringify(pngPixel)}});
+    const range = box.querySelector('.compare-range');
+    const root = box.querySelector('.compare');
+    range.value = '25';
+    range.dispatchEvent(new Event('input', {bubbles: true}));
+    const pos1 = (root.style.getPropertyValue('--pos') || '').trim();
+    range.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
+    const pos2 = (root.style.getPropertyValue('--pos') || '').trim();
+    range.dispatchEvent(new KeyboardEvent('keydown', {key: 'Home', bubbles: true}));
+    const pos3 = (root.style.getPropertyValue('--pos') || '').trim();
+    const result = {pos1, pos2, pos3, hasImgs: box.querySelectorAll('.compare img').length};
+    box.remove();
+    return result;
+  })()`);
+  if (compare.pos1 !== "25%" || compare.pos2 !== "30%" || compare.pos3 !== "0%")
+    fail(`compare slider keyboard/input mismatch: ${JSON.stringify(compare)}`);
+  if (compare.hasImgs !== 2) fail("compare slider did not render both images");
+
+  const lightbox = await evaluate(`(async () => {
+    const {openLightbox} = await import('/static/modules/lightbox.js');
+    openLightbox({url: ${JSON.stringify(pngPixel)}, title: 'Smoke image', caption: '1 x 1 test'});
+    const dialog = document.getElementById('lightbox');
+    const opened = dialog.open === true;
+    document.getElementById('lightboxZoomIn').click();
+    const zoom = document.getElementById('lightboxZoomLevel').textContent;
+    document.getElementById('lightboxReset').click();
+    const zoomReset = document.getElementById('lightboxZoomLevel').textContent;
+    document.getElementById('lightboxClose').click();
+    return {opened, zoom, zoomReset, closed: dialog.open === false};
+  })()`);
+  if (!lightbox.opened || lightbox.zoom !== "125%" || lightbox.zoomReset !== "100%" || !lightbox.closed)
+    fail(`lightbox zoom flow failed: ${JSON.stringify(lightbox)}`);
+
+  // ---- Layout: no horizontal overflow at desktop and phone widths, mobile bottom nav.
+  const viewNames = ["overview", "accounts", "studio", "jobs", "gallery", "analytics", "operations", "settings"];
+  const measure = async () =>
+    evaluate(`(() => {
+      const de = document.documentElement;
+      const sidebar = document.querySelector('.sidebar');
+      const rect = sidebar ? sidebar.getBoundingClientRect() : null;
+      return {
+        overflow: de.scrollWidth - window.innerWidth,
+        innerWidth: window.innerWidth,
+        sidebar: rect ? { position: getComputedStyle(sidebar).position, top: Math.round(rect.top), bottom: Math.round(rect.bottom), height: Math.round(rect.height) } : null,
+      };
+    })()`);
+  for (const [w, h, mobile] of [[1440, 900, false], [390, 844, true]]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile });
+    await new Promise((r) => setTimeout(r, 250));
+    for (const view of viewNames) {
+      await evaluate(`document.querySelector('[data-view="${view}"]').click(); true`);
+      await new Promise((r) => setTimeout(r, 220));
+      const m = await measure();
+      if (m.overflow > 2) fail(`${view} overflows horizontally at ${w}px by ${m.overflow}px`);
+      if (mobile && view === "overview") {
+        if (!m.sidebar || m.sidebar.position !== "fixed" || Math.abs(m.sidebar.bottom - h) > 2)
+          fail(`mobile bottom nav not docked at 390px (${JSON.stringify(m.sidebar)})`);
+      }
+    }
+    console.log(`layout ${w}x${h}: ok`);
+  }
+  await cdp("Emulation.clearDeviceMetricsOverride");
+
+  // ---- Accessibility sanity: no duplicate ids, no unnamed visible buttons.
+  const a11y = await evaluate(`(() => {
+    const buttons = [...document.querySelectorAll('button')]
+      .filter((b) => b.offsetParent !== null && !(b.innerText || '').trim() && !b.getAttribute('aria-label') && !b.getAttribute('title'))
+      .map((b) => b.outerHTML.slice(0, 90));
+    const ids = [...document.querySelectorAll('[id]')].map((e) => e.id);
+    const dup = [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))];
+    return { buttons, dup };
+  })()`);
+  if (a11y.dup.length) fail(`duplicate ids: ${a11y.dup.join(", ")}`);
+  if (a11y.buttons.length) fail(`buttons without an accessible name: ${a11y.buttons.join(" | ")}`);
 
   if (exceptions.length) fail(`uncaught exceptions: ${exceptions.join(" | ")}`);
   if (failures.length) {

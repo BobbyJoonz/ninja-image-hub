@@ -27,8 +27,29 @@ function identityStateChip(state) {
   if (state === "verified" || state === "confirmed")
     return `<span class="chip good">${esc(state)}</span>`;
   if (state === "mismatch" || state === "workspace_changed")
-    return `<span class="chip warn">${esc(state.replace("_", " "))}</span>`;
-  return '<span class="chip muted">not checked yet</span>';
+    return `<span class="chip bad">${esc(state.replace("_", " "))} — blocked</span>`;
+  return '<span class="chip muted">unknown</span>';
+}
+
+function expectedIdentityText(acc) {
+  const label = String(acc.email_label || "").trim();
+  if (label.includes("@")) return `${esc(label)} <span class="fine-print">(email label)</span>`;
+  if (acc.auto_login_configured) return 'saved auto-login e-mail <span class="fine-print">(not shown here)</span>';
+  return '<span class="fine-print">not configured — set an email label or save auto-login</span>';
+}
+
+function identityHelpText(acc) {
+  const state = acc.identity_state || "unknown";
+  if (state === "mismatch")
+    return "Dispatch for this account is blocked until the signed-in account matches the expected e-mail. Open Login, sign in with the right account, then Verify now.";
+  if (state === "workspace_changed")
+    return "The active workspace changed. Dispatch is blocked; confirm this is intended or sign in again.";
+  if (state === "unknown" && acc.identity_email)
+    return "The signed-in e-mail was detected but no expected e-mail is configured, so it cannot be verified. Set an email label or save auto-login for this account.";
+  if (state === "unknown") return "No identity has been detected yet. Verify now reads it from the browser.";
+  if (state === "verified") return "The signed-in e-mail matches the expected one; dispatch is allowed.";
+  if (state === "confirmed") return "You confirmed this is the right account.";
+  return "";
 }
 
 function planSourceText(plan) {
@@ -92,13 +113,15 @@ export function openAccountDetails(id) {
       </section>
       <section class="detail-section">
         <h3>Identity</h3>
-        ${detailRow("Signed-in e-mail", a.identity_email ? esc(a.identity_email) : "not checked yet")}
+        ${detailRow("Signed-in e-mail", a.identity_email ? esc(a.identity_email) : "not detected yet")}
+        ${detailRow("Expected e-mail", expectedIdentityText(a))}
         ${detailRow("Workspace", a.identity_workspace ? `<code>${esc(String(a.identity_workspace).slice(0, 8))}</code>` : "—")}
         ${detailRow("Checked", a.identity_checked_at ? esc(fmtDay(a.identity_checked_at)) : "never")}
         ${detailRow("State", identityStateChip(a.identity_state))}
+        ${identityHelpText(a) ? `<p class="fine-print">${esc(identityHelpText(a))}</p>` : ""}
         <div class="detail-actions detail-actions-inline">
           <button type="button" class="btn secondary btn-small" data-detail-action="verify-identity">Verify now</button>
-          <button type="button" class="btn secondary btn-small" data-detail-action="confirm-identity">This is the right account</button>
+          <button type="button" class="btn secondary btn-small" data-detail-action="confirm-identity" ${a.identity_email ? "" : 'disabled title="Detect the signed-in identity first"'}>This is the right account</button>
         </div>
       </section>
       <section class="detail-section detail-section-wide">
@@ -106,7 +129,7 @@ export function openAccountDetails(id) {
         ${detailRow("Status", `<span class="pill ${esc(a.runtime)}">● ${esc(a.runtime)}</span>`)}
         ${detailRow("Memory", a.memory_mb == null ? "—" : esc(`${a.memory_mb} MiB`))}
         ${detailRow("Parallel jobs", esc(String(a.parallel_limit || 1)))}
-        ${detailRow("Dispatch", a.dispatch_enabled ? "on" : "paused")}
+        ${detailRow("Dispatch", a.dispatch_enabled === false || Number(a.dispatch_enabled) === 0 ? "paused" : "on")}
         ${detailRow("Cooldown", a.cooldown_until ? esc(a.cooldown_until) : "—")}
         ${detailRow("Autostart", a.autostart ? "on" : "off")}
         ${detailRow("Display", a.display ? `<code>${esc(a.display)}</code>` : "—")}
@@ -204,7 +227,9 @@ function statusChips(acc) {
   }
   if (acc.project_url) chips.push('<span class="chip muted">project</span>');
   if (acc.auto_login_configured) chips.push('<span class="chip muted">auto-login</span>');
-  if (acc.dispatch_enabled === false)
+  if (acc.identity_state === "mismatch" || acc.identity_state === "workspace_changed")
+    chips.push(`<span class="chip bad">${esc(acc.identity_state.replace("_", " "))}</span>`);
+  if (acc.dispatch_enabled === false || Number(acc.dispatch_enabled) === 0)
     chips.push('<span class="chip muted">dispatch paused</span>');
   return chips.join("");
 }
@@ -246,6 +271,21 @@ export async function onAccountAction(action, id) {
     }
     if (action === "login") {
       openLoginDialog(id);
+      return;
+    }
+    if (action === "cancel-queued") {
+      const acc = S.accounts.find((a) => a.id === id);
+      if (
+        !confirm(
+          `Cancel every queued job for ${acc?.name || "this account"}? Running jobs are untouched and stay accounted for.`,
+        )
+      )
+        return;
+      const result = await api(`/api/accounts/${id}/cancel-queued`, {
+        method: "POST",
+      });
+      toast(`${result.canceled || 0} queued job(s) canceled.`);
+      await refreshData();
       return;
     }
     if (action === "pause-dispatch" || action === "resume-dispatch") {

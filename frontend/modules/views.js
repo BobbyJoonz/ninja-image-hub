@@ -1,14 +1,25 @@
 import { S } from "./state.js";
 import { uiIcon } from "./dom.js";
-import { $, esc, trunc, compact, fmtSec, relativeMinutes } from "./dom.js";
+import {
+  $,
+  esc,
+  trunc,
+  compact,
+  fmtSec,
+  relativeMinutes,
+  relativeTime,
+  fmtWhen,
+} from "./dom.js";
 import { filterJobs } from "./jobs.js";
 import { chartHasData, renderAnalytics } from "./analytics_view.js";
 import { renderOperations } from "./operations_view.js";
 import { renderLatest } from "./latest_view.js";
+import { REASONS, accountBlockCode } from "./command_model.js";
 
 export { chartHasData, renderAnalytics, renderOperations, renderLatest };
 
 export { filterJobs } from "./jobs.js";
+
 export function renderAll() {
   const active = S.accounts.filter((a) => !a.archived_at),
     archived = S.accounts.filter((a) => a.archived_at);
@@ -28,36 +39,49 @@ export function renderAll() {
   $("runtimeNotice").textContent = S.settings.gateway_installed
     ? ""
     : "The image gateway is not installed yet. You can still explore the panel and add accounts. Run the one-time gateway preparation command in Settings before using Login or Generate.";
-  $("overviewAccounts").innerHTML = accountCards(active.slice(0, 4));
-  $("accountList").innerHTML = accountCards(active);
-  $("archivedList").innerHTML = accountCards(archived, true);
+  const queuedByAccount = {};
+  for (const job of S.jobs || []) {
+    if (job.status === "queued")
+      queuedByAccount[job.account_id] = (queuedByAccount[job.account_id] || 0) + 1;
+  }
+  $("overviewAccounts").innerHTML = accountCards(active.slice(0, 4), false, queuedByAccount);
+  $("accountList").innerHTML = accountCards(active, false, queuedByAccount);
+  $("archivedList").innerHTML = accountCards(archived, true, queuedByAccount);
   $("archivedList").hidden = !$("showArchived").checked;
   const selected = $("genAccount").value;
   $("genAccount").innerHTML =
     '<option value="">Select an account</option>' +
     active
-      .map(
-        (a) =>
-          `<option value="${a.id}">${esc(a.name)} (${esc(a.session)})</option>`,
-      )
+      .map((a) => {
+        const block = accountBlockCode(a);
+        const note = block ? ` · ${REASONS[block]?.label || block}` : "";
+        return `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.session)}${esc(note)})</option>`;
+      })
       .join("");
   if (active.some((a) => a.id === selected)) $("genAccount").value = selected;
   else if (!selected && active.length) {
-    // Convenience: default to a connected account so Generate is one click away.
+    // Convenience: prefer a ready account (connected, online, not paused/blocked) so
+    // Generate is one click away and never auto-picks an account that cannot dispatch.
+    const usable = (a) => !accountBlockCode(a);
     const preferred =
-      active.find((a) => a.session === "connected" && a.runtime === "running") ||
-      active.find((a) => a.session === "connected") ||
+      active.find(
+        (a) => usable(a) && a.session === "connected" && a.runtime === "online" && a.dispatch_enabled,
+      ) ||
+      active.find((a) => usable(a) && a.runtime === "online") ||
+      active.find((a) => usable(a)) ||
       active[0];
-    $("genAccount").value = preferred.id;
+    if (preferred) $("genAccount").value = preferred.id;
   }
   const uploadCaps = S.settings.upload_limits;
   if (uploadCaps && $("fileLimits"))
     $("fileLimits").textContent =
       `PNG · JPEG · WebP · up to ${uploadCaps.max_files} images · ` +
       `${uploadCaps.max_file_mb} MiB each · ${uploadCaps.max_total_mb} MiB total`;
-  if ($("queueNotice"))
+  if ($("queueNotice")) {
+    const stuck = Number(S.health?.queued_stuck || 0);
     $("queueNotice").textContent =
-      `Queue: ${S.queue.queued || 0} waiting · ${S.queue.running || 0}/${S.queue.max_global_inflight || "?"} dispatched · ${S.queue.completed || 0} completed · ${S.queue.partial || 0} partial · ${S.queue.unknown || 0} unknown. Account cooldowns and provider quotas are respected.`;
+      `Queue: ${S.queue.queued || 0} waiting${stuck ? ` (${stuck} blocked on account state)` : ""} · ${S.queue.running || 0}/${S.queue.max_global_inflight || "?"} dispatched · ${S.queue.completed || 0} completed · ${S.queue.partial || 0} partial · ${S.queue.unknown || 0} unknown. Account cooldowns and provider quotas are respected.`;
+  }
   if (S.settings.max_batch_images) {
     const sel = $("genCount");
     [...sel.options].forEach(
@@ -73,16 +97,15 @@ export function renderAll() {
   renderOperations();
 }
 
-
 function qualityBadge(j) {
   if (j.quality_score == null) return "";
   const score = Number(j.quality_score);
   const tone = score >= 8 ? "good" : score >= 6 ? "warn" : "bad";
   const refined = j.quality_meta && String(j.quality_meta).includes('"refined": true') ? " · fixed" : "";
-  return `<span class="chip ${tone}" title="Quality gate score">Q ${score}/10${refined}</span>`;
+  return `<span class="chip ${tone}" title="Quality Loop score">Q ${score}/10${refined}</span>`;
 }
 
-export function accountCards(arr, archived = false) {
+export function accountCards(arr, archived = false, queuedByAccount = {}) {
   if (!arr.length)
     return archived
       ? '<div class="empty"><p>No archived accounts.</p></div>'
@@ -90,6 +113,10 @@ export function accountCards(arr, archived = false) {
   return arr
     .map((a) => {
       const p = a.plan || null;
+      const block = accountBlockCode(a);
+      const blockLabel = block ? REASONS[block]?.label || block : "";
+      const paused = Number(a.dispatch_enabled) === 0;
+      const queued = Number(queuedByAccount[a.id] || 0);
       const planText = p
         ? `${String(p.label || p.plan || "unknown").toUpperCase()}${
             p.is_free ? " · no subscription" : ""
@@ -98,24 +125,33 @@ export function accountCards(arr, archived = false) {
       const planTone = p ? (p.is_free ? "warn" : "good") : "muted";
       const project = projectLabel(a.project_url);
       const buttons = archived
-        ? `<button class="small-action accent" data-action="restore" data-id="${a.id}">${uiIcon("restore")} Restore</button><button class="small-action danger" data-action="purge" data-id="${a.id}">${uiIcon("trash")} Delete forever</button>`
-        : `<button class="small-action primary-soft" data-action="details" data-id="${a.id}">${uiIcon("logs")} Details</button><button class="small-action" data-action="edit" data-id="${a.id}">${uiIcon("pencil")} Edit</button>${
+        ? `<button class="small-action accent" data-action="restore" data-id="${esc(a.id)}">${uiIcon("restore")} Restore</button><button class="small-action danger" data-action="purge" data-id="${esc(a.id)}">${uiIcon("trash")} Delete forever</button>`
+        : `<button class="small-action primary-soft" data-action="details" data-id="${esc(a.id)}">${uiIcon("logs")} Details</button><button class="small-action" data-action="edit" data-id="${esc(a.id)}">${uiIcon("pencil")} Edit</button>${
             a.runtime === "stopped"
-              ? `<button class="small-action accent" data-action="start" data-id="${a.id}">${uiIcon("play")} Start</button>`
-              : `<button class="small-action" data-action="stop" data-id="${a.id}">${uiIcon("stop")} Stop</button>`
-          }<button class="small-action accent" data-action="login" data-id="${a.id}">${uiIcon("login")} Login</button><details class="action-menu"><summary aria-label="More actions for ${esc(a.name)}" title="More actions">${uiIcon("more")}</summary><div class="action-menu-list"><button class="small-action" data-action="${a.dispatch_enabled ? "pause-dispatch" : "resume-dispatch"}" data-id="${a.id}">${a.dispatch_enabled ? uiIcon("pause") + " Pause queue" : uiIcon("play") + " Resume queue"}</button><button class="small-action" data-action="logs" data-id="${a.id}">${uiIcon("logs")} Logs</button><button class="small-action danger" data-action="archive" data-id="${a.id}">${uiIcon("archive")} Archive</button></div></details>`;
-      return `<article class="account-card" data-account="${a.id}">
+              ? `<button class="small-action accent" data-action="start" data-id="${esc(a.id)}">${uiIcon("play")} Start</button>`
+              : `<button class="small-action" data-action="stop" data-id="${esc(a.id)}">${uiIcon("stop")} Stop</button>`
+          }<button class="small-action accent" data-action="login" data-id="${esc(a.id)}">${uiIcon("login")} Login</button><details class="action-menu"><summary aria-label="More actions for ${esc(a.name)}" title="More actions">${uiIcon("more")}</summary><div class="action-menu-list"><button class="small-action" data-action="${paused ? "resume-dispatch" : "pause-dispatch"}" data-id="${esc(a.id)}">${paused ? uiIcon("play") + " Resume queue" : uiIcon("pause") + " Pause queue"}</button>${
+            queued
+              ? `<button class="small-action danger" data-action="cancel-queued" data-id="${esc(a.id)}">${uiIcon("x")} Cancel ${queued} queued</button>`
+              : ""
+          }<button class="small-action" data-action="logs" data-id="${esc(a.id)}">${uiIcon("logs")} Logs</button><button class="small-action danger" data-action="archive" data-id="${esc(a.id)}">${uiIcon("archive")} Archive</button></div></details>`;
+      const dispatchText = block
+        ? `${blockLabel} — blocked`
+        : paused
+          ? "paused by operator"
+          : "dispatching";
+      return `<article class="account-card${block ? " is-blocked" : ""}" data-account="${esc(a.id)}" data-blocked="${esc(block || "")}">
         <div class="account-top">
           <div class="account-icon">${uiIcon("account")}</div>
           <div class="identity">
             <div class="account-name">${esc(a.name)}</div>
             <div class="account-email">${esc(a.email_label || "No email label")}</div>
           </div>
-          <div class="account-pill"><span class="pill ${esc(a.runtime)}">● ${esc(a.runtime)}</span><span class="pill ${esc(a.session)}">${esc(a.session)}</span></div>
+          <div class="account-pill"><span class="pill ${esc(a.runtime)}">● ${esc(a.runtime)}</span><span class="pill ${esc(a.session)}">${esc(a.session)}</span>${block ? `<span class="chip bad" title="${esc(blockLabel)}">${uiIcon("alert")} ${esc(blockLabel)}</span>` : paused ? '<span class="chip warn">paused</span>' : ""}</div>
         </div>
         <dl class="account-facts">
           <div class="account-fact"><dt>Plan</dt><dd><span class="chip ${planTone}">${esc(planText)}</span></dd></div>
-          <div class="account-fact"><dt>Parallel</dt><dd>${a.parallel_limit || 1} job(s) · ${a.dispatch_enabled ? "dispatching" : "paused"}</dd></div>
+          <div class="account-fact"><dt>Dispatch</dt><dd>${esc(a.parallel_limit || 1)} parallel · ${esc(dispatchText)}${queued ? `<div class="account-queued-note">${uiIcon("hourglass")} ${queued} queued${block ? " — waiting on this account" : ""}</div>` : ""}</dd></div>
           <div class="account-fact"><dt>Project</dt><dd>${esc(project)}</dd></div>
           <div class="account-fact"><dt>Login</dt><dd>${a.auto_login_configured ? "Auto-login saved" : "Manual / remote"}${a.session_blocker ? ` · <span class="chip warn">${esc(a.session_blocker)}</span>` : ""}</dd></div>
           <div class="account-fact"><dt>Identity</dt><dd>${identityChip(a)}</dd></div>
@@ -128,10 +164,21 @@ export function accountCards(arr, archived = false) {
 
 function identityChip(a) {
   const state = a.identity_state || "unknown";
+  const expected = a.identity_email && a.email_label && a.email_label.includes("@")
+    ? a.email_label
+    : "";
   if (state === "verified" || state === "confirmed")
-    return `<span class="chip good">${state}${a.identity_email ? ` · ${esc(a.identity_email)}` : ""}</span>`;
-  if (state === "mismatch" || state === "workspace_changed")
-    return `<span class="chip warn">${state.replace("_", " ")} — confirm it</span>`;
+    return `<span class="identity-block"><span class="chip good">${uiIcon("check")} ${state}${a.identity_email ? ` · ${esc(a.identity_email)}` : ""}</span>${
+      state === "confirmed" ? '<small>confirmed by operator</small>' : ""
+    }</span>`;
+  if (state === "mismatch")
+    return `<span class="identity-block"><span class="chip bad" title="Detected e-mail does not match the expected one — dispatch is blocked">${uiIcon("alert")} Identity mismatch — blocked</span><small>detected <b>${esc(a.identity_email || "—")}</b>${
+      expected ? ` · expected <b>${esc(expected)}</b>` : ""
+    }</small></span>`;
+  if (state === "workspace_changed")
+    return `<span class="identity-block"><span class="chip bad" title="The active workspace changed — dispatch is blocked">${uiIcon("alert")} Workspace changed — blocked</span><small>current <code>${esc(String(a.identity_workspace || "—").slice(0, 8))}</code> · review identity</small></span>`;
+  if (a.identity_email)
+    return `<span class="identity-block"><span class="chip muted">${uiIcon("account")} ${esc(a.identity_email)} · unverified</span><small>no expected e-mail configured — set an email label or save auto-login</small></span>`;
   return '<span class="chip muted">not checked yet</span>';
 }
 
@@ -189,6 +236,14 @@ function effortBadge(j) {
   return `<span class="effort-badge ${downgraded ? "warn" : verified ? "ok" : "unknown"}" title="${esc(detail)}" aria-label="${esc(detail)}">${uiIcon("sparkles")} ${esc(label)}</span>`;
 }
 
+function queueReasonChip(j) {
+  if (j.status !== "queued") return "";
+  const code = j.queue_reason || "waiting";
+  const meta = REASONS[code] || REASONS.waiting;
+  const message = j.queue_message || meta.label;
+  return `<div class="queue-reason" data-reason="${esc(code)}" title="${esc(message)}">${uiIcon("hourglass")} ${esc(message)}</div>`;
+}
+
 export function renderJobs() {
   const map = Object.fromEntries(S.accounts.map((a) => [a.id, a.name]));
   const all = S.jobs || [];
@@ -207,20 +262,30 @@ export function renderJobs() {
             : "";
           const action =
             j.status === "unknown" && !resolved
-              ? `<button class="small-action accent" data-action="resolve-job" data-id="${j.id}">${uiIcon("sparkles")} Resolve</button>`
+              ? `<button class="small-action accent" data-action="resolve-job" data-id="${esc(j.id)}">${uiIcon("sparkles")} Resolve</button>`
               : j.status === "queued"
-                ? `<button class="small-action danger" data-action="delete-job" data-id="${j.id}">Cancel</button>`
+                ? `<button class="small-action danger" data-action="delete-job" data-id="${esc(j.id)}">Cancel</button>`
                 : j.status !== "running"
-                  ? `<button class="small-action" data-action="delete-job" data-id="${j.id}">Delete</button>`
+                  ? `<button class="small-action" data-action="delete-job" data-id="${esc(j.id)}">Delete</button>`
                   : "";
           const resolution = resolved
             ? `<span class="job-resolution">resolved · <strong>${esc(resolutionLabel)}</strong>${
                 j.resolved_at
-                  ? " · " + esc(new Date(j.resolved_at).toLocaleString())
+                  ? " · " + esc(fmtWhen(j.resolved_at))
                   : ""
               }</span>`
             : "";
-          return `<tr><td data-label="JOB / PROMPT"><div class="job-prompt" title="${esc(j.prompt)}">${esc(trunc(j.prompt, 90))}</div><div class="job-id">${esc(j.id.slice(0, 8))}${j.reference_count ? " · " + j.reference_count + " ref image(s)" : ""}</div></td><td data-label="ACCOUNT">${esc(map[j.account_id] || "Deleted account")}</td><td data-label="STATUS">${statusPill(j.status)}<div class="job-id">${j.image_count || 0}/${j.n || 1} images</div>${resolution}${effortBadge(j)}${qualityBadge(j)}</td><td data-label="CREATED">${esc(new Date(j.created_at).toLocaleString())}</td><td data-label="OUTPUT">${j.image_url ? `<a href="${j.image_url}" target="_blank" rel="noopener">${uiIcon("external")} View ${j.image_count || 1} image(s)</a>` : esc(trunc(j.error || "—", 60))}</td><td data-label="ACTION">${action}</td></tr>`;
+          const output = j.image_url
+            ? `<a href="${esc(j.image_url)}" target="_blank" rel="noopener" title="Open original image">${uiIcon("external")} View ${j.image_count || 1} image(s)</a>`
+            : `<span class="job-out-error" title="${esc(j.error || "—")}">${esc(trunc(j.error || "—", 60))}</span>`;
+          return `<tr class="job-row" data-job-id="${esc(j.id)}" tabindex="0" aria-label="Open job ${esc(j.id.slice(0, 8))} details">
+            <td data-label="JOB / PROMPT"><div class="job-prompt" title="${esc(j.prompt)}">${esc(trunc(j.prompt, 90))}</div><div class="job-id">${esc(j.id.slice(0, 8))}${j.reference_count ? " · " + j.reference_count + " ref image(s)" : ""}${j.text_overlay ? " · guaranteed text" : ""}</div></td>
+            <td data-label="ACCOUNT">${esc(map[j.account_id] || "Deleted account")}</td>
+            <td data-label="STATUS">${statusPill(j.status)}<div class="job-id">${j.image_count || 0}/${j.n || 1} images</div>${queueReasonChip(j)}${resolution}${effortBadge(j)}${qualityBadge(j)}</td>
+            <td data-label="CREATED"><span title="${esc(fmtWhen(j.created_at))}">${esc(relativeTime(j.created_at))}</span><span class="job-time">${esc(fmtWhen(j.created_at))}</span></td>
+            <td data-label="OUTPUT">${output}</td>
+            <td data-label="ACTION"><div class="job-actions">${action}<button type="button" class="small-action" data-ux-action="open-job" data-job-id="${esc(j.id)}" aria-label="Open details for job ${esc(j.id.slice(0, 8))}">${uiIcon("external")} Details</button></div></td>
+          </tr>`;
         })
         .join("")
     : `<tr><td colspan="6" class="jobs-empty">${
@@ -234,10 +299,24 @@ export function renderGallery() {
   const items = S.gallery;
   $("galleryGrid").innerHTML = items.length
     ? items
-        .map(
-          (im) =>
-            `<article class="gallery-item"><a href="${im.url}" target="_blank" rel="noopener"><img alt="${esc(trunc(im.prompt, 80))}" src="${im.preview_url || im.url}" loading="lazy" decoding="async" width="640" height="480"></a><div class="gallery-meta"><div class="asset-kicker">ORIGINAL · ${esc(im.image_format)} <span>#${im.position + 1}</span></div><h3 title="${esc(im.prompt)}">${esc(trunc(im.prompt, 100))}</h3><p>${im.image_width} × ${im.image_height} · ${(im.image_bytes / 1048576).toFixed(2)} MiB</p><div class="asset-actions"><a class="text-button" href="${im.url}?download=true">${uiIcon("download")} Download original</a><a class="text-button" href="/api/exports/jobs/${im.job_id}.zip">${uiIcon("zip")} Job ZIP</a></div></div></article>`,
-        )
+        .map((im) => {
+          const full = `/api/images/${encodeURIComponent(im.job_id)}/${encodeURIComponent(im.position)}`;
+          const title = trunc(im.prompt, 80);
+          return `<article class="gallery-item" data-job-id="${esc(im.job_id)}" data-position="${esc(im.position)}">
+            <a href="${esc(im.url)}" target="_blank" rel="noopener" data-ux-action="open-lightbox" data-url="${esc(full)}" data-download="${esc(full)}?download=true" data-title="${esc(title)}" data-caption="${esc(`${im.image_width} × ${im.image_height} · ${im.image_format} · ${(im.image_bytes / 1048576).toFixed(2)} MiB`)}"><img alt="${esc(title)}" src="${esc(im.preview_url || im.url)}" loading="lazy" decoding="async" width="640" height="480"></a>
+            <div class="gallery-meta">
+              <div class="asset-kicker">ORIGINAL · ${esc(im.image_format)} <span>#${esc(im.position + 1)}</span></div>
+              <h3 title="${esc(im.prompt)}">${esc(trunc(im.prompt, 100))}</h3>
+              <p>${im.image_width} × ${im.image_height} · ${(im.image_bytes / 1048576).toFixed(2)} MiB</p>
+              <div class="asset-actions gallery-actions">
+                <a class="text-button" href="${esc(im.url)}?download=true">${uiIcon("download")} Download original</a>
+                <a class="text-button" href="/api/exports/jobs/${esc(im.job_id)}.zip">${uiIcon("zip")} Job ZIP</a>
+                <button type="button" class="text-button" data-ux-action="use-reference" data-job-id="${esc(im.job_id)}" data-position="${esc(im.position)}">${uiIcon("image")} Use as reference</button>
+                <button type="button" class="text-button" data-ux-action="open-job" data-job-id="${esc(im.job_id)}">${uiIcon("jobs")} Open job</button>
+              </div>
+            </div>
+          </article>`;
+        })
         .join("")
     : '<div class="empty"><h3>Your private image archive</h3><p>Original files and their metadata will appear here after a job finishes.</p><button class="btn secondary" data-go="studio">Create your first image</button></div>';
   $("galleryMore").hidden = !S.galleryCursor;
@@ -291,3 +370,4 @@ export function renderSettings() {
     .join("");
 }
 
+export { fmtSec, relativeMinutes, fmtWhen };

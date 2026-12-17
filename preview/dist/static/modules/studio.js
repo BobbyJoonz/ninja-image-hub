@@ -177,6 +177,28 @@ async function addReferenceFiles(list) {
   }
 }
 
+/** Fetch an existing output image and attach it as a reference for the next job. */
+export async function addReferenceFromImage(url, baseName = "reference") {
+  try {
+    const response = await fetch(url, { credentials: "same-origin" });
+    if (!response.ok) throw new Error(`Image could not be loaded (HTTP ${response.status}).`);
+    const blob = await response.blob();
+    if (!blob.size) throw new Error("The image is empty.");
+    const type = (blob.type || "image/png").toLowerCase();
+    const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg";
+    const cleanBase = String(baseName || "reference").replace(/[^a-zA-Z0-9._-]/g, "_") || "reference";
+    const name = `${cleanBase.replace(/\.[^.]+$/, "")}.${ext}`;
+    const before = S.referenceFiles.length;
+    await addReferenceFiles([
+      new File([blob], name, { type, lastModified: Date.now() }),
+    ]);
+    return S.referenceFiles.length > before;
+  } catch (err) {
+    toast(err.message || "Could not add the image as a reference.", true);
+    return false;
+  }
+}
+
 export function initStudio() {
   if (fileInput) {
     fileInput.addEventListener("change", async () => {

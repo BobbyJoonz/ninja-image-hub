@@ -1,5 +1,50 @@
 import { S } from "./state.js";
 
+function fieldName(item) {
+  if (!item || typeof item !== "object" || !Array.isArray(item.loc)) return "";
+  return item.loc.filter((part) => part !== "body" && part !== "query" && part !== "path").join(".");
+}
+
+/** Turn FastAPI's string or array detail into one readable sentence. */
+export function formatApiDetail(detail, fallback = "Request failed") {
+  if (typeof detail === "string") return detail || fallback;
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const field = fieldName(item);
+          const msg = item.msg || item.message || "";
+          if (!msg) return "";
+          return field ? `${field}: ${msg}` : String(msg);
+        }
+        return String(item ?? "");
+      })
+      .filter(Boolean);
+    return parts.join(" · ") || fallback;
+  }
+  if (detail && typeof detail === "object") {
+    if (typeof detail.message === "string" && detail.message) return detail.message;
+    try {
+      return JSON.stringify(detail);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+/** Per-field messages from a FastAPI 422 body: [{ field, message }]. */
+export function extractFieldErrors(detail) {
+  if (!Array.isArray(detail)) return [];
+  return detail
+    .filter((item) => item && typeof item === "object" && (item.msg || item.message))
+    .map((item) => ({
+      field: fieldName(item),
+      message: String(item.msg || item.message),
+    }));
+}
+
 async function handleResponse(response, path) {
   let data;
   try {
@@ -12,8 +57,11 @@ async function handleResponse(response, path) {
     throw Error("Session expired. Please sign in.");
   }
   if (!response.ok) {
-    const detail = data.detail || data.error || "Request failed";
-    throw Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    const detail = data.detail ?? data.error ?? data.error?.message ?? "Request failed";
+    const error = Error(formatApiDetail(detail));
+    error.status = response.status;
+    error.fields = extractFieldErrors(data.detail);
+    throw error;
   }
   return data;
 }

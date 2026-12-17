@@ -22,6 +22,8 @@ from . import (
     storage,
     scheduler,
     jobs,
+    presets,
+    events,
     system,
     uploads,
 )
@@ -176,8 +178,20 @@ def create_app():
         "delete_job",
         "resolve_job",
         "unresolved_unknown",
+        "cancel_queued_for_account",
+        "regenerate_job",
+        "job_original_image",
     ):
         setattr(ctx, name, partial(getattr(jobs, name), ctx))
+    for name in (
+        "list_presets",
+        "save_preset",
+        "update_preset",
+        "delete_preset",
+    ):
+        setattr(ctx, name, partial(getattr(presets, name), ctx))
+    for name in ("snapshot_revision", "stream_events"):
+        setattr(ctx, name, partial(getattr(events, name), ctx))
     for name in ("settings", "health"):
         setattr(ctx, name, partial(getattr(system, name), ctx))
     ctx._run_maintenance = partial(maintenance.run_maintenance, ctx)
@@ -242,6 +256,18 @@ def create_app():
     app.delete("/api/quality/prompt", dependencies=[Depends(ctx.csrf_admin)])(
         ctx.reset_prompt
     )
+    app.get("/api/presets", dependencies=[Depends(ctx.require_admin)])(
+        ctx.list_presets
+    )
+    app.post(
+        "/api/presets", dependencies=[Depends(ctx.csrf_admin)], status_code=201
+    )(ctx.save_preset)
+    app.put("/api/presets/{preset_id}", dependencies=[Depends(ctx.csrf_admin)])(
+        ctx.update_preset
+    )
+    app.delete("/api/presets/{preset_id}", dependencies=[Depends(ctx.csrf_admin)])(
+        ctx.delete_preset
+    )
     app.post("/api/auth/login")(ctx.login)
     app.get("/api/auth/me")(ctx.me)
     app.post("/api/auth/logout", dependencies=[Depends(ctx.csrf_admin)])(ctx.logout)
@@ -268,6 +294,10 @@ def create_app():
         "/api/accounts/{account_id}/dispatch/{mode}",
         dependencies=[Depends(ctx.csrf_admin)],
     )(ctx.account_dispatch_mode)
+    app.post(
+        "/api/accounts/{account_id}/cancel-queued",
+        dependencies=[Depends(ctx.csrf_admin)],
+    )(ctx.cancel_queued_for_account)
     app.post(
         "/api/accounts/{account_id}/archive", dependencies=[Depends(ctx.csrf_admin)]
     )(ctx.archive_account)
@@ -421,10 +451,26 @@ def create_app():
     app.post("/api/jobs/{job_id}/resolve", dependencies=[Depends(ctx.csrf_admin)])(
         ctx.resolve_job
     )
+    # Queue a fresh job from an existing job's prompt/options (new job id; source intact).
+    app.post(
+        "/api/jobs/{job_id}/regenerate",
+        dependencies=[Depends(ctx.csrf_admin)],
+        status_code=202,
+    )(ctx.regenerate_job)
+    # Pre-optimization original for before/after quality compare (local file only;
+    # the stored URL is validated and never fetched over the network).
+    app.get(
+        "/api/jobs/{job_id}/original/{position}",
+        dependencies=[Depends(ctx.require_admin)],
+    )(ctx.job_original_image)
     app.get("/api/settings", dependencies=[Depends(ctx.require_admin)])(ctx.settings)
     # Unauthenticated liveness/readiness probe on the loopback interface only. It exposes
     # counters and booleans, never paths, secrets or prompts.
     app.get("/api/health")(ctx.health)
+    # Live Mission Control revision stream (admin session required; SSE).
+    app.get("/api/events", dependencies=[Depends(ctx.require_admin)])(
+        partial(events.stream_route, ctx)
+    )
     app.get(
         "/api/previews/{job_id}/{position}", dependencies=[Depends(ctx.require_admin)]
     )(partial(delivery.preview_image, ctx))

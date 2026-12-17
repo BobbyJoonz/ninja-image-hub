@@ -4,7 +4,7 @@ from . import plans
 import shutil
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from . import effort, uploads
 from .accounts import IDENTITY_BLOCKED_STATES
@@ -122,6 +122,41 @@ def health(ctx):
                 ctx.accounts.c.identity_state.in_(IDENTITY_BLOCKED_STATES),
             )
         ).scalar_one()
+        # Queued jobs that cannot dispatch because of their account's own state: an
+        # archived account, paused dispatch, or an identity block. Counter only.
+        queued_stuck = conn.execute(
+            select(func.count())
+            .select_from(
+                ctx.jobs.join(
+                    ctx.accounts, ctx.accounts.c.id == ctx.jobs.c.account_id
+                )
+            )
+            .where(
+                ctx.jobs.c.status == "queued",
+                or_(
+                    ctx.accounts.c.archived_at.is_not(None),
+                    ctx.accounts.c.dispatch_enabled == 0,
+                    ctx.accounts.c.identity_state.in_(IDENTITY_BLOCKED_STATES),
+                ),
+            )
+        ).scalar_one()
+        oldest_queued_created = conn.execute(
+            select(ctx.jobs.c.created_at)
+            .where(ctx.jobs.c.status == "queued")
+            .order_by(ctx.jobs.c.created_at)
+            .limit(1)
+        ).scalar()
+    oldest_queued_age_sec = None
+    if oldest_queued_created:
+        try:
+            oldest = datetime.fromisoformat(str(oldest_queued_created))
+            if oldest.tzinfo is None:
+                oldest = oldest.replace(tzinfo=timezone.utc)
+            oldest_queued_age_sec = max(
+                0, int((datetime.now(timezone.utc) - oldest).total_seconds())
+            )
+        except (TypeError, ValueError):
+            oldest_queued_age_sec = None
     with ctx.proc_guard:
         alive = sum(1 for worker in ctx.processes.values() if worker.poll() is None)
     disk_free = _disk_free_mb(ctx)
@@ -154,6 +189,8 @@ def health(ctx):
         "effort_below_requested_24h": _effort_counts(ctx)[0],
         "effort_mixed_24h": _effort_counts(ctx)[1],
         "queued": counts.get("queued", 0),
+        "queued_stuck": queued_stuck,
+        "oldest_queued_age_sec": oldest_queued_age_sec,
         "running": counts.get("running", 0),
         "completed": counts.get("completed", 0),
         "partial": counts.get("partial", 0),

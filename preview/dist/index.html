@@ -9,6 +9,7 @@
     <meta name="color-scheme" content="dark" />
     <link rel="stylesheet" href="/static/styles/base.css" />
     <link rel="stylesheet" href="/static/styles/features.css" />
+    <link rel="stylesheet" href="/static/styles/command.css" />
   <script src="/demo.js"></script></head>
   <body class="booting">
     <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -92,8 +93,15 @@
             NINJA IMAGE <span>/</span> <strong id="viewCrumb">Overview</strong>
           </div>
           <div class="top-actions">
-            <span id="runtimeBadge" class="top-badge">● Runtime checking</span
-            ><button class="btn secondary sm" id="headerNew">
+            <span id="liveBadge" class="live-badge" data-live="off" title="Live updates">
+              <span class="live-dot" aria-hidden="true"></span><span class="live-text">OFFLINE</span>
+            </span>
+            <button type="button" class="palette-trigger" id="paletteOpen" aria-label="Open command palette (Ctrl+K)" title="Command palette — Ctrl/⌘+K">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-search"></use></svg>
+              <span>Search or jump</span><kbd>Ctrl K</kbd>
+            </button>
+            <span id="runtimeBadge" class="top-badge">● Runtime checking</span>
+            <button class="btn secondary sm" id="headerNew">
               <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-plus"></use></svg> Add account
             </button>
           </div>
@@ -103,9 +111,9 @@
             <div class="eyebrow">CONTROL CENTER / 01</div>
             <div class="title-row">
               <div>
-                <h1>Overview<span class="dot">.</span></h1>
+                <h1>Mission Control<span class="dot">.</span></h1>
                 <p class="subtitle">
-                  Live queue, connected accounts and delivery readiness.
+                  Live queue, fleet health and every job accounted for — without a refresh.
                 </p>
               </div>
               <button class="btn secondary" id="refreshBtn">
@@ -115,6 +123,7 @@
             <div class="ops-strip" id="opsStrip" aria-live="polite">
               <span class="skeleton-line">Loading live operations…</span>
             </div>
+            <div id="missionAlerts" class="alert-rail" aria-live="polite" aria-label="Operator alerts"></div>
             <div class="hero">
               <div>
                 <span class="hero-tag"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-sparkles"></use></svg> YOUR PRIVATE IMAGE OPERATIONS</span>
@@ -143,6 +152,7 @@
                 <small id="overviewProjection">No production data yet</small>
               </div>
             </div>
+            <div class="queue-rail" id="queueRail" aria-live="polite" aria-label="Queued jobs"></div>
             <div class="stats">
               <div class="stat">
                 <div class="stat-label">TOTAL ACCOUNTS <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-accounts"></use></svg></div>
@@ -150,9 +160,9 @@
                 <div class="stat-caption">Independent sessions</div>
               </div>
               <div class="stat">
-                <div class="stat-label">IMAGES COMPLETE <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-image"></use></svg></div>
+                <div class="stat-label">JOBS COMPLETE <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-check"></use></svg></div>
                 <div class="stat-value" id="statComplete">0</div>
-                <div class="stat-caption">Stored privately</div>
+                <div class="stat-caption">All-time finished</div>
               </div>
               <div class="stat">
                 <div class="stat-label">ACTIVE JOBS <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-clock"></use></svg></div>
@@ -160,10 +170,26 @@
                 <div class="stat-caption">Queued or generating</div>
               </div>
               <div class="stat">
-                <div class="stat-label">ALL-TIME JOBS <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-arrow-up-right"></use></svg></div>
+                <div class="stat-label">ALL-TIME JOBS <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-jobs"></use></svg></div>
                 <div class="stat-value" id="statJobs">0</div>
                 <div class="stat-caption">Across all accounts</div>
               </div>
+            </div>
+            <div class="mission-grid">
+              <section class="panel" aria-labelledby="queueExplainTitle">
+                <div class="mission-head">
+                  <h3 id="queueExplainTitle">Queue — waiting &amp; why</h3>
+                  <small>Explained by the dispatcher</small>
+                </div>
+                <div id="queueExplainer" aria-live="polite"></div>
+              </section>
+              <section class="panel" aria-labelledby="activityTitle">
+                <div class="mission-head">
+                  <h3 id="activityTitle">Recent activity</h3>
+                  <small>Newest jobs first</small>
+                </div>
+                <div id="activityFeed"></div>
+              </section>
             </div>
             <div class="section-head">
               <h3>Account health</h3>
@@ -645,6 +671,7 @@
                 <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-plus"></use></svg> Add account
               </button>
             </div>
+            <div id="accountsAlerts" class="alert-rail" aria-live="polite" aria-label="Account alerts"></div>
             <div class="notice info">
               <span>ⓘ</span
               ><span
@@ -696,12 +723,16 @@
                   </div>
                 </div>
                 <form id="generateForm">
+                  <div class="preset-bar" id="presetBar" role="group" aria-label="Prompt presets">
+                    <span class="preset-empty">Loading presets…</span>
+                  </div>
                   <label for="genAccount">GENERATE WITH</label
                   ><select id="genAccount" required>
                     <option value="">Select an account</option></select
                   ><label for="genPrompt">YOUR PROMPT</label
                   ><textarea
                     id="genPrompt"
+                    dir="auto"
                     rows="7"
                     minlength="3"
                     maxlength="4000"
@@ -714,6 +745,7 @@
                       style.</small
                     ><span id="charCount">0 / 4000</span>
                   </div>
+                  <div class="prompt-coach" id="promptCoach" aria-live="polite"></div>
                   <label for="genFiles">REFERENCE IMAGES (optional)</label>
                   <div class="file-drop" id="fileDrop">
                     <input
@@ -786,6 +818,15 @@
                     simultaneous rendering. The configured maximum and your
                     provider limits still apply.
                   </p>
+                  <label class="check-line" for="independentImages">
+                    <input type="checkbox" id="independentImages" />
+                    Independent multi-image turn (separate images, 1–4)
+                  </label>
+                  <p class="fine-print">
+                    One ChatGPT turn returns several separate images instead of a
+                    single collage. Not compatible with Quality Loop; at most four
+                    images. Leave off for the classic batch request.
+                  </p>
                   <label for="qualityPreference"
                     >VISUAL QUALITY PREFERENCE</label
                   ><select id="qualityPreference">
@@ -850,7 +891,7 @@
                   <span class="rounded-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-grid"></use></svg></span>
                   <div>
                     <h3>Latest result</h3>
-                    <small>Generation progress and preview</small>
+                    <small>Progress, quality review and next actions</small>
                   </div>
                 </div>
                 <div id="latestPreview" class="preview-empty">
@@ -872,7 +913,7 @@
               <div>
                 <h1>Jobs<span class="dot">.</span></h1>
                 <p class="subtitle">
-                  Trace each request, account selection and outcome.
+                  Trace each request, account selection and outcome. Click a row for the full job drawer.
                 </p>
               </div>
               <button class="btn secondary" id="jobsRefresh"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-refresh"></use></svg> Refresh</button>
@@ -1069,6 +1110,7 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
           ><input id="accAutostart" type="checkbox" /> Automatically start this
           account when the panel runs</label
         >
+        <p class="error-text" id="addFormError" role="alert" hidden></p>
         <div class="modal-actions">
           <button type="button" class="btn secondary" id="cancelModal2">
             Cancel</button
@@ -1267,6 +1309,69 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
           </button>
         </div>
       </form>
+    </dialog>
+    <dialog id="jobDrawer" class="job-drawer" aria-labelledby="jobDrawerTitle">
+      <div class="drawer-head">
+        <div class="drawer-title-wrap">
+          <span class="drawer-kicker">JOB</span>
+          <strong id="jobDrawerTitle">Job</strong>
+          <span id="jobDrawerBadges"></span>
+        </div>
+        <div class="drawer-head-actions">
+          <button type="button" class="btn-icon" id="jobDrawerRefresh" aria-label="Refresh job details" title="Refresh">  <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-refresh"></use></svg></button>
+          <button type="button" class="btn-icon" id="jobDrawerClose" aria-label="Close job details" title="Close">  <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-x"></use></svg></button>
+        </div>
+      </div>
+      <div class="drawer-body" id="jobDrawerBody"></div>
+      <div class="drawer-actions" id="jobDrawerActions"></div>
+    </dialog>
+    <dialog id="commandPalette" class="command-palette" aria-label="Command palette">
+      <div class="palette-input-row">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-search"></use></svg>
+        <input id="paletteInput" type="text" role="combobox" aria-expanded="true" aria-controls="paletteList"
+          aria-autocomplete="list" placeholder="Jump to a view, account, job or action…" autocomplete="off" spellcheck="false" />
+      </div>
+      <div id="paletteList" class="palette-list" role="listbox" aria-label="Commands"></div>
+      <div class="palette-foot">
+        <span><kbd>↑</kbd> <kbd>↓</kbd> navigate</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span><span>Ctrl / ⌘ + K</span>
+      </div>
+    </dialog>
+    <dialog id="presetDialog" class="modal preset-dialog" aria-labelledby="presetDialogTitle">
+      <form id="presetForm">
+        <div class="modal-top">
+          <span class="modal-tag">PROMPT LIBRARY</span>
+          <button type="button" class="close-btn" id="presetClose" aria-label="Close preset dialog">  <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-x"></use></svg></button>
+        </div>
+        <h2 id="presetDialogTitle">Save current prompt as preset</h2>
+        <p class="fine-print">
+          Stores the prompt plus the generator options selected in Studio (aspect ratio,
+          image count, visual quality, Quality Loop, guaranteed text and independent turn).
+        </p>
+        <label for="presetName">Preset name</label>
+        <input id="presetName" maxlength="80" required autocomplete="off" placeholder="e.g. News banner — dark blue, exact headline" />
+        <p class="error-text" id="presetError" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn secondary" id="presetCancel">Cancel</button>
+          <button type="submit" class="btn primary" id="savePresetBtn">Save preset</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="lightbox" class="lightbox-dialog" aria-label="Image viewer">
+      <div class="lightbox-bar">
+        <span class="lightbox-title" id="lightboxTitle">Image</span>
+        <div class="lightbox-tools">
+          <span class="top-badge" id="lightboxZoomLevel" aria-live="polite">100%</span>
+          <button type="button" class="btn secondary sm" id="lightboxZoomOut" aria-label="Zoom out">−</button>
+          <button type="button" class="btn secondary sm" id="lightboxZoomIn" aria-label="Zoom in">+</button>
+          <button type="button" class="btn secondary sm" id="lightboxReset">Reset</button>
+          <a class="btn secondary sm" id="lightboxDownload" href="#" download>  <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-download"></use></svg> Download</a>
+          <button type="button" class="btn secondary sm" id="lightboxClose" aria-label="Close image viewer">  <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-x"></use></svg> Close</button>
+        </div>
+      </div>
+      <div class="lightbox-stage" id="lightboxStage">
+        <img id="lightboxImage" alt="Full-size image preview" draggable="false" />
+      </div>
+      <div class="lightbox-caption" id="lightboxCaption"></div>
     </dialog>
     <noscript
       ><p style="padding: 20px; color: white">

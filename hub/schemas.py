@@ -114,3 +114,20 @@ class ResolveBody(BaseModel):
 
 class QualityPromptBody(BaseModel):
     template: str = Field(min_length=80, max_length=12000)
+
+
+class PresetBody(BaseModel):
+    """Prompt-library entry: the prompt plus every generation option it carries."""
+
+    name: str = Field(min_length=1, max_length=80)
+    prompt: str = Field(min_length=3, max_length=4000)
+    aspect_ratio: str = "1:1"
+    quality_preference: str = "best"
+    n: int = Field(default=1, ge=1, le=10)
+    independent_images: bool = False
+    quality_rounds: int = Field(default=0, ge=0, le=3)
+    text_overlay: bool = False
+
+
+class RegenerateBody(BaseModel):
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=128)

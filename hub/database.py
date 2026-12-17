@@ -162,6 +162,25 @@ def initialize_database(ctx):
         Column("updated_at", String(40), nullable=False),
     )
 
+    # Prompt library for Studio: one row per saved prompt + generation options. Uniqueness
+    # and the 100-row cap are enforced in hub/presets.py (case-insensitive in Python) so
+    # SQLite/PostgreSQL variants do not depend on a collation or a DB unique index.
+    ctx.prompt_presets = Table(
+        "prompt_presets",
+        ctx.meta,
+        Column("id", String(36), primary_key=True),
+        Column("name", String(80), nullable=False),
+        Column("prompt", Text, nullable=False),
+        Column("aspect_ratio", String(8), nullable=False, default="1:1"),
+        Column("quality_preference", String(16), nullable=False, default="best"),
+        Column("n", Integer, nullable=False, default=1),
+        Column("independent_images", Integer, nullable=False, default=0),
+        Column("quality_rounds", Integer, nullable=False, default=0),
+        Column("text_overlay", Integer, nullable=False, default=0),
+        Column("created_at", String(40), nullable=False),
+        Column("updated_at", String(40), nullable=False),
+    )
+
     ctx.control_audit = Table(
         "control_audit",
         ctx.meta,

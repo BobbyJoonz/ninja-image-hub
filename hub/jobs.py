@@ -3,10 +3,17 @@ import re
 import threading
 import uuid
 from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+
 from fastapi import HTTPException
+from fastapi.responses import FileResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
-from .schemas import GenerateBody, ResolveBody
+
+from .accounts import IDENTITY_BLOCKED_STATES
+from .schemas import GenerateBody, RegenerateBody, ResolveBody
 
 
 def queue_image(ctx, body: GenerateBody):
@@ -135,7 +142,146 @@ def agent_generate(ctx, body: GenerateBody):
     return ctx.queue_image(body)
 
 
-def serialize_job(ctx, row, agent=False, image_rows=None):
+def _setting_or(ctx, key, default=None):
+    """Read a cached control setting without crashing on a partial runtime context."""
+    getter = getattr(ctx, "setting", None)
+    if not callable(getter):
+        return default
+    try:
+        value = getter(key)
+    except Exception:  # noqa: BLE001 - optional runtime attribute
+        return default
+    return default if value is None else value
+
+
+def _account_dispatch_facts(ctx, acc):
+    """Cheap, network-free dispatch facts for one account (used by queue reasons).
+
+    Computed once per account per list_jobs call. ``ctx.process_state`` and
+    ``ctx.suppressed_workers`` are in-memory; ``ctx.disk_low`` is read separately because
+    it is global. No upstream/probe call happens here.
+    """
+    cooldown = acc.get("cooldown_until") if acc else None
+    cooldown_future = False
+    if cooldown:
+        try:
+            until = datetime.fromisoformat(str(cooldown))
+            if until.tzinfo is None:
+                until = until.replace(tzinfo=timezone.utc)
+            cooldown_future = until > datetime.now(timezone.utc)
+        except (TypeError, ValueError):
+            cooldown_future = False
+    probe = getattr(ctx, "process_state", None)
+    state = "running"
+    if acc is not None and callable(probe):
+        try:
+            state = probe(acc)
+        except Exception:  # noqa: BLE001 - a dead process table must not break listing
+            state = "stopped"
+    suppressed_set = getattr(ctx, "suppressed_workers", None) or ()
+    try:
+        suppressed = bool(acc is not None and acc.get("id") in suppressed_set)
+    except TypeError:
+        suppressed = False
+    return {
+        "found": acc is not None,
+        "dispatch_enabled": bool((acc or {}).get("dispatch_enabled", 1)),
+        "identity_state": (acc or {}).get("identity_state") or "unknown",
+        "cooldown": cooldown,
+        "cooldown_future": cooldown_future,
+        "suppressed": suppressed,
+        "process_state": state,
+        "parallel_limit": int((acc or {}).get("parallel_limit") or 1),
+    }
+
+
+def _queue_snapshot(ctx):
+    """One in-memory snapshot of active per-account/global slots under queue_guard."""
+    guard = getattr(ctx, "queue_guard", None)
+
+    def collect():
+        active_per_account = getattr(ctx, "active_per_account", None) or {}
+        active_jobs = getattr(ctx, "active_jobs", None) or ()
+        return {
+            "active_per_account": dict(active_per_account),
+            "active_jobs": len(active_jobs),
+        }
+
+    if guard is None:
+        return collect()
+    with guard:
+        return collect()
+
+
+def queue_reason(ctx, row, *, facts=None, snapshot=None):
+    """Return ``(code, message)`` explaining why a queued job is waiting.
+
+    ``(None, None)`` for anything that is not ``queued``. Precedence (most actionable
+    first): account_paused, identity_blocked, cooldown, worker_stopped, dispatch_paused,
+    disk_low, waking_worker, account_busy, queue_busy, waiting. The evaluation is
+    read-only and never probes a worker over the network.
+    """
+    if not row or row.get("status") != "queued":
+        return None, None
+    account_id = row.get("account_id")
+    if facts is None:
+        account = ctx.query_account(account_id) if account_id else None
+        facts = _account_dispatch_facts(ctx, account)
+    if snapshot is None:
+        snapshot = _queue_snapshot(ctx)
+    if facts.get("found", False):
+        if not facts.get("dispatch_enabled", True):
+            return (
+                "account_paused",
+                "Dispatch is paused for this account — resume it in Accounts.",
+            )
+        if facts.get("identity_state") in IDENTITY_BLOCKED_STATES:
+            return (
+                "identity_blocked",
+                "Account identity needs verification before dispatch.",
+            )
+        if facts.get("cooldown_future"):
+            return (
+                "cooldown",
+                f"Account is cooling down until {facts.get('cooldown')} after a rate limit.",
+            )
+        if facts.get("suppressed"):
+            return (
+                "worker_stopped",
+                "Worker is stopped — start it in Accounts.",
+            )
+    if bool(_setting_or(ctx, "dispatch_paused", 0)):
+        return (
+            "dispatch_paused",
+            "Global dispatch is paused — resume it in Operations.",
+        )
+    if getattr(ctx, "disk_low", False) is True:
+        return (
+            "disk_low",
+            "Disk is below the safety floor; dispatch resumes when space is free.",
+        )
+    if facts.get("process_state", "running") != "running":
+        return "waking_worker", "Waiting for the worker to start."
+    effective_limit = min(
+        int(facts.get("parallel_limit") or 1),
+        int(_setting_or(ctx, "gateway_max_tabs", 1) or 1),
+    )
+    active_for_account = snapshot["active_per_account"].get(account_id, 0) or 0
+    if int(active_for_account) >= effective_limit:
+        return "account_busy", "Account is at its parallel limit; waiting for a slot."
+    if snapshot["active_jobs"] >= int(_setting_or(ctx, "global_max_inflight", 1) or 1):
+        return "queue_busy", "All global dispatch slots are busy."
+    return "waiting", "Waiting for the next dispatch tick."
+
+
+def serialize_job(
+    ctx,
+    row,
+    agent=False,
+    image_rows=None,
+    queue_facts=None,
+    queue_snapshot=None,
+):
     if image_rows is None:
         with ctx.engine.connect() as conn:
             image_rows = (
@@ -185,6 +331,9 @@ def serialize_job(ctx, row, agent=False, image_rows=None):
                 },
             }
         ]
+    reason, message = queue_reason(
+        ctx, row, facts=queue_facts, snapshot=queue_snapshot
+    )
     return {
         k: row.get(k)
         for k in [
@@ -225,6 +374,8 @@ def serialize_job(ctx, row, agent=False, image_rows=None):
         "images": outputs,
         "image_count": len(outputs),
         "image_url": outputs[0]["url"] if outputs else None,
+        "queue_reason": reason,
+        "queue_message": message,
     }
 
 
@@ -319,7 +470,36 @@ def list_jobs(ctx, limit: int = 100):
                 .order_by(ctx.job_images.c.job_id, ctx.job_images.c.position)
             ).mappings():
                 grouped[image["job_id"]].append(image)
-    return [ctx.serialize_job(r, image_rows=grouped[r["id"]]) for r in rows]
+        queued_accounts = {r["account_id"] for r in rows if r["status"] == "queued"}
+        accounts = {}
+        if queued_accounts:
+            accounts = {
+                row["id"]: dict(row)
+                for row in conn.execute(
+                    select(ctx.accounts).where(
+                        ctx.accounts.c.id.in_(sorted(queued_accounts))
+                    )
+                ).mappings()
+            }
+    # Account-level dispatch facts are computed once per account (and the queue-lock
+    # snapshot once) rather than once per queued job; non-queued jobs skip both.
+    facts_by_account = {}
+    queue_snapshot = None
+    if queued_accounts:
+        for account_id in sorted(queued_accounts):
+            facts_by_account[account_id] = _account_dispatch_facts(
+                ctx, accounts.get(account_id)
+            )
+        queue_snapshot = _queue_snapshot(ctx)
+    return [
+        ctx.serialize_job(
+            r,
+            image_rows=grouped[r["id"]],
+            queue_facts=facts_by_account.get(r["account_id"]),
+            queue_snapshot=queue_snapshot,
+        )
+        for r in rows
+    ]
 
 
 def job_detail(ctx, job_id: str):
@@ -370,6 +550,205 @@ def _job_row(ctx, job_id: str):
             .mappings()
             .first()
         )
+
+
+def cancel_queued_for_account(ctx, account_id: str):
+    """Cancel every queued job of one account; running/finished jobs are untouched.
+
+    Runs under the per-account mutation lock and the queue guard, and trusts the
+    conditional UPDATE's returning rows: a job that becomes ``running`` concurrently is
+    never canceled and its reference upload is never released. Only changed rows count.
+    """
+    with ctx.account_mutation_locks.setdefault(account_id, threading.RLock()):
+        with ctx.queue_guard:
+            if not ctx.query_account(account_id):
+                raise HTTPException(404, "Account not found.")
+            with ctx.engine.begin() as conn:
+                changed = conn.execute(
+                    update(ctx.jobs)
+                    .where(
+                        ctx.jobs.c.account_id == account_id,
+                        ctx.jobs.c.status == "queued",
+                    )
+                    .values(status="canceled", finished_at=ctx.now())
+                    .returning(ctx.jobs.c.id, ctx.jobs.c.reference_upload_id)
+                ).all()
+    upload_ids = []
+    seen = set()
+    for _job_id, upload_id in sorted(changed, key=lambda item: item[0]):
+        if upload_id and upload_id not in seen:
+            seen.add(upload_id)
+            upload_ids.append(upload_id)
+    for upload_id in upload_ids:
+        ctx.release_upload(upload_id)
+    count = len(changed)
+    ctx.record_audit(
+        "account.cancel_queued", {"account_id": account_id, "count": count}
+    )
+    return {"ok": True, "canceled": count}
+
+
+def regenerate_job(ctx, job_id: str, body: RegenerateBody | None = None):
+    """Queue a new job from an existing job's prompt and options. Never mutates source."""
+    body = body or RegenerateBody()
+    source = _job_row(ctx, job_id)
+    if not source:
+        raise HTTPException(404, "Job not found.")
+    account = ctx.query_account(source["account_id"])
+    if not account:
+        raise HTTPException(
+            409, "Account for the original job no longer exists; cannot regenerate."
+        )
+    if account.get("archived_at"):
+        raise HTTPException(
+            409, "Account is archived; restore it before regenerating."
+        )
+    upload_id = source["reference_upload_id"] or None
+    if upload_id and not ctx.load_upload(upload_id):
+        raise HTTPException(
+            409,
+            "Reference images from the original job expired; re-attach them in Studio.",
+        )
+    payload = GenerateBody(
+        account_id=source["account_id"],
+        prompt=source["prompt"],
+        aspect_ratio=source["aspect_ratio"],
+        quality_preference=source["quality_preference"] or "best",
+        n=source["n"] or 1,
+        independent_images=bool(source["independent_images"]),
+        idempotency_key=body.idempotency_key,
+        quality_rounds=source["quality_rounds"] or 0,
+        text_overlay=bool(source["text_overlay"]),
+        upload_id=upload_id,
+    )
+    queue = getattr(ctx, "queue_image", None)
+    try:
+        result = queue(payload) if callable(queue) else queue_image(ctx, payload)
+    except HTTPException as exc:
+        # A race can delete the upload between the pre-check and queue_image; surface the
+        # same operator-facing 409 as an already-expired reference workspace.
+        if exc.status_code == 422 and "Reference upload" in str(exc.detail):
+            raise HTTPException(
+                409,
+                "Reference images from the original job expired; re-attach them in Studio.",
+            ) from exc
+        raise
+    new_id = result["id"]
+    deduplicated = bool(result.get("deduplicated", False))
+    if not deduplicated:
+        ctx.record_audit(
+            "job.regenerate", {"source_job_id": job_id, "new_job_id": new_id}
+        )
+    return {
+        "id": new_id,
+        "status": result.get("status") or "queued",
+        "n": result.get("n", payload.n),
+        "source_job_id": job_id,
+        "deduplicated": deduplicated,
+    }
+
+
+_ORIGINAL_PATH_RE = re.compile(
+    r"^/images/([0-9a-fA-F-]{36}\.(?:png|jpg|jpeg|webp))$"
+)
+_ORIGINAL_MEDIA_TYPES = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+}
+
+
+def job_original_image(ctx, job_id: str, position: int = 0):
+    """Serve the pre-optimization original for a job's before/after quality compare.
+
+    The URL stored in ``quality_meta.original_urls`` is untrusted JSON, so it is never
+    fetched: it must be plain ``http://127.0.0.1|localhost:<account port>/images/
+    <36 hex/dash chars>.(png|jpg|jpeg|webp)`` and is mapped to the account's gateway
+    public images directory. Path resolution rejects traversal and escaping symlinks.
+    """
+    row = _job_row(ctx, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found.")
+    try:
+        meta = json.loads(row["quality_meta"] or "{}")
+        if not isinstance(meta, dict):
+            meta = {}
+    except (TypeError, ValueError):
+        meta = {}
+    original_urls = meta.get("original_urls") or []
+    unavailable = HTTPException(404, "The original image is not available for this job.")
+    if not isinstance(original_urls, list):
+        raise unavailable
+    if (
+        not isinstance(position, int)
+        or isinstance(position, bool)
+        or position < 0
+        or position >= len(original_urls)
+    ):
+        raise unavailable
+    account_id = row["account_id"]
+    if (
+        not account_id
+        or len(account_id) > 100
+        or account_id in (".", "..")
+        or "/" in account_id
+        or "\\" in account_id
+        or "\x00" in account_id
+    ):
+        raise unavailable
+    account = ctx.query_account(account_id)
+    if not account:
+        raise HTTPException(
+            404, "The original image is no longer available on this worker."
+        )
+    url = original_urls[position]
+    if not isinstance(url, str):
+        raise unavailable
+    try:
+        parts = urlsplit(url)
+        url_port = parts.port
+    except ValueError:
+        raise unavailable
+    if (
+        parts.scheme != "http"
+        or parts.hostname not in ("127.0.0.1", "localhost")
+        or url_port is None
+        or url_port != int(account["port"])
+        or parts.username is not None
+        or parts.password is not None
+    ):
+        raise unavailable
+    match = _ORIGINAL_PATH_RE.fullmatch(parts.path)
+    if not match:
+        raise unavailable
+    filename = match.group(1)
+    if (
+        "/" in filename
+        or "\\" in filename
+        or filename != Path(filename).name
+        or ".." in filename
+    ):
+        raise unavailable
+    accounts_root = (ctx.DATA / "accounts").resolve()
+    base = (accounts_root / account_id / "gateway" / "public" / "images").resolve()
+    target = (base / filename).resolve()
+    if (
+        not base.is_relative_to(accounts_root)
+        or target.parent != base
+        or not target.is_relative_to(base)
+        or not target.is_file()
+    ):
+        raise HTTPException(
+            404, "The original image is no longer available on this worker."
+        )
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return FileResponse(
+        target,
+        media_type=_ORIGINAL_MEDIA_TYPES[extension],
+        headers={"Cache-Control": "private, no-store"},
+        filename=filename,
+    )
 
 
 def delete_job(ctx, job_id: str):
