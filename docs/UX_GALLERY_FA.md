@@ -4,6 +4,12 @@
 پنل seed‌شده با **fake gateway** و تصاویر مصنوعی که فقط برای دموی اسکرین‌شات ساخته شده‌اند.
 هیچ تصویری خروجی واقعی ChatGPT نیست و هیچ سرویس بیرونی در ساخت آن‌ها دخیل نبوده است.
 
+> **جهت جدید بصری — Night Darkroom / Contact Sheet:** زمینهٔ گرمِ اتاق تاریک، فونت‌های
+> Big Shoulders Display / Public Sans / IBM Plex Mono، یک لهجهٔ safelight (نارنجی‑قرمز)،
+> کانتکت‌شیت واقعی از خروجی‌ها و ریل فیلم برای صف. شرح کامل تصمیم‌ها، توکن‌ها و امضای
+> محصول در [design/DIRECTION.md](design/DIRECTION.md) و نقد صادقانه در
+> [design/CRITIQUE.md](design/CRITIQUE.md) است.
+
 - دادهٔ دمو: ۳ حساب (`Atelier Tehran` فعال/verified، `Editorial Lab` با هویت mismatch،
   `Campaign Lab` با dispatch paused)، ۳ Job تکمیل‌شده با تصاویر متفاوت، ۱ Job `unknown`،
   ۳ Job صف‌شده با دلیل‌های `identity_blocked ×2` و `account_paused ×1`، ۲ پریست، و یک
@@ -52,11 +58,9 @@
 `account_paused` روی Campaign Lab)؛ Jobهای `unknown` دکمهٔ Resolve دارند و ردیف‌ها با کلیک
 کشوی Job را باز می‌کنند.
 
-ستون STATUS حالا یک `.status-stack` ساخت‌یافته است: پیل وضعیت → دلیل صف (در صورت وجود) →
-تعداد تصاویر → ردیف جداگانهٔ نشان‌ها (`High ✓` و `Q 8.3/10 · fixed` با فاصلهٔ ۶px) → نتیجهٔ
-اپراتور. قبلاً این عناصر inline بودند و در ستون باریک به هم می‌چسبیدند/روی هم می‌افتادند.
-
-![Jobs status before and after](images/ux/jobs-status-before-after.png)
+ستون STATUS یک `.status-stack` ساخت‌یافته است: برچسب وضعیت → دلیل صف (در صورت وجود) →
+تعداد تصاویر → ردیف جداگانهٔ نشان‌ها (Effort و Quality Loop با فاصله) → نتیجهٔ اپراتور.
+برچسب‌ها در طراحی جدید مستطیلی و مونو هستند و فاصله‌ها با `overlap audit` تست می‌شوند.
 
 ![Jobs status close-up](images/ux/jobs-status-closeup.png)
 

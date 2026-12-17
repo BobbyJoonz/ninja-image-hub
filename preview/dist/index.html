@@ -3,14 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Ninja Image Hub — Multi-Account Studio</title>
-    <meta name="theme-color" content="#07101c" />
+    <title>Ninja Image Hub — private darkroom</title>
+    <meta name="description" content="A private darkroom for image production: independent browser sessions, a live queue, Quality Loop review, and originals on disk." />
+    <meta name="theme-color" content="#0d0c0b" />
     <link rel="icon" type="image/svg+xml" href="/static/icons/favicon.svg" />
     <meta name="color-scheme" content="dark" />
+    <link rel="preload" href="/static/fonts/PublicSans-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/static/fonts/BigShoulders-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/static/styles/base.css" />
     <link rel="stylesheet" href="/static/styles/features.css" />
     <link rel="stylesheet" href="/static/styles/command.css" />
     <link rel="stylesheet" href="/static/styles/craft.css" />
+    <link rel="stylesheet" href="/static/styles/darkroom.css" />
   <script src="/demo.js"></script></head>
   <body class="booting">
     <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -21,8 +25,8 @@
           ><span>NINJA<span class="brand-accent">/</span>IMAGE</span>
         </div>
         <div class="auth-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-mask"></use></svg></div>
-        <h1>Welcome back.</h1>
-        <p>Sign in to manage your private image workers and generation jobs.</p>
+        <h1>Open the darkroom.</h1>
+        <p>One password. Private workers, originals on disk, nothing leaves this computer.</p>
         <form id="loginForm">
           <label for="password">Admin password</label
           ><input
@@ -110,86 +114,58 @@
         </header>
         <div class="content">
           <section class="view" data-page="overview">
-            <div class="eyebrow">CONTROL CENTER / 01</div>
             <div class="title-row">
               <div>
-                <h1>Mission Control<span class="dot">.</span></h1>
+                <h1>Overview<span class="dot">.</span></h1>
                 <p class="subtitle">
-                  Live queue, fleet health and every job accounted for — without a refresh.
+                  The bench: what is developing, what is blocked, and what just came off the line.
                 </p>
               </div>
-              <button class="btn secondary" id="refreshBtn">
-                <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-refresh"></use></svg> Refresh data
-              </button>
+              <div class="title-actions">
+                <button class="btn secondary" id="refreshBtn">
+                  <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-refresh"></use></svg> Refresh
+                </button>
+                <button class="btn primary" data-go="studio">
+                  <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-plus"></use></svg> Open Studio
+                </button>
+              </div>
+            </div>
+            <div class="bench-line" aria-label="Workload summary">
+              <span><b id="statAccounts">0</b> accounts</span>
+              <span><b id="statComplete">0</b> completed</span>
+              <span><b id="statActive">0</b> active</span>
+              <span><b id="statJobs">0</b> jobs all-time</span>
+              <span><b id="benchWaiting">0</b> waiting</span>
+              <span class="bench-needs"><b id="benchNeeds">0</b> need you</span>
             </div>
             <div class="ops-strip" id="opsStrip" aria-live="polite">
               <span class="skeleton-line">Loading live operations…</span>
             </div>
             <div id="missionAlerts" class="alert-rail" aria-live="polite" aria-label="Operator alerts"></div>
-            <section id="onboardingCard" class="panel onboarding-card" aria-labelledby="onboardingTitle" hidden></section>
-            <div class="hero">
-              <div>
-                <span class="hero-tag"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-sparkles"></use></svg> YOUR PRIVATE IMAGE OPERATIONS</span>
-                <h2>Production desk.<br /><em>Every job accounted for.</em></h2>
-                <p>
-                  Connect independent browser sessions, create images and review
-                  every job from a single control plane.
-                </p>
-                <button class="btn primary" data-go="studio">
-                  Open Image Studio <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-arrow-up-right"></use></svg>
-                </button>
+            <section class="contact-sheet" id="contactSheet" aria-labelledby="contactTitle">
+              <div class="sheet-head">
+                <div>
+                  <h2 id="contactTitle">Recent frames</h2>
+                  <p class="sheet-sub" id="contactSub">Originals on disk. Click a frame for its job sheet.</p>
+                </div>
+                <span class="sheet-count" id="contactCount"></span>
               </div>
-              <div class="hero-art hero-metrics">
-                <div class="metric-kicker" id="heroTargetTitle">
-                  DELIVERY TARGET
-                </div>
-                <div class="hero-big">
-                  <span id="heroTargetValue">500</span> <span>images</span>
-                </div>
-                <div class="metric-caption">
-                  Measured pace <strong id="overviewPace">—</strong> images/hour
-                </div>
-                <div class="progress-rail">
-                  <i id="overviewProgress" style="width: 0%"></i>
-                </div>
-                <small id="overviewProjection">No production data yet</small>
-              </div>
-            </div>
+              <div id="contactFrames" class="frames" aria-live="polite"></div>
+            </section>
             <div class="queue-rail" id="queueRail" aria-live="polite" aria-label="Queued jobs"></div>
-            <div class="stats">
-              <div class="stat">
-                <div class="stat-label">TOTAL ACCOUNTS <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-accounts"></use></svg></div>
-                <div class="stat-value" id="statAccounts">0</div>
-                <div class="stat-caption">Independent sessions</div>
-              </div>
-              <div class="stat">
-                <div class="stat-label">JOBS COMPLETE <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-check"></use></svg></div>
-                <div class="stat-value" id="statComplete">0</div>
-                <div class="stat-caption">All-time finished</div>
-              </div>
-              <div class="stat">
-                <div class="stat-label">ACTIVE JOBS <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-clock"></use></svg></div>
-                <div class="stat-value" id="statActive">0</div>
-                <div class="stat-caption">Queued or generating</div>
-              </div>
-              <div class="stat">
-                <div class="stat-label">ALL-TIME JOBS <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-jobs"></use></svg></div>
-                <div class="stat-value" id="statJobs">0</div>
-                <div class="stat-caption">Across all accounts</div>
-              </div>
-            </div>
+            <section id="onboardingCard" class="panel onboarding-card" aria-labelledby="onboardingTitle" hidden></section>
             <div class="mission-grid">
-              <section class="panel" aria-labelledby="queueExplainTitle">
+              <section class="bench-panel" aria-labelledby="queueExplainTitle">
                 <div class="mission-head">
-                  <h2 id="queueExplainTitle">Queue — waiting &amp; why</h2>
-                  <small>Explained by the dispatcher</small>
+                  <h2 id="queueExplainTitle">Waiting — and why</h2>
+                  <small>Reasons from the dispatcher</small>
                 </div>
                 <div id="queueExplainer" aria-live="polite"></div>
               </section>
-              <section class="panel" aria-labelledby="activityTitle">
+              <section class="bench-panel" aria-labelledby="activityTitle">
                 <div class="mission-head">
-                  <h2 id="activityTitle">Recent activity</h2>
-                  <small>Newest jobs first</small>
+                  <h2 id="activityTitle">Bench log</h2>
+                  <small>Newest first</small>
                 </div>
                 <div id="activityFeed"></div>
               </section>
@@ -206,15 +182,12 @@
               Queue telemetry loading…
             </div>
           </section>
-
           <section class="view" data-page="analytics" hidden>
-            <div class="eyebrow">INTELLIGENCE / 02</div>
             <div class="title-row">
               <div>
                 <h1>Analytics<span class="dot">.</span></h1>
                 <p class="subtitle">
-                  Observed output, errors and queue pressure. Never estimated as
-                  actual generation.
+                  Observed output, errors and queue pressure. Never estimated as real generation.
                 </p>
               </div>
               <div
@@ -235,7 +208,6 @@
               <article class="panel trend-panel">
                 <div class="chart-head">
                   <div>
-                    <div class="eyebrow">OUTPUT / VERIFIED FILES</div>
                     <h2>Images delivered over time</h2>
                   </div>
                   <span class="legend"><i></i> Stored images</span>
@@ -255,7 +227,6 @@
                 </p>
               </article>
               <article class="panel health-panel">
-                <div class="eyebrow">DIAGNOSTICS</div>
                 <h2>Job outcomes</h2>
                 <div id="statusBreakdown" class="outcomes"></div>
                 <div class="chart-rule"></div>
@@ -284,7 +255,6 @@
             <article class="panel account-report">
               <div class="chart-head">
                 <div>
-                  <div class="eyebrow">ACCOUNT CONTRIBUTION</div>
                   <h2>Productivity by account</h2>
                 </div>
                 <button class="text-button" data-go="accounts">
@@ -315,7 +285,6 @@
             <article class="panel failures-panel">
               <div class="chart-head">
                 <div>
-                  <div class="eyebrow">EXCEPTIONS</div>
                   <h2>Recent incidents</h2>
                 </div>
                 <button class="text-button" data-go="jobs">Open Jobs</button>
@@ -325,7 +294,6 @@
             <p class="fine-print" id="analyticsCaveat"></p>
           </section>
           <section class="view" data-page="operations" hidden>
-            <div class="eyebrow">CONTROL PLANE / 03</div>
             <div class="title-row">
               <div>
                 <h1>Operations<span class="dot">.</span></h1>
@@ -368,7 +336,6 @@
                 <article class="panel">
                   <div class="chart-head">
                     <div>
-                      <div class="eyebrow">SCHEDULER POLICY</div>
                       <h2>Runtime configuration</h2>
                     </div>
                     <span class="state-chip">Saved in database</span>
@@ -636,7 +603,6 @@
               </div>
               <div class="ops-side">
                 <article class="panel">
-                  <div class="eyebrow">LIVE ALLOCATION</div>
                   <h2>Capacity now</h2>
                   <div id="opsCapacity" class="capacity-table"></div>
                   <p class="fine-print">
@@ -645,7 +611,6 @@
                   </p>
                 </article>
                 <article class="panel">
-                  <div class="eyebrow">CHANGE HISTORY</div>
                   <h2>Control audit</h2>
                   <div id="controlAudit" class="audit-list">
                     No changes yet.
@@ -661,7 +626,6 @@
             </div>
           </section>
           <section class="view" data-page="accounts" hidden>
-            <div class="eyebrow">WORKSPACE / 04</div>
             <div class="title-row">
               <div>
                 <h1>Accounts<span class="dot">.</span></h1>
@@ -706,7 +670,6 @@
             <div id="archivedList" class="account-grid" hidden></div>
           </section>
           <section class="view" data-page="studio" hidden>
-            <div class="eyebrow">CREATE / 05</div>
             <div class="title-row">
               <div>
                 <h1>Image Studio<span class="dot">.</span></h1>
@@ -912,12 +875,11 @@
             </div>
           </section>
           <section class="view" data-page="jobs" hidden>
-            <div class="eyebrow">ACTIVITY / 06</div>
             <div class="title-row">
               <div>
                 <h1>Jobs<span class="dot">.</span></h1>
                 <p class="subtitle">
-                  Trace each request, account selection and outcome. Click a row for the full job drawer.
+                  Every request, the account it used and how it ended. Click a row for the full job sheet.
                 </p>
               </div>
               <button class="btn secondary" id="jobsRefresh"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-refresh"></use></svg> Refresh</button>
@@ -958,7 +920,6 @@
             </div>
           </section>
           <section class="view" data-page="gallery" hidden>
-            <div class="eyebrow">ASSETS / 07</div>
             <div class="title-row">
               <div>
                 <h1>Gallery<span class="dot">.</span></h1>
@@ -982,7 +943,6 @@
             </div>
           </section>
           <section class="view" data-page="settings" hidden>
-            <div class="eyebrow">SYSTEM / 08</div>
             <div class="title-row">
               <div>
                 <h1>Settings<span class="dot">.</span></h1>

@@ -104,6 +104,14 @@ export function renderAll() {
   setCounter($("statComplete"), S.overview.completed || 0);
   setCounter($("statJobs"), S.overview.jobs || 0);
   setCounter($("statActive"), S.overview.active || 0);
+  const needs = [
+    Number(S.health?.unresolved_unknown || 0),
+    Number(S.health?.accounts_identity_blocked || 0),
+    S.health?.disk_low ? 1 : 0,
+    S.health?.dispatch_paused ? 1 : 0,
+  ].reduce((sum, n) => sum + n, 0);
+  setCounter($("benchWaiting"), Number(S.queue?.queued || 0));
+  setCounter($("benchNeeds"), needs);
   $("runtimeBadge").textContent = S.settings.gateway_installed
     ? "● Gateway runtime installed"
     : "● Gateway runtime missing";
@@ -113,7 +121,7 @@ export function renderAll() {
   $("runtimeNotice").textContent = S.settings.gateway_installed
     ? ""
     : "The image gateway is not installed yet. You can still explore the panel and add accounts. Run the one-time gateway preparation command in Settings before using Login or Generate.";
-  const queuedByAccount = {};
+    const queuedByAccount = {};
   for (const job of S.jobs || []) {
     if (job.status === "queued")
       queuedByAccount[job.account_id] =

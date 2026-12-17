@@ -91,11 +91,10 @@ export function renderOnboarding() {
   host.innerHTML = `
     <div class="onboarding-head">
       <div>
-        <div class="eyebrow">GETTING STARTED</div>
         <h2 id="onboardingTitle">${
           progress.complete
-            ? "Setup complete — you are in control."
-            : `Finish setup — ${progress.requiredDone} of ${progress.requiredTotal} required steps done`
+            ? "Setup complete. The bench is ready."
+            : `Finish setup: ${progress.requiredDone} of ${progress.requiredTotal} required steps done`
         }</h2>
       </div>
       <div class="onboarding-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percent}" aria-label="Setup progress">

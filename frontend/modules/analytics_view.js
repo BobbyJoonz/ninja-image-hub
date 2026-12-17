@@ -92,12 +92,16 @@ export function renderAnalytics() {
         .join("")
     : '<div class="empty">No recorded exceptions in this window.</div>';
   $("analyticsCaveat").textContent = a.note || "";
-  $("heroTargetTitle").textContent =
-    a.target_window_hours + "-HOUR DELIVERY TARGET";
-  $("heroTargetValue").textContent = compact(a.target_images);
-  $("overviewPace").textContent = compact(a.throughput_images_per_hour);
-  $("overviewProgress").style.width =
-    Math.min(100, a.target_progress_percent || 0) + "%";
-  $("overviewProjection").textContent =
-    `${compact(a.target_window_projection)} projected over ${a.target_window_hours}h · not guaranteed`;
+  // The old hero metrics block is gone; keep these writes guarded for older markup.
+  if ($("heroTargetTitle"))
+    $("heroTargetTitle").textContent =
+      a.target_window_hours + "-HOUR DELIVERY TARGET";
+  if ($("heroTargetValue")) $("heroTargetValue").textContent = compact(a.target_images);
+  if ($("overviewPace")) $("overviewPace").textContent = compact(a.throughput_images_per_hour);
+  if ($("overviewProgress"))
+    $("overviewProgress").style.width =
+      Math.min(100, a.target_progress_percent || 0) + "%";
+  if ($("overviewProjection"))
+    $("overviewProjection").textContent =
+      `${compact(a.target_window_projection)} projected over ${a.target_window_hours}h · not guaranteed`;
 }

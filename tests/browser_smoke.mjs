@@ -231,7 +231,7 @@ async function main() {
     await new Promise((resolve) => setTimeout(resolve, 300));
     const cards = await evaluate(`document.querySelectorAll('#accountList .account-card').length`);
     const connected = await evaluate(
-      `(document.getElementById('accountList')?.innerText || '').includes('connected')`,
+      `(document.getElementById('accountList')?.innerText || '').toLowerCase().includes('connected')`,
     );
     if (cards < 1) fail(`seeded account list has ${cards} cards`);
     if (!connected) fail("seeded account is not shown as connected");
@@ -242,6 +242,34 @@ async function main() {
     await waitFor(() => evaluate(`(document.getElementById('overviewAccounts')?.children.length || 0) > 0`), 5000);
     const railText = await evaluate(`(document.getElementById('queueRail')?.innerText || '').trim().length`);
     if (railText < 5) fail('queue rail did not render');
+    const contactReady = await waitFor(
+      () => evaluate(`Boolean(document.querySelector('#contactFrames .frame')) && [...document.querySelectorAll('#contactFrames .frame img')].some((i) => i.complete && i.naturalWidth > 0)`),
+      6000,
+    );
+    if (!contactReady) fail('contact sheet did not render the completed frame with its image');
+
+    // Signature: a newly completed job develops onto the sheet and its mark stamps on.
+    const signature = await evaluate(`(async () => {
+      const { S } = await import('/static/modules/state.js');
+      const { renderCommand } = await import('/static/modules/command.js');
+      const accountId = (S.accounts[0] || {}).id;
+      S.jobs.unshift({
+        id: 'sig-check-0001', account_id: accountId, prompt: 'Signature check frame',
+        aspect_ratio: '1:1', status: 'completed', n: 1, image_count: 1,
+        quality_score: 8.4, quality_verdict: 'pass', created_at: new Date().toISOString(),
+        images: [{ position: 0, url: '/static/icons/favicon.svg', preview_url: '/static/icons/favicon.svg',
+          image_width: 32, image_height: 32, image_format: 'SVG', image_bytes: 100 }],
+      });
+      renderCommand();
+      const frame = document.querySelector('#contactFrames .frame.is-new');
+      const anim = frame ? getComputedStyle(frame).animationName : '';
+      const mark = frame ? getComputedStyle(frame.querySelector('.frame-mark')).animationName : '';
+      const ok = Boolean(frame) && anim.includes('frame-develop') && mark.includes('mark-stamp');
+      S.jobs.shift();
+      renderCommand();
+      return ok;
+    })()`);
+    if (!signature) fail('new-frame develop signature did not apply');
 
     await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', {key:'k', ctrlKey:true, bubbles:true})); true`);
     const palOpen = await waitFor(() => evaluate(`document.getElementById('commandPalette')?.open === true`), 4000);
@@ -315,7 +343,7 @@ async function main() {
     );
     if (!onboarding) fail('onboarding checklist did not render with all setup steps');
     const onboardingText = await evaluate(`document.getElementById('onboardingCard').innerText`);
-    if (!/Setup complete|Finish setup/.test(onboardingText)) fail('onboarding card has no progress heading');
+    if (!/setup complete|finish setup/i.test(onboardingText)) fail('onboarding card has no progress heading');
 
     // Hide checklist, then bring it back through the command palette.
     const hid = await evaluate(`(() => { const b = document.querySelector('#onboardingCard [data-onboarding-action="dismiss"]'); if (!b) return false; b.click(); return document.getElementById('onboardingCard').hidden; })()`);
@@ -333,8 +361,8 @@ async function main() {
     await evaluate(`document.getElementById('helpOpen').click(); true`);
     const helpOpen = await waitFor(() => evaluate(`document.getElementById('helpDialog')?.open === true && document.querySelectorAll('#helpBody .help-section').length === 4`), 4000);
     if (!helpOpen) fail('help dialog did not open with its four sections');
-    const helpText = await evaluate(`document.getElementById('helpBody').innerText`);
-    if (!helpText.includes('Keyboard shortcuts') || !helpText.includes('Unknown never auto-retries')) fail('help content is incomplete');
+    const helpText = (await evaluate(`document.getElementById('helpBody').innerText`)).toLowerCase();
+    if (!helpText.includes('keyboard shortcuts') || !helpText.includes('unknown never auto-retries')) fail('help content is incomplete');
     await evaluate(`document.getElementById('helpClose').click(); true`);
     const helpClosed = await waitFor(() => evaluate(`document.getElementById('helpDialog')?.open === false`), 3000);
     if (!helpClosed) fail('help dialog did not close');

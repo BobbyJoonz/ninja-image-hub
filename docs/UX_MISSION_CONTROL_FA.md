@@ -233,9 +233,10 @@ dispatcher بررسی می‌کند:
 
 ## دسترس‌پذیری، موبایل و بصری
 
-- **توکن‌ها/فونت**: `frontend/fonts/fonts.css` فونت‌های DM Sans و Space Grotesk را
-  **محلی** (`/static/fonts/*.woff2`, مجوز SIL OFL همراه فایل‌ها) سرو می‌کند و
-  Vazirmatn از قبل موجود برای متن فارسی در استک فونت است. هیچ @import گوگل‌فونت یا CDN
+- **توکن‌ها/فونت**: `frontend/fonts/fonts.css` فونت‌های **Big Shoulders Display** (نمایشی،
+  مچاله/سینمایی)، **Public Sans** (UI و بدنهٔ متراکم) و **IBM Plex Mono** (شناسه/زمان/کد صف)
+  را **محلی** (`/static/fonts/*.woff2`, مجوز SIL OFL همراه فایل‌ها) سرو می‌کند و
+  Vazirmatn برای متن فارسی در همهٔ استک‌ها fallback است. هیچ @import گوگل‌فونت یا CDN
   در CSS/JS باقی نمانده (تست می‌شود).
 - **موبایل ≤ ۸۰۰px**: نوار کناری به نوار ناوبری پایین ثابت تبدیل می‌شود، محتوا padding
   پایین می‌گیرد، جدول Jobs به کارت‌های `data-label` تبدیل می‌شود، کشوی Job تمام‌عرض
@@ -245,7 +246,8 @@ dispatcher بررسی می‌کند:
 - **فوکوس**: `:focus-visible` سراسری؛ دیالوگ‌ها native `<dialog>` با مدیریت فوکوس؛ ردیف‌های
   Jobs با `tabindex="0"` و Enter/Space باز می‌شوند.
 - **آیکون‌ها**: فقط از sprite موجود Lucide؛ هیچ آیکون تازه‌ای اضافه نشد (build_icons --check
-  پاس). `command.css` فقط چیدمان/رنگ/حرکت و کلاس‌های جدید را اضافه می‌کند.
+  پاس). `command.css` چیدمان/رنگ/حرکت فاز ۱–۲، `craft.css` توکن‌ها/ترجیحات/آنبوردینگ و
+`darkroom.css` جهت بصری Night Darkroom را اضافه می‌کند (به‌ترتیب بارگذاری می‌شوند).
 
 ---
 
@@ -351,13 +353,72 @@ dispatcher بررسی می‌کند:
 
 ---
 
+---
+
+## بازطراحی بصری (Night Darkroom / Contact Sheet)
+
+با درخواست «جذاب‌تر شدن همهٔ بخش‌ها» و با استفاده از اسکیل‌های web-designer و
+superpowers (brainstorming → سه جهت روی صفحهٔ اول → انتخاب → ساخت → scan/matrix →
+نقد صادقانه) جهت بصری کامل عوض شد. سند کامل: [design/DIRECTION.md](design/DIRECTION.md)
+و نقد: [design/CRITIQUE.md](design/CRITIQUE.md)؛ سه کاوش در
+[design/explore/](design/explore/).
+
+**چه چیزی عوض شد:**
+
+- **زمینه/پالت:** از سرمه‌ای سرد + لیمویی به **اتاق تاریک گرم** (`#0d0c0b`، سطح‌ها
+  `#151311/#1c1815`) با یک لهجهٔ **safelight** (`#ff5d3d`) برای کنش اصلی/«نیاز به تو»؛
+  وضعیت‌ها: sage (مثبت)، amber (توجه)، coral (بحرانی). همهٔ جفت‌ها در تست واحد AA اندازه‌گیری
+  شده‌اند (متن اصلی ≥ ۷:۱).
+- **تایپوگرافی:** Big Shoulders Display + Public Sans + IBM Plex Mono + Vazirmatn؛
+  برچسب‌های ابرو/شماره‌دار مونو و هیروی بازاریابی حذف شدند؛ عنوان‌ها، ناوبری، سرستون جدول‌ها
+  و تگ‌های وضعیت با صدای «لبهٔ فیلم»؛ بدنه ۱۳–۱۴px و کف متادیتا ۱۲px.
+- **Overview بازنویسی شد:** بدون hero/KPI-card؛ خط آرام bench
+  (`accounts · completed · active · jobs · waiting · need you`) → ops strip → هشدارها →
+  **Recent frames / Contact sheet** از خروجی‌های واقعی (فریم اول بزرگ‌تر، شمارهٔ فریم، مهر
+  `Q 8.3` یا `OK`، پرامپت، حساب، زمان) → **ریل صف** به‌شکل نوار فیلم با دلیل هر Job →
+  آنبوردینگ/«Waiting — and why»/«Bench log» → Account health → اعلان‌ها.
+- **امضای محصول — «developing onto the contact sheet»:** وقتی Job تازه‌ای تکمیل می‌شود،
+  فریمش با اسلاید/اسکیل ملایم وارد شیت می‌شود و مهر کیفیت با spring روی آن مهر می‌خورد
+  (`frame.is-new`، `@keyframes frame-develop` / `mark-stamp`). رندر اول و `prefers-reduced-motion`
+  (یا `data-motion="reduce"`) کاملاً ساکن‌اند. در `tests/browser_smoke.mjs` با تزریق یک Job
+  تکمیل‌شده و بررسی کلاس و animationName تست می‌شود.
+- **Shell:** همان سایدبار/ناوبری کاربردی ولی بازطراحی‌شده (بنچ تیره، ناوبری Big Shoulders،
+  نشانگر فعال safelight، هدر زمینهٔ ۵۴px، موبایل با ناوبری پایین ۶۲px و برچسب‌های ۱۱٫۵px).
+- **همهٔ نماها:** Jobs (جدول hairline، سرستون‌های نمایشی، کارت‌های موبایل)، Accounts (کارت‌های
+  تخت، هویت/پلن/صف)، Studio (پنل proof، پریست‌ها، مربی، کارت کیفیت، مقایسه)، Gallery
+  (فریم‌های ۲px با کپشن)، Analytics (نوارهای solid safelight، بدون gradient)، Operations،
+  Settings/ترجیحات، پالت/Help/تور/لایت‌باکس/کشوی Job/toast/auth همگی روی توکن‌های جدید.
+- **حذف slop:** بدون gradient/glow/dot-grid/blur در لایهٔ darkroom (assert در تست)، بدون
+  فونت‌های default-reach، بدون KPI-row/هیروی دوضربه‌ای؛ اسکرول‌بار/فوکوس/کاهش حرکت/کنتراست
+  بالا حفظ شد.
+
+**شواهد پذیرش:**
+
+- `shoot.mjs --app --full` روی preview ساخته‌شده: **۰ FAIL** در ۳۹۰ و ۱۴۴۰ (warnها در
+  CRITIQUE پاسخ داده شده‌اند).
+- `matrix.mjs`: windows-125، windows-150، windows-hc، linux، mac، android، reflow-320،
+  motion، l10n و l10n-phone همگی **۰ FAIL** (Firefox/Safari روی این ماشین نصب نیستند).
+- `tests/browser_smoke.mjs`: ۸ نما، SSE، پالت، reference، پریست، کشوی Job، compare،
+  lightbox، آنبوردینگ، Help، تور، ترجیحات، **contact sheet**، **امضای develop**، **axe ۰**،
+  **overlap audit ۰**، چیدمان ۱۴۴۰/۳۹۰، zero exceptions.
+- `tests/frontend.test.mjs`: ۲۵ تست (شامل کنتراست توکن‌های darkroom/high-contrast و قرارداد
+  حضور فونت‌ها/امضا/contact sheet در CSS/HTML).
+- اسکرین‌شات‌های گالری با طراحی جدید بازتولید شدند ([UX_GALLERY_FA.md](UX_GALLERY_FA.md))؛
+  `jobs-status-closeup.png` نیز با استایل جدید به‌روز شد.
+
+**محدودیت‌ها (صادقانه):** در این نشست مدل/ناقد بینایی‌محور در دسترس نبود؛ نمره‌دهی
+CRITIQUE بر پایهٔ scan/matrix/axe/هندسهٔ DOM است نه تماشای PNGها. موتور Firefox/Safari
+نصب نبود و دو pass آن skipped شد. تم روشن اضافه نشد؛ زبان برچسب‌ها انگلیسی و فارسی فقط
+برای اعداد/تاریخ است. اندازه‌گذاری ۷۶۸px tablet و دستگاه‌های واقعی انجام نشد.
+
 ## تست‌ها و شواهد
 
 | لایه | پوشش |
 |---|---|
 | `tests/test_ux_backend.py` (پایتون، ۱۴ تست) | دلایل صف و اولویت، cancel-queued و race/audit، CRUD پریست + ۴۰۹/۴۲۲/سقف، regenerate + ۴۰۹/۴۰۴/idempotency، پروکسی تصویر اصلی + رد URL/مسیر/سیم‌لینک، شمارنده‌های health، revision و SSE |
 | `tests/frontend.test.mjs` (Node، ۲۵ تست) | `command_model` (هویت، گروه‌های صف، هشدارها، پالت)، `prompt_lint`، `formatApiDetail`، زمان نسبی، `renderLatest`، رگرسیون importها، locale/تقویم شمسی، مدل آنبوردینگ و تور (هدف‌ها در `index.html`)، نرمال‌سازی ترجیحات، نسبت کنتراست توکن‌ها و قرارداد `craft.css` |
-| `tests/browser_smoke.mjs` (Chrome واقعی، گسترش‌یافته) | ۸ نما، هشدار روی unknown seed، SSE زنده، `Ctrl+K` و فیلتر/Enter پالت، «Use as reference» از گالری، ذخیره/اعمال پریست، کشوی Job از ردیف، اسلایدر مقایسه (مقدار + کیبورد)، لایت‌باکس (زوم/ریست/بستن)، چک‌لیست آنبوردینگ + بستن/بازگردانی از پالت، Help، تور (شروع/گام بعد/Spotlight/`Esc`)، ترجیحات (فارسی با ارقام فارسی در Jobs، کنتراست/فشردگی/حرکت و persist)، عدم سرریز در ۱۴۴۰ و ۳۹۰، ناوبری پایین موبایل، نبود id تکراری/دکمهٔ بی‌نام، **axe: صفر نقض serious/critical در ۸ نما + Help + پالت + کشوی Job**، **overlap audit: صفر هم‌پوشانی pill/chip/badge/button و فاصلهٔ ≥۳px در `.status-stack` (دسکتاپ + موبایل + کشو + پالت + Help)**، zero exceptions |
+| `tests/browser_smoke.mjs` (Chrome واقعی، گسترش‌یافته) | ۸ نما، هشدار روی unknown seed، SSE زنده، `Ctrl+K` و فیلتر/Enter پالت، «Use as reference» از گالری، ذخیره/اعمال پریست، کشوی Job از ردیف، اسلایدر مقایسه (مقدار + کیبورد)، لایت‌باکس (زوم/ریست/بستن)، چک‌لیست آنبوردینگ + بستن/بازگردانی از پالت، Help، تور (شروع/گام بعد/Spotlight/`Esc`)، ترجیحات (فارسی با ارقام فارسی در Jobs، کنتراست/فشردگی/حرکت و persist)، **contact sheet با تصویر بارگذاری‌شده**، **امضای develop/mark**، عدم سرریز در ۱۴۴۰ و ۳۹۰، ناوبری پایین موبایل، نبود id تکراری/دکمهٔ بی‌نام، **axe: صفر نقض serious/critical در ۸ نما + Help + پالت + کشوی Job**، **overlap audit: صفر هم‌پوشانی pill/chip/badge/button و فاصلهٔ ≥۳px در `.status-stack` (دسکتاپ + موبایل + کشو + پالت + Help)**، zero exceptions |
+| `shoot.mjs --app` + `matrix.mjs` (web-designer) | **۰ FAIL** در ۳۹۰/۱۴۴۰ و passهای windows-125/150، high-contrast، linux، mac، android، reflow-320، motion، l10n/l10n-phone (Firefox/Safari skipped)؛ گزارش در `docs/design/` |
 | `pytest -q` کامل + doctor + `build_icons --check` + `preview/build.py` | در گزارش نهایی برنچ ثبت شده |
 
 ## محدودیت‌های صادقانه

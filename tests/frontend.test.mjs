@@ -416,7 +416,7 @@ test('preferences normalize unknown values and keep valid choices',()=>{
 
 test('design tokens meet WCAG AA contrast and craft CSS covers motion/contrast/density',()=>{
   const readCss=name=>fs.readFileSync(new URL(`../frontend/styles/${name}`,import.meta.url),'utf8');
-  const baseCss=readCss('command.css');
+  const darkCss=readCss('darkroom.css');
   const craftCss=readCss('craft.css');
   const token=(css,name)=>{const m=css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`));assert.ok(m,`token --${name} missing`);return m[1];};
   const lum=hex=>{
@@ -427,26 +427,43 @@ test('design tokens meet WCAG AA contrast and craft CSS covers motion/contrast/d
     return 0.2126*r+0.7152*g+0.0722*b;
   };
   const ratio=(a,b)=>{const [hi,lo]=[lum(a),lum(b)].sort((x,y)=>y-x);return (hi+0.05)/(lo+0.05);};
-  const panel=token(baseCss,'panel'), bg=token(baseCss,'bg');
+  const panel=token(darkCss,'panel'), ground=token(darkCss,'ground');
   const pairs=[
-    ['txt on panel',token(baseCss,'txt'),panel,7],
-    ['txt on bg',token(baseCss,'txt'),bg,7],
-    ['sub on panel',token(baseCss,'sub'),panel,4.5],
-    ['muted on panel',token(baseCss,'muted'),panel,4.5],
-    ['signal on panel',token(baseCss,'signal'),panel,4.5],
-    ['signal ink on signal',token(baseCss,'signal-ink'),token(baseCss,'signal'),7],
-    ['warning on panel',token(baseCss,'warning'),panel,4.5],
-    ['coral on panel',token(baseCss,'coral'),panel,4.5],
-    ['sky on panel',token(baseCss,'sky'),panel,4.5],
-    ['high-contrast txt on panel',token(craftCss,'txt'),token(craftCss,'panel'),7],
-    ['high-contrast sub on panel',token(craftCss,'sub'),token(craftCss,'panel'),7],
-    ['high-contrast muted on panel',token(craftCss,'muted'),token(craftCss,'panel'),7],
-    ['high-contrast signal on panel',token(craftCss,'signal'),token(craftCss,'panel'),7],
+    ['txt on panel',token(darkCss,'txt'),panel,7],
+    ['txt on ground',token(darkCss,'txt'),ground,7],
+    ['sub on panel',token(darkCss,'sub'),panel,4.5],
+    ['muted on panel',token(darkCss,'muted'),panel,4.5],
+    ['accent on panel',token(darkCss,'accent'),panel,4.5],
+    ['accent ink on accent',token(darkCss,'accent-ink'),token(darkCss,'accent'),4.5],
+    ['warning on panel',token(darkCss,'warning'),panel,4.5],
+    ['coral on panel',token(darkCss,'coral'),panel,4.5],
+    ['good on panel',token(darkCss,'good'),panel,4.5],
   ];
   for(const [label,a,b,min] of pairs){
     const actual=ratio(a,b);
     assert.ok(actual>=min,`${label}: ${actual.toFixed(2)} < ${min}`);
   }
+  const hc=darkCss.slice(darkCss.indexOf('html[data-contrast="high"] {'));
+  for(const [label,fg,bg,min] of [
+    ['high-contrast txt on panel',token(hc,'txt'),token(hc,'panel'),7],
+    ['high-contrast sub on panel',token(hc,'sub'),token(hc,'panel'),7],
+    ['high-contrast muted on panel',token(hc,'muted'),token(hc,'panel'),7],
+    ['high-contrast accent on panel',token(hc,'accent'),token(hc,'panel'),4.5],
+    ['high-contrast accent ink on accent',token(hc,'accent-ink'),token(hc,'accent'),4.5],
+  ]){
+    const actual=ratio(fg,bg);
+    assert.ok(actual>=min,`${label}: ${actual.toFixed(2)} < ${min}`);
+  }
+  // Darkroom layer: the new type, flat ground and signature pieces must be present.
+  for(const needle of [
+    'Big Shoulders Display','Public Sans','IBM Plex Mono','--ground: #0d0c0b','.contact-sheet',
+    '.frame.is-new','@keyframes frame-develop','@keyframes mark-stamp','.bench-line',
+    'prefers-reduced-motion','data-motion="reduce"','html[data-contrast="high"]',
+  ]){
+    assert.ok(darkCss.includes(needle),`darkroom.css must cover ${needle}`);
+  }
+  // No silky gradients/glow leftovers on the rendered darkroom surface.
+  assert.ok(!/radial-gradient|linear-gradient/.test(darkCss),'darkroom.css must not add gradients');
   for(const needle of [
     'prefers-reduced-motion','data-motion="reduce"','html[data-contrast="high"]',
     'prefers-contrast: more','html[data-density="compact"]','::view-transition-old(root)',
@@ -455,8 +472,10 @@ test('design tokens meet WCAG AA contrast and craft CSS covers motion/contrast/d
     assert.ok(craftCss.includes(needle),`craft.css must cover ${needle}`);
   }
   const html=fs.readFileSync(new URL('../frontend/index.html',import.meta.url),'utf8');
-  for(const id of ['onboardingCard','tourDialog','helpDialog','a11yAnnouncer','prefContrast','prefDensity','prefMotion','localeSelect']){
+  for(const id of ['onboardingCard','tourDialog','helpDialog','a11yAnnouncer','prefContrast','prefDensity','prefMotion','localeSelect','contactFrames','benchWaiting','benchNeeds']){
     assert.ok(html.includes(`id="${id}"`),`index.html missing #${id}`);
   }
   assert.ok(html.includes('/static/styles/craft.css'));
+  assert.ok(html.includes('/static/styles/darkroom.css'));
+  assert.ok(html.includes('BigShoulders-latin.woff2'));
 });

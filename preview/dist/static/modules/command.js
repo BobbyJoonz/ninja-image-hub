@@ -150,14 +150,17 @@ function renderQueueRail(summary) {
   const rail = $("queueRail");
   if (!rail) return;
   const queued = (S.jobs || []).filter((j) => j.status === "queued");
-  const shown = queued.slice(0, 36);
+  const shown = queued.slice(0, 12);
   const pips = shown
     .map(
-      (job) =>
+      (job, i) =>
         `<button type="button" class="queue-pip" data-ux-action="open-job" data-job-id="${esc(job.id)}"
           data-reason="${esc(job.queue_reason || "waiting")}"
           title="${esc(`${trunc(job.prompt, 70)} — ${job.queue_message || job.queue_reason_text || REASONS[job.queue_reason]?.label || "queued"}`)}"
-          aria-label="Open queued job ${esc(job.id.slice(0, 8))}">#${esc(job.id.slice(0, 6))}</button>`,
+          aria-label="Open queued job ${esc(job.id.slice(0, 8))}">
+          <span class="qp-no">${String(i + 1).padStart(2, "0")}</span>
+          <span class="qp-main"><b class="qp-text">${esc(trunc(job.prompt, 46))}</b><small class="qp-why">${esc(accountName(job.account_id))} · ${esc(job.queue_message || job.queue_reason_text || REASONS[job.queue_reason]?.label || "queued")}</small></span>
+        </button>`,
     )
     .join("");
   const more =
@@ -167,15 +170,106 @@ function renderQueueRail(summary) {
   const running = Number(S.queue?.running || 0);
   const slots = Number(S.queue?.max_global_inflight || S.control?.config?.global_max_inflight || 0);
   rail.innerHTML = `
-    <div class="queue-rail-label"><span class="live-dot" aria-hidden="true"></span> LIVE QUEUE</div>
+    <div class="queue-rail-label"><span class="live-dot" aria-hidden="true"></span> Waiting <b>${queued.length}</b></div>
     <div class="queue-pips" role="group" aria-label="Queued jobs">
       ${
         queued.length
           ? pips + more
-          : '<span class="queue-pips-empty">Nothing waiting — new jobs appear here the moment they are queued.</span>'
+          : '<span class="queue-pips-empty">Nothing waiting. New jobs line up here with the dispatcher\'s reason.</span>'
       }
     </div>
-    <div class="queue-rail-total">${summary.total} queued${summary.blocked ? ` · ${summary.blocked} blocked` : ""}${slots ? ` · ${running}/${slots} slots busy` : ""}</div>`;
+    <div class="queue-rail-total">${summary.total} waiting${summary.blocked ? ` · ${summary.blocked} blocked` : ""}${slots ? ` · ${running}/${slots} slots busy` : ""}</div>`;
+}
+
+// ---------------------------------------------------------------- contact sheet (signature)
+
+const seenFrameIds = new Set();
+let framesPrimed = false;
+
+function frameMark(job) {
+  const score = job.quality_score != null ? Number(job.quality_score) : null;
+  if (score != null)
+    return `<span class="frame-mark">Q ${esc(Number.isInteger(score) ? score : score.toFixed(1))}</span>`;
+  if (job.status === "partial") return '<span class="frame-mark partial">PARTIAL</span>';
+  return '<span class="frame-mark ok">OK</span>';
+}
+
+/**
+ * Render the contact sheet of recent originals. A newly completed job gets one
+ * entrance: the frame develops in and its mark stamps on (the product's signature).
+ * The first render is static so screenshots and reduced-motion users see it settled.
+ */
+function renderContactSheet() {
+  const host = $("contactFrames");
+  if (!host) return;
+  const jobs = S.jobs || [];
+  const done = jobs
+    .filter(
+      (j) =>
+        ["completed", "partial"].includes(j.status) &&
+        Array.isArray(j.images) &&
+        j.images.length,
+    )
+    .slice(0, 5);
+  const running = jobs.filter((j) => j.status === "running").slice(0, 1);
+  const ids = new Set([...done, ...running].map((j) => j.id));
+  const newIds = new Set();
+  if (framesPrimed) {
+    for (const id of ids) if (!seenFrameIds.has(id)) newIds.add(id);
+  }
+  framesPrimed = true;
+  seenFrameIds.clear();
+  for (const id of ids) seenFrameIds.add(id);
+
+  const count = $("contactCount");
+  if (count) {
+    const totalFrames = done.reduce((n, j) => n + j.images.length, 0);
+    count.textContent = totalFrames
+      ? `${totalFrames} frame${totalFrames > 1 ? "s" : ""} on disk${running.length ? " · 1 developing" : ""}`
+      : running.length
+        ? "1 developing"
+        : "";
+  }
+
+  if (!done.length && !running.length) {
+    host.innerHTML = `<div class="sheet-empty">
+      <div class="sheet-empty-copy">
+        <b>No frames yet</b>
+        <span>Open Studio to expose the first one. Finished originals land here on the bench with their job sheet one click away.</span>
+      </div>
+      <button type="button" class="btn primary sm" data-go="studio">${uiIcon("studio")} Open Studio</button>
+    </div>`;
+    return;
+  }
+
+  const frames = done.map((job, index) => {
+    const jos = job.images
+      .slice(0, 4)
+      .map((im, position) => {
+        const src = im.preview_url || `/api/previews/${encodeURIComponent(job.id)}/${position}`;
+        return `<img src="${esc(src)}" alt="${esc(trunc(job.prompt, 90))}" loading="lazy" decoding="async" />`;
+      })
+      .join("");
+    const extra =
+      job.images.length > 1 ? `<span class="frame-multi">${job.images.length} frames</span>` : "";
+    return `<button type="button" class="frame${newIds.has(job.id) ? " is-new" : ""}" data-ux-action="open-job" data-job-id="${esc(job.id)}"
+      aria-label="Open job sheet for ${esc(trunc(job.prompt, 70))}">
+      <span class="frame-shot">${jos}<span class="frame-no">${String(index + 1).padStart(2, "0")}</span>${frameMark(job)}${extra}</span>
+      <span class="frame-cap"><b>${esc(trunc(job.prompt, 96))}</b><small>${esc(accountName(job.account_id))} · ${esc(relativeTime(job.created_at))}${job.aspect_ratio ? ` · ${esc(job.aspect_ratio)}` : ""}</small></span>
+    </button>`;
+  });
+
+  const developing = running
+    .map(
+      (job) => `<button type="button" class="frame frame-developing" data-ux-action="open-job" data-job-id="${esc(job.id)}"
+        aria-label="Open developing job ${esc(job.id.slice(0, 8))}">
+        <span class="frame-shot"><span class="developing-mark">${uiIcon("loading")} Developing</span></span>
+        <span class="frame-cap"><b>${esc(trunc(job.prompt, 96))}</b><small>${esc(accountName(job.account_id))} · in the darkroom now</small></span>
+      </button>`,
+    )
+    .join("");
+
+  host.innerHTML = frames.join("") + developing;
 }
 
 function groupActions(group) {
@@ -242,7 +336,7 @@ function renderActivity() {
   const jobs = (S.jobs || []).slice(0, 6);
   if (!jobs.length) {
     box.innerHTML =
-      '<div class="activity-empty">No activity yet. <button type="button" class="text-button" data-go="studio">Open Image Studio</button></div>';
+      '<div class="activity-empty">Nothing on the bench yet. <button type="button" class="text-button" data-go="studio">Open Studio</button></div>';
     return;
   }
   box.innerHTML = `<div class="activity-list">${jobs
@@ -265,6 +359,7 @@ export function renderCommand() {
   const summary = queueSummary(S.jobs || [], S.accounts || []);
   renderQueueRail(summary);
   renderQueueExplainer(summary);
+  renderContactSheet();
   renderActivity();
 }
 

@@ -1,0 +1,157 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ninja Image Hub — Overview</title>
+<style>
+@font-face{font-family:"Big Shoulders Display";src:url("fonts/big-shoulders-display.woff2") format("woff2");font-weight:100 900;font-display:swap;font-stretch:normal}
+@font-face{font-family:"Public Sans";src:url("fonts/public-sans.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"IBM Plex Mono";src:url("fonts/ibm-plex-mono-400.woff2") format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"IBM Plex Mono";src:url("fonts/ibm-plex-mono-500.woff2") format("woff2");font-weight:500;font-display:swap}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:"Public Sans",system-ui,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.5}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+h1,h2,h3{margin:0;font-family:"Big Shoulders Display","Arial Narrow",sans-serif;font-weight:700;line-height:1;letter-spacing:.005em}
+.mono{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace}
+img{display:block;max-width:100%}
+</style></head><body>
+<style>
+:root{
+  --ground:#0d0c0b;--surface:#161412;--raised:#201c18;--rule:#2f2822;--rule-2:#4a3f36;
+  --ink:#f4eee4;--ink2:#c6b9a7;--muted:#9d9080;--accent:#ff5d3d;--accent-ink:#1b0905;
+  --attention:#f0b45e;--good:#a4d6a8;
+}
+body{background:var(--ground);color:var(--ink)}
+.app{display:flex;min-height:100vh}
+.side{width:236px;flex:0 0 236px;border-right:1px solid var(--rule);padding:24px 16px;display:flex;flex-direction:column;gap:26px;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px}
+.mark{width:30px;height:30px;border-radius:3px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-family:"Big Shoulders Display";font-weight:800;font-size:20px;transform:rotate(-2deg)}
+.brand b{font-family:"Big Shoulders Display";font-size:19px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;line-height:1}
+.brand span{display:block;font-family:"IBM Plex Mono";font-size:11.5px;color:var(--muted);letter-spacing:.04em}
+nav{display:flex;flex-direction:column;gap:2px}
+nav a{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:4px;font-family:"Big Shoulders Display";font-size:19px;font-weight:600;letter-spacing:.035em;text-transform:uppercase;color:var(--ink2)}
+nav a:hover{background:var(--surface);color:var(--ink)}
+nav a.on{color:var(--ink);background:var(--surface);box-shadow:inset 3px 0 0 var(--accent)}
+nav a i{font-style:normal;font-family:"IBM Plex Mono";font-size:12px;color:var(--muted)}
+.side-foot{margin-top:auto;border-top:1px solid var(--rule);padding:14px 8px 0;font-size:12px;color:var(--muted)}
+.side-foot b{color:var(--good);font-weight:600}
+.main{flex:1 1 auto;min-width:0;padding:0 34px 60px;max-width:1480px}
+.top{display:flex;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid var(--rule);margin-bottom:26px}
+.crumb{font-size:12px;color:var(--muted)}
+.crumb b{color:var(--ink);font-weight:600}
+.top .spacer{flex:1}
+.live{display:inline-flex;align-items:center;gap:7px;font-family:"IBM Plex Mono";font-size:11px;color:var(--good);border:1px solid #2f4a33;padding:5px 9px;border-radius:3px}
+.live::before{content:"";width:6px;height:6px;background:var(--good);border-radius:50%}
+.btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--rule-2);background:transparent;color:var(--ink);padding:9px 14px;border-radius:4px;font-size:13px;font-weight:600}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.btn.sm{padding:7px 10px;font-size:12px}
+.head{display:flex;align-items:flex-end;gap:22px;flex-wrap:wrap;margin-bottom:10px}
+h1{font-size:clamp(46px,5vw,68px);font-weight:800;letter-spacing:-.015em;text-transform:uppercase}
+.head p{margin:0 0 7px;color:var(--ink2);font-size:14px;max-width:52ch}
+.bench{display:flex;flex-wrap:wrap;gap:0;align-items:center;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:9px 0;margin:0 0 18px;font-size:12.5px;color:var(--muted)}
+.bench span{padding:0 14px;border-right:1px solid var(--rule)}
+.bench span:first-child{padding-left:0}
+.bench span:last-child{border-right:0}
+.bench b{font-family:"IBM Plex Mono";font-weight:500;color:var(--ink);font-size:12.5px}
+.notes{display:flex;flex-direction:column;gap:0;margin:0 0 24px;border:1px solid #57332b;border-left:3px solid var(--accent);border-radius:3px;background:#1a120f}
+.note{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid #3a2620;font-size:13px}
+.note:last-child{border-bottom:0}
+.note b{color:var(--ink);font-weight:600}
+.note span{color:var(--ink2);flex:1}
+.note a{font-size:12px;font-weight:600;color:var(--accent);border:1px solid #6d3c31;padding:5px 9px;border-radius:3px;white-space:nowrap}
+.sheet-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 10px}
+h2{font-size:26px;text-transform:uppercase;letter-spacing:.01em}
+.sheet-head small{font-size:12px;color:var(--muted)}
+.frames{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:10px;margin-bottom:26px}
+.frame{background:var(--surface);border:1px solid var(--rule-2);border-radius:2px;overflow:hidden;animation:develop .55s cubic-bezier(.2,.8,.2,1) both}
+.frame:nth-child(2){animation-delay:.08s}.frame:nth-child(3){animation-delay:.16s}
+.frames > *{min-width:0}.cols > *{min-width:0}
+.frame .shot{position:relative;overflow:hidden;background:#0a0908}
+.frame img{width:100%;height:100%;object-fit:cover;aspect-ratio:4/3;filter:saturate(.94) contrast(1.02);transition:transform .4s cubic-bezier(.2,.8,.2,1)}
+.frame:hover img{transform:scale(1.025)}
+.frame .cap{padding:10px 12px 11px;display:flex;flex-direction:column;gap:3px;border-top:1px solid var(--rule)}
+.frame .cap b{display:block;font-size:13px;font-weight:600;line-height:1.35;color:var(--ink)}
+.frame .cap small{display:block;font-family:"IBM Plex Mono";font-size:11.5px;color:var(--muted)}
+.frame .no{position:absolute;top:9px;left:10px;font-family:"IBM Plex Mono";font-size:11.5px;font-weight:500;letter-spacing:.06em;color:var(--ink);background:#0d0c0b;border:1px solid var(--rule-2);padding:2px 6px;border-radius:2px}
+.frame .mark{position:absolute;top:8px;right:10px;display:inline-flex;align-items:center;font-family:"IBM Plex Mono";font-size:11.5px;font-weight:500;color:var(--accent-ink);background:var(--accent);border-radius:2px;padding:3px 7px;transform:rotate(-2deg);animation:stamp .32s cubic-bezier(.2,.8,.2,1) .2s both}
+.frame .mark.done{color:#0f2b15;background:var(--good)}
+@keyframes develop{from{opacity:0;transform:translateY(12px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes stamp{from{opacity:0;transform:rotate(-2deg) scale(1.2)}to{opacity:1;transform:rotate(-2deg) scale(1)}}
+.cols{display:grid;grid-template-columns:1.15fr .85fr;gap:28px;align-items:start}
+h3{font-size:19px;text-transform:uppercase;letter-spacing:.03em;margin-bottom:8px}
+.rail{border:1px solid var(--rule);border-radius:3px;padding:6px;display:flex;gap:6px;background:#0a0908;overflow:hidden}
+.rail .strip{display:flex;gap:6px;min-width:0;flex:1}
+.rail .sp{flex:0 0 14px;background:repeating-linear-gradient(180deg,transparent 0 5px,var(--rule-2) 5px 9px,transparent 9px 14px);border-radius:2px}
+.qcard{flex:1 1 0;min-width:0;border:1px solid var(--rule);background:var(--surface);border-radius:2px;padding:9px 10px}
+.qcard b{display:block;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qcard small{display:flex;align-items:center;gap:6px;margin-top:5px;font-size:12px;color:var(--attention)}
+.qcard small::before{content:"";width:6px;height:6px;border-radius:1px;background:var(--attention);flex:0 0 auto}
+.qcard.blocked{border-color:#5a352b}.qcard.blocked small{color:var(--accent)}.qcard.blocked small::before{background:var(--accent)}
+.list{display:flex;flex-direction:column;border-top:1px solid var(--rule)}
+.row{display:flex;align-items:center;gap:12px;padding:10px 2px;border-bottom:1px solid var(--rule);font-size:13px}
+.row .dot{width:8px;height:8px;border-radius:1px;background:var(--good);flex:0 0 auto}
+.row .dot.warn{background:var(--attention)}.row .dot.bad{background:var(--accent)}
+.row b{font-weight:600}
+.row span{color:var(--muted);font-size:12px}
+.row time{margin-left:auto;font-family:"IBM Plex Mono";font-size:11.5px;color:var(--muted);white-space:nowrap}
+.onboard{border-top:1px solid var(--rule);margin-top:12px;padding-top:12px}
+.onboard p{margin:0 0 8px;color:var(--ink2);font-size:12.5px}
+.onboard .steps{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted)}
+.onboard .steps b{color:var(--good);font-weight:600}
+.onboard .steps i{font-style:normal;color:var(--attention)}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+@media (max-width:900px){
+  .app{display:block}.side{width:auto;height:auto;position:static;flex-wrap:wrap;align-items:center;padding:10px 14px 0;gap:8px;border-right:0;border-bottom:1px solid var(--rule);overflow:visible}
+  .side .brand{padding:0 4px}.side nav{order:3;flex-basis:100%;width:100%;min-width:0;max-width:100%;flex-direction:row;gap:2px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
+  .side nav a{font-size:16px;white-space:nowrap;padding:6px 8px}.brand span,.side-foot{display:none}.main{padding:0 16px 40px}
+  .frames{grid-template-columns:1fr}.cols{grid-template-columns:1fr;gap:20px}.top{flex-wrap:wrap;padding:12px 0;margin-bottom:18px}.head{gap:12px}h1{font-size:44px}.rail .sp{display:none}.rail{flex-direction:column}.rail .strip{flex-direction:column}
+  .notes .note{flex-wrap:wrap;gap:8px}.note span{flex-basis:100%;order:3}.note b{order:1}.sheet-head{flex-wrap:wrap;gap:4px}.qcard{width:100%}
+}
+</style><div class="app">
+<aside class="side">
+  <div class="brand"><div class="mark">N</div><div><b>Ninja Image Hub</b><span>private darkroom</span></div></div>
+  <nav aria-label="Views"><a class="on" href="#"><span>Overview</span><i></i></a><a class="" href="#"><span>Accounts</span><i>3</i></a><a class="" href="#"><span>Studio</span><i></i></a><a class="" href="#"><span>Jobs</span><i>7</i></a><a class="" href="#"><span>Gallery</span><i>3</i></a><a class="" href="#"><span>Analytics</span><i></i></a><a class="" href="#"><span>Operations</span><i></i></a><a class="" href="#"><span>Settings</span><i></i></a></nav>
+  <div class="side-foot"><b>● 2 workers online</b><br>1 identity blocked · 1 verdict open</div>
+</aside>
+<main class="main">
+  <div class="top"><span class="crumb"><b>Workspace</b> / Overview</span><span class="spacer"></span><span class="live">LIVE</span><button class="btn sm">Search or jump <span class="mono" style="opacity:.6">⌘K</span></button><button class="btn sm">Help</button><button class="btn primary sm">+ Account</button></div>
+  <div class="head"><h1>Overview</h1><p>The bench: what is developing, what is blocked, and what just came off the line.</p></div>
+  <div class="bench"><span><b>3</b> accounts</span><span><b>3</b> completed</span><span><b>1</b> active</span><span><b>7</b> jobs all-time</span><span><b>3</b> waiting</span></div>
+  <div class="notes">
+    <div class="note"><b>Identity blocked</b><span>Editorial Lab is signed in as wrong-account@editorial.studio; expected editor@editorial.studio.</span><a href="#">Review account</a><a href="#">Verify</a></div>
+    <div class="note"><b>1 unknown outcome</b><span>The first «صلح در سکوت» attempt returned HTTP 500. Nothing is retried automatically.</span><a href="#">Open verdict</a></div>
+  </div>
+  <div class="sheet-head"><h2>Recent frames</h2><small>originals on disk · click a frame for its job sheet</small></div>
+  <div class="frames"><a class="frame" href="#">
+      <div class="shot"><img src="img/neon-banner.png" alt="Neon editorial banner: dark navy and lime, glowing orb, headline «NINJA STUDIO»" width="1280" height="720">
+      <span class="no">01</span>
+      <span class="mark done">Q 8.3</span>
+      </div><div class="cap"><b>Neon editorial banner: dark navy and lime, glowing orb, he…</b><small>Atelier Tehran · 16m ago · 16:9</small></div>
+    </a><a class="frame" href="#">
+      <div class="shot"><img src="img/dawn-lake.png" alt="Dawn over a silent mountain lake, layered peaks, warm horizon" width="1280" height="720">
+      <span class="no">02</span>
+      <span class="mark ">PASS</span>
+      </div><div class="cap"><b>Dawn over a silent mountain lake, layered peaks, warm hori…</b><small>Atelier Tehran · 1h35m ago · 16:9</small></div>
+    </a><a class="frame" href="#">
+      <div class="shot"><img src="img/pastel-editorial.png" alt="Editorial still life: matte ceramic vase, warm cream backdrop" width="1280" height="720">
+      <span class="no">03</span>
+      <span class="mark ">PASS</span>
+      </div><div class="cap"><b>Editorial still life: matte ceramic vase, warm cream backd…</b><small>Atelier Tehran · 2h55m ago · 16:9</small></div>
+    </a></div>
+  <div class="cols">
+    <section>
+      <div class="sheet-head"><h3>Waiting on the bench</h3><small>3 queued · reasons from the dispatcher</small></div>
+      <div class="rail"><span class="sp"></span><div class="strip"><div class="qcard blocked"><b>Magazine cover with «ISSUE 07»</b><small>Editorial Lab · identity blocked</small></div><div class="qcard blocked"><b>Autumn campaign visual, terracotta and cream</b><small>Editorial Lab · identity blocked</small></div><div class="qcard blocked"><b>Social teaser: «COMING SOON»</b><small>Campaign Lab · dispatch paused</small></div></div><span class="sp"></span></div>
+      <div class="onboard"><p><b>Setup is complete.</b> 4 of 4 required steps done.</p><div class="steps"><b>✓ Gateway ready</b><b>✓ 3 accounts</b><b>✓ Session connected</b><b>✓ First frame delivered</b><i>○ Auto-login optional</i><b>✓ Preset saved</b></div></div>
+    </section>
+    <section>
+      <div class="sheet-head"><h3>Bench log</h3><small>newest first</small></div>
+      <div class="list">
+        <div class="row"><span class="dot"></span><b>Neon editorial banner</b><span>delivered · 8.3/10 repaired</span><time>16m</time></div>
+        <div class="row"><span class="dot warn"></span><b>Magazine cover «ISSUE 07»</b><span>queued · identity blocked</span><time>30m</time></div>
+        <div class="row"><span class="dot warn"></span><b>Autumn campaign visual</b><span>queued · identity blocked</span><time>48m</time></div>
+        <div class="row"><span class="dot"></span><b>Dawn over a silent mountain lake</b><span>delivered · 1/1</span><time>1h35m</time></div>
+        <div class="row"><span class="dot bad"></span><b>«صلح در سکوت» poster</b><span>unknown · awaiting verdict</span><time>3h45m</time></div>
+      </div>
+    </section>
+  </div>
+</main></div></body></html>

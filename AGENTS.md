@@ -154,8 +154,16 @@ The docs above are the current description. Older versioned documents were remov
   `scripts/soak.py`. Never describe arithmetic from software limits as measured capacity.
 - Styles are `frontend/styles/base.css` + `features.css` + `command.css` (Mission Control /
   Studio Pro layer) + `craft.css` (tokens, contrast/density/motion, onboarding/tour, help,
-  preferences); `index.html` links all four in that order and `style.css` remains an
-  aggregating `@import` entry point for compatibility. Tests read `all_css()`.
+  preferences) + `darkroom.css` (the Night Darkroom direction: warm ground, safelight
+  accent, film-rebate tags, contact sheet, develop signature); `index.html` links all five
+  in that order and `style.css` remains an aggregating `@import` entry point for
+  compatibility. Tests read `all_css()`.
+- Type is self-hosted in `frontend/fonts` (OFL): Big Shoulders Display (display), Public
+  Sans (UI), IBM Plex Mono (IDs/data) and Vazirmatn (Persian fallback). No Google Fonts or
+  CDN imports. `docs/design/DIRECTION.md` explains every choice and the refused defaults
+  (no glows/gradients/dot grids/KPI-row hero/default-reach fonts); keep `darkroom.css`
+  gradient-free and the develop signature (`frame.is-new`, `frame-develop`/`mark-stamp`)
+  reduced-motion safe. `shoot.mjs`/`matrix.mjs` results live in `docs/design/CRITIQUE.md`.
 - `frontend/app.js` is only the entrypoint: bootstrap/login/nav/account wiring lives in
   `modules/bootstrap.js`, generation in `modules/generate.js`, gallery/operations/jobs
   toolbars in their own modules, account dialogs in `account_login.js` /
