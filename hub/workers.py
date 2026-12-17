@@ -85,6 +85,7 @@ def safe_account(ctx, acc):
         ]
     } | ctx.account_status(acc)
     account["plan"] = plans.summary(acc)
+    account["plan_status"] = plans.account_plan_status(acc)
     # A corrupt/hand-edited file does not configure auto-login (read_auto_login would
     # return None and the worker would start without credentials), so the card must not
     # claim it is saved just because a file exists. The dialog surfaces the error.
@@ -208,6 +209,10 @@ def plan_snapshot(ctx, acc):
     except ValueError:
         return None
     base = plans.parse_entitlement(raw)
+    if not base.get("signed_in"):
+        # A logged-out page answers with the guest entitlement; never record that as the
+        # account's plan (it would look like Free and auto-remove a paid account).
+        return None
     detected = settings_plan(ctx, acc)  # always: identity + workspace plan live here
     if detected:
         base = plans.merge(base, detected)

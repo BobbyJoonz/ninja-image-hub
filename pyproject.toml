@@ -19,3 +19,9 @@ files = [
 ignore_missing_imports = true
 follow_imports = "skip"
 strict = true
+
+# Keep pytest out of live runtime data (data/ holds browser profiles whose Cache
+# directories are locked while a worker is running) and out of vendored/preview trees.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["data", "vendor", "preview", "deploy", "backups", ".git", "node_modules"]

@@ -5,6 +5,8 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from sqlalchemy import select, update, func
 
+from . import plan_policy, plans
+
 
 class ProviderLimit(Exception):
     pass
@@ -340,6 +342,10 @@ def _wake_for_queue(ctx):
         acc = accounts.get(aid)
         if not acc or acc["archived_at"] or not acc.get("dispatch_enabled", 1):
             continue
+        if plans.account_plan_status(acc) != "paid":
+            # Only a confirmed paid (non-free) account may dispatch; never spend a
+            # browser start on queued work that the plan gate would refuse.
+            continue
         if acc.get("identity_state") in IDENTITY_BLOCKED_STATES:
             # A mismatch/workspace change blocks dispatch like dispatch_enabled=0:
             # do not spend a browser start on work that cannot be sent yet.
@@ -522,6 +528,10 @@ def _dispatch_available(ctx):
                         continue
                 except ValueError:
                     continue
+            if plans.account_plan_status(acc) != "paid":
+                # Never generate on a Free/Guest account (or one whose plan is not yet
+                # verified as paid). The auto-purge sweep removes confirmed-Free accounts.
+                continue
             if not acc.get("dispatch_enabled", 1):
                 continue
             if acc.get("identity_state") in IDENTITY_BLOCKED_STATES:
@@ -584,6 +594,18 @@ def _dispatch_available(ctx):
         return submitted
 
 
+def _enforce_plan_policy(ctx):
+    """Run one account plan-policy sweep: auto-remove confirmed-Free accounts and tell
+    the owner when no usable paid account remains. Wrapped so a policy failure never
+    breaks the dispatch/health/maintenance tick.
+    """
+    try:
+        return plan_policy.enforce_plan_policy(ctx)
+    except Exception as exc:  # noqa: BLE001 - policy must never wedge the scheduler
+        print("[plan_policy] sweep failed (ignored):", str(exc)[:300], file=sys.stderr)
+        return 0
+
+
 def scheduler_loop(ctx):
     while not ctx.queue_stop.is_set():
         try:
@@ -596,6 +618,10 @@ def scheduler_loop(ctx):
             _reap_stale_running(ctx)
             ctx._refresh_health()
             getattr(ctx, "_refresh_plans", lambda: 0)()
+            # Plan policy: only confirmed paid accounts stay; Free accounts are removed
+            # automatically. Runs before maintenance/dispatch so a Free account can never
+            # be dispatched, and the owner is notified when nothing usable is left.
+            _enforce_plan_policy(ctx)
             ctx._run_maintenance()
             ctx._dispatch_available()
         except Exception as exc:

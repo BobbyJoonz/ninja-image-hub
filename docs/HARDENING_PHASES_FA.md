@@ -338,3 +338,19 @@
 **وضعیت زنده:** پس از هشدار کاربر دربارهٔ استفاده‌نکردن از اکانت‌های فری‌شدهٔ قبلاً Plus، همهٔ
 workerها Stopped، `dispatch_enabled=0` و `dispatch_paused=true` است؛ تأیید زندهٔ نهایی مسیر Edit
 تا تعیین اکانت‌های مجاز متوقف است. تست‌های mock (۴۳۷ passed، ۲ skipped) هیچ اکانت/provider واقعی را لمس نمی‌کنند.
+
+---
+
+## موج ۶ — سیاست پلن، حذف خودکار اکانت فری، اعلان مالک و ورک‌اسپیس شخصی (v0.19.0)
+
+| یافته/الزام | پیاده‌سازی |
+|---|---|
+| «با اکانت فری کار نکن اصلاً» | گیت dispatch روی `plan_status == paid` در `_dispatch_available` و `_wake_for_queue`؛ `queue_reason` های `plan_free`/`plan_unverified`؛ `accounts_paid`/`no_paid_accounts` در health |
+| پلن فقط از خوانش واقعیِ signed-in | `signed_in` در `parse_entitlement`؛ `plan_snapshot` خوانش logged-out (guest) را ذخیره نمی‌کند؛ regex جدید Settings برای خط توضیحی Plan + رفع باگ fallback ایمیل (بدون capture group) |
+| «فری‌ها را خودت خودکار پاک کن و به مالک خبر بده» | `hub/plan_policy.py`: sweep ۱۵ثانیه‌ای؛ حذف اکانت Free تأییدشده (queued→canceled، worker/auto-login/workspace حذف، تاریخچه/گالری حفظ)، defer برای Job در حال اجرا؛ `hub/notices.py` + `owner_notices` + API ادمین + بنر `#ownerNotice`؛ notice `free_accounts_removed` و `no_paid_accounts` (با تأیید paid بعدی auto-ack) |
+| «ورک‌اسپیس عادی نه بیزینس؛ توی چت عادی نه Work» | پچ `ninja:workspace-choose` (انتخاب Personal/چندزبانه + fallback محافظه‌کار + blocker `workspace_choice_required`)؛ forced Chat در UI adapter تأیید زنده شد؛ اکانت جدید بدون `project_url` |
+| `/auth/login` گاهی خالی برمی‌گردد | پچ `ninja:login-modal-fallback`: home → Log in modal → email (placeholder/aria-label) → Continue دقیق |
+| pytest داخل `data/` را جمع می‌کرد | `testpaths=["tests"]` + `norecursedirs` در `pyproject.toml` |
+| شواهد زنده | Thomas Plus: auto-login کامل + انتخاب Personal + `plan=plus/paid` + `identity=verified` + Job `fa5e3772…` completed در ۵۹s با forced Chat؛ حذف خودکار Main/Deen با حفظ تاریخچه |
+
+**تست:** full suite پس از رفع vendor ناقص → **۴۵۹ passed، ۲ skipped**؛ Node ۲۶/۲۶؛ ruff/node/seal پاک.

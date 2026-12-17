@@ -25,6 +25,18 @@ The docs above are the current description. Older versioned documents were remov
 
 ## Concurrency and dispatch
 
+- Multi-workspace accounts land on `auth.openai.com/workspace` after TOTP; auto-login must
+  choose the personal/normal workspace (never a business one) and images must be generated in
+  normal Chat, never the Work section (`ninja:workspace-choose`). `/auth/login` can boot as an
+  empty shell; recover through the home page's Log in modal (`ninja:login-modal-fallback`).
+- Only a confirmed PAID plan may dispatch: Free/Guest accounts (including accounts that
+  were previously Plus and are now Free) must never generate. A plan snapshot is trusted
+  only from a signed-in probe (`signed_in`; a logged-out guest entitlement is never saved);
+  Settings -> Account shows the active workspace plan, which can be Plus while the personal
+  entitlement reports guest. Confirmed-Free accounts are removed automatically (queued jobs
+  canceled, credentials/workspace removed, job history/gallery preserved) and the owner is
+  notified through `owner_notices` when no usable account remains. See `hub/plan_policy.py`,
+  `hub/notices.py`, `frontend/modules/notices_ui.js` and `docs/OPERATIONS_FA.md`.
 - Keep the queue state machine: `queued → running → completed | partial | failed | unknown | rate_limited | canceled`.
 - A pre-send probe failure must **requeue** (`queued`, `started_at=None`), never terminally fail; nothing was submitted upstream.
 - Health probes run outside the queue lock and in parallel; never do network I/O while holding `queue_guard`.
@@ -141,6 +153,8 @@ The docs above are the current description. Older versioned documents were remov
   literal. Worker child-process lifecycle is `hub/worker_process.py`; workspace copy, env
   allowlist, launch command and display are `hub/worker_setup.py`; diagnostics/status stay
   in `hub/workers.py`, which re-exports both for the runtime/tests.
+- Plan policy and owner notifications live in `hub/plan_policy.py` and
+  `hub/notices.py`; their UI is `frontend/modules/notices_ui.js` + `#ownerNotice`.
 - A job's single execution lives in `hub/execution.py`; the scheduler keeps dispatch,
   health, wake/reap and supervision. Failure classification lives in `hub/gateway_errors.py`.
 - Shared test scaffolding lives in `tests/conftest.py` + `tests/helpers.py` (`build_hub`,
@@ -202,7 +216,7 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 437 passed, 2 skipped (skips: symlink test and POSIX file-mode test on Windows)
+python -m pytest -q          # 459 passed, 2 skipped (skips: symlink test and POSIX file-mode test on Windows)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js
 python scripts/doctor.py     # exit 0 = ready

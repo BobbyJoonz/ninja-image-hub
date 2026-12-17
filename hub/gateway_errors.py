@@ -56,6 +56,10 @@ BLOCKER_GUIDANCE: dict[str, str] = {
     "session_unverifiable": (
         "نشست تأیید نشد — «Refresh status» را بزنید یا دوباره وارد شوید"
     ),
+    "workspace_choice_required": (
+        "صفحهٔ انتخاب ورک‌اسپیس نمایش داده شد و ورک‌اسپیس شخصی/عادی خودکار پیدا نشد — "
+        "از /login ورک‌اسپیس Personal (نه Business) را انتخاب کنید"
+    ),
 }
 
 BLOCKER_GUIDANCE_GENERIC: str = (

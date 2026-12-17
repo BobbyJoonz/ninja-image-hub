@@ -289,6 +289,9 @@ def test_scheduler_loop_calls_stale_reaper_between_reap_and_health(monkeypatch):
     monkeypatch.setattr(
         scheduler, "_reap_stale_running", lambda c: order.append("reap_stale")
     )
+    monkeypatch.setattr(
+        scheduler, "_enforce_plan_policy", lambda c: order.append("plan_policy")
+    )
 
     scheduler.scheduler_loop(ctx)
 
@@ -299,6 +302,7 @@ def test_scheduler_loop_calls_stale_reaper_between_reap_and_health(monkeypatch):
         "reap_stale",
         "refresh_health",
         "refresh_plans",
+        "plan_policy",
         "maintenance",
         "dispatch",
     ]

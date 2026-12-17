@@ -266,6 +266,20 @@ Hub در هر Start، یک وصلهٔ کوچک و محافظت‌شده روی g
 پروژه‌های متن‌باز مشابه: **noVNC** (کلاینت VNC وب)، **KasmVNC** (سرور VNC مدرن)، **Selkies** (استریم WebRTC دسکتاپ)، **Steel Browser** و **browserless** (API مرورگر با CDP)، و خود **Playwright/Puppeteer** که screencast را از CDP می‌گیرند. VNC نیاز به x11vnc + websockify + شبیه‌سازی نمایشگر دارد و برای هر اکانت یک پورت اضافه می‌کند؛ ما همان CDP را داخل gateway که از قبل Chrome را کنترل می‌کند استفاده کردیم: بدون پورت تازه، بدون سرور VNC، و با همان احراز هویت پنل.
 
 
+### ورک‌اسپیس چندگانه و لاگین خودکار (v0.19.0)
+
+- اگر اکانت بیش از یک workspace داشته باشد، بعد از TOTP صفحهٔ **«Choose a workspace»** (`auth.openai.com/workspace`)
+  می‌آید. auto-login گزینهٔ **Personal account** (ورک‌اسپیس عادی/شخصی — نه Business) را خودکار انتخاب می‌کند.
+  اگر فقط گزینه‌های business-like دیده شوند، auto-login حدس نمی‌زند و با `workspace_choice_required` متوقف
+  می‌شود؛ در این حالت از `/accounts/<id>/login` ورک‌اسپیس Personal را دستی انتخاب کنید.
+- اگر صفحهٔ مستقیم `/auth/login` خالی/سفید باز شد (دیده‌شده در 2026-12-17)، auto-login از صفحهٔ اصلی →
+  دکمهٔ «Log in» → مودال ایمیل («Email address») → دکمهٔ «Continue» استفاده می‌کند.
+- بعد از ورود، پلن از Settings → Account خوانده می‌شود؛ ورک‌اسپیس عادی Plus باید `Plan … Plus` نشان دهد.
+  اکانت‌های Free/Guest هرگز dispatch نمی‌شوند و به‌صورت خودکار حذف می‌شوند (بخش سیاست پلن در
+  `docs/OPERATIONS_FA.md`).
+- تصاویر باید در **چت عادی** ساخته شوند نه بخش Work؛ `project_url` را خالی بگذارید. UI adapter هنگام تولید
+  «Chat/Work switcher: forced Chat» را اعمال می‌کند.
+
 ## روش‌های پیشرفته (اختیاری)
 
 ### الف) VNC روی سرور لینوکس

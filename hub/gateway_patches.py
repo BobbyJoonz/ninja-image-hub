@@ -26,6 +26,8 @@ PATCH_ORDER = (
     "_patch_quality_gate_v2",
     "_patch_refine_no_stale_extract",
     "_patch_refine_text_reply_fastfail",
+    "_patch_workspace_choose",
+    "_patch_login_modal_fallback",
     "_patch_reference_output_scope",
     "_patch_single_image_turn",
     "_patch_ready_image",
@@ -57,6 +59,8 @@ PATCH_MARKERS = {
     "ready_image": "ninja:ready-image",
     "refine_no_stale": "ninja:refine-no-stale-extract",
     "refine_text_reply": "ninja:refine-text-reply-fastfail",
+    "workspace_choose": "ninja:workspace-choose",
+    "login_modal_fallback": "ninja:login-modal-fallback",
     "password_fallback": "ninja:password-fallback",
     "totp_all_frames": "ninja:totp-all-frames",
     "totp_all_frames_v2": "ninja:totp-all-frames-v2",
@@ -1179,6 +1183,184 @@ def _patch_refine_text_reply_fastfail(worker):
         return False
     chatgpt_path.write_text(content, encoding="utf-8")
     return content != initial
+
+
+WORKSPACE_CHOOSE_MARKER = "ninja:workspace-choose"
+WORKSPACE_CHOOSE_JS = _asset("workspace_choose.js")
+WORKSPACE_CHOICE_BLOCKER = "workspace_choice_required"
+LOGIN_MODAL_MARKER = "ninja:login-modal-fallback"
+
+
+def _patch_login_modal_fallback(worker):
+    """Recover when ``/auth/login`` renders an empty shell.
+
+    Live evidence (2026-12-17, Thomas Plus): ``https://chatgpt.com/auth/login`` sometimes
+    loads with only the title and no DOM (the SPA never boots). Auto-login then waits
+    the full field timeout and reports ``login_form_changed``. The home page renders, and
+    its "Log in" button opens a modal whose email input (placeholder "Email address") and
+    exact "Continue" button carry the same flow. This patch broadens the email selector
+    for that modal, falls back home → Log in → modal once when the direct login page has
+    no form, and accepts an exact "Continue" button as the submit.
+    Idempotent; fail-open on anchor drift.
+    """
+    auto = pathlib.Path(worker) / "src" / "auto-login.js"
+    if not auto.is_file():
+        return False
+    content = auto.read_text(encoding="utf-8")
+    if LOGIN_MODAL_MARKER in content:
+        return False
+    initial = content
+
+    old_sel = (
+        "    const emailInput = page.locator(\n"
+        "      'input[name=\"username\"], input[id=\"username\"], input[type=\"email\"], "
+        "input[name=\"email\"], input[id=\"email\"]'\n"
+        "    ).first();"
+    )
+    new_sel = (
+        "    // ninja:login-modal-fallback — also match the home login modal's email input.\n"
+        "    const emailInput = page.locator(\n"
+        "      'input[name=\"username\"], input[id=\"username\"], input[type=\"email\"], "
+        "input[name=\"email\"], input[id=\"email\"], input[placeholder*=\"Email\"], "
+        "input[aria-label*=\"Email\"]'\n"
+        "    ).first();"
+    )
+    if old_sel in content:
+        content = content.replace(old_sel, new_sel, 1)
+    elif new_sel not in content:
+        return False
+
+    old_hit = (
+        "      if (hit < 0) {\n"
+        "        throw new Error(\n"
+        "          `neither the email field nor a Log in button appeared within ` +\n"
+        "            `${Math.round(FIELD_TIMEOUT_MS / 1000)}s`,\n"
+        "        );\n"
+        "      }"
+    )
+    new_hit = (
+        "      if (hit < 0) {\n"
+        "        // ninja:login-modal-fallback — /auth/login can boot as an empty shell\n"
+        "        // (title only, no DOM, observed 2026-12-17). The home page renders and its\n"
+        "        // \"Log in\" button opens a modal with the email field; recover once there.\n"
+        "        console.log('[auto-login] /auth/login showed no form — recovering via home Log in modal');\n"
+        "        await gotoWithChallengeRetry(page, 'https://chatgpt.com/', { attempts: 1, label: 'auto-login' });\n"
+        "        await page.waitForTimeout(2500);\n"
+        "        const homeLogin = page.locator('button:has-text(\"Log in\"), a:has-text(\"Log in\")').first();\n"
+        "        if (await homeLogin.isVisible({ timeout: 15000 }).catch(() => false)) {\n"
+        "          await homeLogin.click().catch(() => {});\n"
+        "          await page.waitForTimeout(1500);\n"
+        "          if (await waitForThroughChallenge(page, emailInput, { timeout: FIELD_TIMEOUT_MS, label: 'auto-login' })) {\n"
+        "            console.log('[auto-login] Email field visible in home login modal');\n"
+        "            return;\n"
+        "          }\n"
+        "        }\n"
+        "        throw new Error(\n"
+        "          `neither the email field nor a Log in button appeared within ` +\n"
+        "            `${Math.round(FIELD_TIMEOUT_MS / 1000)}s`,\n"
+        "        );\n"
+        "      }"
+    )
+    if old_hit in content:
+        content = content.replace(old_hit, new_hit, 1)
+    elif new_hit not in content:
+        return False
+
+    old_submit = "      const emailSubmit = page.locator('button[type=\"submit\"]').first();"
+    new_submit = (
+        "      // ninja:login-modal-fallback — the modal submit may not be type=submit.\n"
+        "      const emailSubmit = page.locator('button[type=\"submit\"], button:text-is(\"Continue\")').first();"
+    )
+    if old_submit in content:
+        content = content.replace(old_submit, new_submit, 1)
+    elif new_submit not in content:
+        return False
+
+    if LOGIN_MODAL_MARKER not in content:
+        return False
+    auto.write_text(content, encoding="utf-8")
+    return content != initial
+
+
+def _patch_workspace_choose(worker):
+    """Select the personal workspace when OpenAI shows the "Choose a workspace" screen.
+
+    Multi-workspace accounts (personal + business) are redirected to
+    ``auth.openai.com/workspace`` after TOTP instead of the chat, so auto-login waited
+    for a composer that never rendered and failed at chat-ready with blocker "unknown".
+    Live evidence (2026-12-17, Thomas Plus): buttons "Không gian làm việc của GDC"
+    (business workspace) and "Personal account". This patch inserts a helper and a
+    ``workspace-choose`` step that clicks the personal/normal entry (never a business
+    one) and lets chat-ready proceed. A chooser with only business-like entries fails
+    with the typed ``workspace_choice_required`` blocker (hint + classifier rule +
+    metrics label via LOGIN_BLOCKERS). Idempotent; fail-open on anchor drift.
+    """
+    auto = pathlib.Path(worker) / "src" / "auto-login.js"
+    diag = pathlib.Path(worker) / "src" / "login-diagnostics.js"
+    if not auto.is_file() or not diag.is_file():
+        return False
+    content = auto.read_text(encoding="utf-8")
+    diag_content = diag.read_text(encoding="utf-8")
+    initial, initial_diag = content, diag_content
+
+    if WORKSPACE_CHOOSE_MARKER not in content:
+        anchor = "async function autoLogin(context) {"
+        step_anchor = "    // Step 6: Wait for ChatGPT to be ready (composer editor visible).\n"
+        if content.count(anchor) != 1 or content.count(step_anchor) != 1:
+            return False
+        content = content.replace(
+            anchor, WORKSPACE_CHOOSE_JS.rstrip() + "\n\n" + anchor, 1
+        )
+        step = (
+            '    // ninja:workspace-choose — multi-workspace accounts land on "Choose a\n'
+            "    // workspace\" after TOTP; pick the personal workspace before chat-ready.\n"
+            "    await step(page, 'workspace-choose', async () => {\n"
+            "      const picked = await ninjaChoosePersonalWorkspace(page);\n"
+            "      if (picked) console.log('[auto-login] Workspace selected — continuing to chat');\n"
+            "    });\n\n"
+        )
+        content = content.replace(step_anchor, step + step_anchor, 1)
+    if WORKSPACE_CHOOSE_MARKER not in content:
+        return False
+
+    old_blockers = "  'login_form_changed',\n  'unknown',\n];"
+    if WORKSPACE_CHOICE_BLOCKER not in diag_content:
+        if old_blockers not in diag_content:
+            return False
+        diag_content = diag_content.replace(
+            old_blockers,
+            "  'login_form_changed',\n  '"
+            + WORKSPACE_CHOICE_BLOCKER
+            + "',\n  'unknown',\n];",
+            1,
+        )
+    if "blocker: '" + WORKSPACE_CHOICE_BLOCKER + "'" not in diag_content:
+        rule_anchor = (
+            "    re: /two.?factor|2fa|multi.?factor|authenticator app|one.?time (code|password)|enter the (6|six).?digit|verification code|код подтверждения/i,\n"
+            "  },\n];"
+        )
+        if rule_anchor not in diag_content:
+            return False
+        rule = (
+            "    re: /two.?factor|2fa|multi.?factor|authenticator app|one.?time (code|password)|enter the (6|six).?digit|verification code|код подтверждения/i,\n"
+            "  },\n"
+            "  {\n"
+            "    // Workspace chooser, not a broken login form: password+TOTP succeeded and\n"
+            "    // OpenAI asks which workspace to open. Auto-login picks the personal one;\n"
+            "    // this rule keeps the failure named when that selection cannot be made.\n"
+            "    blocker: 'workspace_choice_required',\n"
+            "    re: /choose a workspace|chọn không gian làm việc|انتخاب فضای کاری|auth\\.openai\\.com\\/workspace/i,\n"
+            "  },\n"
+            "];"
+        )
+        diag_content = diag_content.replace(rule_anchor, rule, 1)
+    if "blocker: '" + WORKSPACE_CHOICE_BLOCKER + "'" not in diag_content:
+        return False
+    if content != initial:
+        auto.write_text(content, encoding="utf-8")
+    if diag_content != initial_diag:
+        diag.write_text(diag_content, encoding="utf-8")
+    return content != initial or diag_content != initial_diag
 
 
 PASSWORD_FALLBACK_MARKER = "ninja:password-fallback"

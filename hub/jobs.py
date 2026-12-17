@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .accounts import IDENTITY_BLOCKED_STATES
 from .schemas import GenerateBody, RegenerateBody, ResolveBody
+from . import plans
 
 
 IDENTITY_BLOCKED_STATES = ("mismatch", "workspace_changed")
@@ -77,6 +78,19 @@ def queue_reason(ctx, row):
             return (
                 "account_archived",
                 "Account is missing or archived; restore it before jobs can dispatch.",
+            )
+        plan_state = plans.account_plan_status(acc)
+        if plan_state == "free" and plans.free_confirmed(plans.summary(acc)):
+            return (
+                "plan_free",
+                "Account plan is Free/Guest; only paid accounts may generate and Free "
+                "accounts are removed automatically.",
+            )
+        if plan_state != "paid":
+            return (
+                "plan_unverified",
+                "Account plan is not confirmed as paid (Free/unverified); waiting for a "
+                "signed-in plan check before anything can dispatch.",
             )
         if not acc.get("dispatch_enabled", 1):
             return (

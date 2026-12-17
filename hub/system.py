@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, or_, select
 
-from . import effort, uploads
+from . import effort, notices, uploads
 from .accounts import IDENTITY_BLOCKED_STATES
 from .version import VERSION
 
@@ -114,6 +114,17 @@ def health(ctx):
         plan_rows = conn.execute(
             select(ctx.accounts.c.plan_label, ctx.accounts.c.plan_meta)
         ).all()
+        usable_plan_rows = conn.execute(
+            select(ctx.accounts.c.plan_label, ctx.accounts.c.plan_meta).where(
+                ctx.accounts.c.archived_at.is_(None)
+            )
+        ).all()
+        accounts_paid = sum(
+            1
+            for label, meta in usable_plan_rows
+            if plans.account_plan_status({"plan_meta": meta, "plan_label": label})
+            == "paid"
+        )
         identity_blocked = conn.execute(
             select(func.count())
             .select_from(ctx.accounts)
@@ -161,6 +172,10 @@ def health(ctx):
         alive = sum(1 for worker in ctx.processes.values() if worker.poll() is None)
     disk_free = _disk_free_mb(ctx)
     disk_low = _disk_low(ctx)
+    try:
+        notices_unread = notices.unread_count(ctx)
+    except Exception:  # noqa: BLE001 - health must stay available pre-migration
+        notices_unread = 0
     return {
         "ok": True,
         "version": VERSION,
@@ -177,6 +192,11 @@ def health(ctx):
         "accounts_free_plan": sum(
             1 for label, _ in plan_rows if str(label or "").lower() in ("free", "guest")
         ),
+        # Confirmed paid accounts that may actually generate. Free accounts are never
+        # dispatched and get removed automatically; the owner is notified when this is 0.
+        "accounts_paid": accounts_paid,
+        "no_paid_accounts": accounts_paid == 0,
+        "notices_unread": notices_unread,
         "accounts_identity_blocked": identity_blocked,
         "accounts_plan_expiring": sum(
             1

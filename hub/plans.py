@@ -16,6 +16,11 @@ PLAN_MATCHERS = (
     ("free", ("guest", "free")),
 )
 
+# Only a confirmed paid plan may dispatch or stay in the panel. "Free" accounts (including
+# accounts that were previously Plus and are now Free/Guest) are removed automatically.
+PAID_PLANS = frozenset({"plus", "pro", "team", "business", "enterprise"})
+FREE_PLANS = frozenset({"free", "guest"})
+
 
 def _parse_dt(value):
     if not value or not isinstance(value, str):
@@ -51,15 +56,40 @@ def parse_entitlement(payload):
     accounts = check.get("accounts") or {}
     entry = {}
     if isinstance(accounts, dict):
-        candidate = accounts.get("default")
-        if isinstance(candidate, dict):
-            entry = candidate
-        else:
-            entry = next((v for v in accounts.values() if isinstance(v, dict)), {})
+        candidates = [v for v in accounts.values() if isinstance(v, dict)]
+        default = accounts.get("default")
+        personal = next(
+            (
+                v
+                for v in candidates
+                if str(((v.get("account") or {}).get("structure")) or "").lower()
+                == "personal"
+            ),
+            None,
+        )
+        candidate = (
+            default
+            if isinstance(default, dict)
+            else (personal or (candidates[0] if candidates else {}))
+        )
+        entry = candidate
 
     entitlement = entry.get("entitlement") or {}
     account = entry.get("account") or {}
     last = entry.get("last_active_subscription") or {}
+
+    # A logged-out page still answers `/accounts/check` with a guest entitlement. That
+    # must never be recorded as "the account is Free" (it would auto-remove a paid account
+    # before its session exists). Signed-in proof comes from /api/auth/session's user or a
+    # real /backend-api/me e-mail.
+    session_raw = payload.get("session") if isinstance(payload.get("session"), dict) else {}
+    user_raw = session_raw.get("user") if isinstance(session_raw.get("user"), dict) else {}
+    me_raw = (payload.get("me") or {}).get("body") if isinstance(payload.get("me"), dict) else {}
+    me_raw = me_raw if isinstance(me_raw, dict) else {}
+    signed_in = bool(
+        int(session_raw.get("status") or 0) == 200
+        and (str(user_raw.get("id") or "").strip() or str(user_raw.get("email") or "").strip())
+    ) or bool(str(me_raw.get("email") or "").strip())
 
     plan_type = str(account.get("plan_type") or "").strip()
     subscription = str(entitlement.get("subscription_plan") or "").strip()
@@ -86,6 +116,8 @@ def parse_entitlement(payload):
         "days_left": _days_left(end),
         "will_renew": bool(last.get("will_renew")),
         "previously_paid": bool(account.get("has_previously_paid_subscription")),
+        "signed_in": signed_in,
+        "structure": str(account.get("structure") or "").strip().lower() or None,
         "session_expires": (payload.get("session") or {}).get("expires"),
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "source": "chatgpt-account-entitlement",
@@ -148,11 +180,16 @@ def parse_settings(payload):
     if not joined.strip():
         return None
     email_match = re.search(r"Email\s*\n\s*([^\s@]+@[^\s@]+)", joined, re.IGNORECASE)
-    if email_match is None:
-        email_match = re.search(r"[^\s@]+@[^\s@]+", joined)
-    email = email_match.group(1).strip() if email_match else None
+    if email_match:
+        email = email_match.group(1).strip()
+    else:
+        fallback_email = re.search(r"[^\s@]+@[^\s@]+\.[^\s@]+", joined)
+        email = fallback_email.group(0).strip() if fallback_email else None
+    # Current Settings -> Account layout (2026-12): "Plan\n<one-line description>\nPlus".
+    # The old regex only allowed non-word characters between "Plan" and the value, so the
+    # description line made the workspace plan unreadable and every plan probe failed.
     match = re.search(
-        r"\bPlan\b[^\w]{0,40}?(Enterprise|Business|Team|Pro|Plus|Free|Guest)\b",
+        r"\bPlan\b[\s\S]{0,160}?\b(Enterprise|Business|Team|Pro|Plus|Free|Guest)\b",
         joined,
         re.IGNORECASE,
     )
@@ -208,3 +245,55 @@ def with_workspace_id(base, workspace_id):
         base = dict(base or {})
         base["workspace_id"] = workspace_id
     return base
+
+
+def plan_status(meta) -> str:
+    """Classify a cached plan summary: ``paid`` | ``free`` | ``unknown``.
+
+    Paid requires a known paid plan and no ``is_free`` marker. Free covers Free/Guest
+    (including formerly-Plus accounts that now report Free). Anything missing/unparseable
+    stays unknown: unknown is never dispatched (only a confirmed paid plan may generate)
+    and is never auto-removed (never delete on an unverified reading).
+    """
+    if isinstance(meta, str):
+        meta = summary({"plan_meta": meta})
+    if not isinstance(meta, dict) or not meta:
+        return "unknown"
+    plan = str(meta.get("plan") or "").strip().lower()
+    if plan in PAID_PLANS and meta.get("is_free") is not True:
+        return "paid"
+    if plan in FREE_PLANS or meta.get("is_free") is True:
+        return "free"
+    return "unknown"
+
+
+def account_plan_status(account) -> str:
+    """Plan status from a stored account row (``plan_meta``, else ``plan_label``)."""
+    meta = summary(account)
+    if isinstance(meta, dict) and meta:
+        return plan_status(meta)
+    label = str((account or {}).get("plan_label") or "").strip().lower()
+    if label in PAID_PLANS:
+        return "paid"
+    if label in FREE_PLANS:
+        return "free"
+    return "unknown"
+
+
+def free_confirmed(meta) -> bool:
+    """True only when a plan snapshot proves a signed-in Free/Guest plan.
+
+    A logged-out probe also answers with the guest entitlement, so legacy snapshots
+    (before ``signed_in`` existed) need the account-level session expiry recorded by the
+    same probe. That proof is what makes automatic removal of a Free account safe.
+    """
+    if not isinstance(meta, dict):
+        return False
+    if plan_status(meta) != "free":
+        return False
+    if meta.get("signed_in") is True:
+        return True
+    return bool(meta.get("session_expires")) and meta.get("source") in (
+        "chatgpt-account-entitlement",
+        "chatgpt-settings-page",
+    )

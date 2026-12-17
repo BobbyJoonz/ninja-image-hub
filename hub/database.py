@@ -190,6 +190,19 @@ def initialize_database(ctx):
         Column("created_at", String(40), nullable=False),
     )
 
+    # Durable owner notifications (e.g. "no paid account left after free accounts were
+    # removed"). Admin-only API; acknowledged explicitly by the operator.
+    ctx.owner_notices = Table(
+        "owner_notices",
+        ctx.meta,
+        Column("id", String(36), primary_key=True),
+        Column("kind", String(60), nullable=False),
+        Column("message", Text, nullable=False),
+        Column("detail", Text, nullable=False, default=""),
+        Column("created_at", String(40), nullable=False),
+        Column("acknowledged_at", String(40)),
+    )
+
     ctx.meta.create_all(ctx.engine)
 
     with ctx.engine.begin() as conn:

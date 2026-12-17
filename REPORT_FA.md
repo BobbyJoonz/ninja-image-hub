@@ -470,3 +470,70 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 6. **درخت/تست:** `python -m pytest -q` → **۴۳۷ passed، ۲ skipped**؛ `node --test` ۹/۹؛ ruff/node --check پاک؛ `doctor` طبق انتظار برای workerهای متوقف هشدار marker می‌دهد و روی workerهای تازه‌شروع‌شده همهٔ markerها (از جمله `refine_text_reply`) اعمال می‌شود.
 
 > وضعیت اپراتوری: در پاسخ به هشدار کاربر دربارهٔ اکانت‌های «فری‌شده»، همهٔ workerها Stopped، `dispatch_enabled=0` برای هر ۴ حساب و `dispatch_paused=true` سراسری شد؛ هیچ Job زنده‌ای تا مشخص‌شدن اکانت‌های مجاز اجرا نمی‌شود.
+
+## v0.19.0 — فقط اکانت غیرفری؛ حذف خودکار فری‌ها، اعلان مالک، انتخاب ورک‌اسپیس شخصی و لاگین مقاوم
+
+### چه چیزی ساخته شد
+
+- **گیت پلن در dispatch:** فقط اکانتی که پلن **paid تأییدشده** دارد (Plus/Pro/Business/Team/Enterprise و
+  `is_free` نبودن) می‌تواند Job بگیرد. `plan_status` در API اکانت‌ها، `accounts_paid`/`no_paid_accounts` در
+  `/api/health` و دلایل صف `plan_free`/`plan_unverified` اضافه شد. اکانت‌های Free/Guest و آن‌هایی که پلن‌شان
+  تأیید نشده هرگز dispatch/wake نمی‌شوند.
+- **حذف خودکار اکانت‌های فری:** `hub/plan_policy.py` هر ~۱۵ ثانیه sweep می‌کند؛ اکانتی که snapshot پلن آن
+  **Free تأییدشده** است (نیازمند اثبات signed-in: `signed_in` یا `session_expires`؛ خوانش logged-out هرگز
+  باعث حذف نمی‌شود) حذف می‌شود: Jobهای queued آن `canceled`، worker متوقف، `auto-login.json` و پوشهٔ worker
+  پاک، ردیف اکانت حذف؛ **تاریخچهٔ Jobها و تصاویر گالری حفظ می‌شود** و در جدول Jobs «Deleted account» نمایش
+  داده می‌شود. اگر Jobی روی آن در حال اجرا باشد حذف تا پایان آن به تعویق می‌افتد. حذف دستی «Delete forever»
+  رفتار قبلی (حذف کامل تاریخچه) را دارد.
+- **اعلان مالک:** جدول `owner_notices` + API ادمین (`GET /api/notices`, `POST /api/notices/{id}/ack`,
+  `POST /api/notices/ack-all`) + بنر `#ownerNotice` در همهٔ ویوها (`frontend/modules/notices_ui.js`).
+  هنگام حذف خودکار، notice `free_accounts_removed` («اکانت‌های فری حذف شدند: …») و وقتی هیچ اکانت paid
+  نماند notice `no_paid_accounts` («هیچ اکانت قابل‌استفاده‌ای نداریم …») ساخته می‌شود؛ با تأیید یک اکانت
+  paid، notice دوم خودکار acknowledge می‌شود. `notices_unread` در `/api/health`.
+- **پلن فقط از خوانش signed-in:** `parse_entitlement` اگر `session.user`/e-mail واقعی نباشد `signed_in=false`
+  می‌دهد و `plan_snapshot` دیگر خوانش مهمان (logged-out guest) را ذخیره نمی‌کند. صفحهٔ Settings پلن
+  workspace فعلی را نشان می‌دهد؛ regex قدیمی به‌خاطر خط توضیحی («Plan / The plan for your current workspace /
+  Plus») پلن را نمی‌خواند و fallback ایمیل هم به‌خاطر نبود capture group استثنا می‌داد — هر دو رفع شدند
+  (`plans.parse_settings`).
+- **انتخاب ورک‌اسپیس شخصی (`ninja:workspace-choose`):** اکانت‌های چندورک‌اسپیسی بعد از TOTP روی
+  `auth.openai.com/workspace` («Choose a workspace») می‌ایستند؛ auto-login قبلاً با blocker ناشناس در
+  chat-ready شکست می‌خورد. پچ جدید ورودی Personal/عادی را (چندزبانه؛ با fallback فقط وقتی یک گزینهٔ
+  غیر-business واضح باشد) کلیک می‌کند و هرگز business را حدس نمی‌زند؛ در نبود گزینهٔ شخصی blocker
+  `workspace_choice_required` (در `LOGIN_BLOCKERS` + metrics + راهنمای فارسی) گزارش می‌شود.
+- **بازیابی لاگین وقتی `/auth/login` خالی می‌ماند (`ninja:login-modal-fallback`):** صفحهٔ مستقیم
+  `/auth/login` گاهی فقط پوستهٔ خالی برمی‌گرداند؛ auto-login حالا از صفحهٔ اصلی → دکمهٔ «Log in» → مودال
+  ایمیل (selector با placeholder/aria-label) و دکمهٔ دقیق «Continue» استفاده می‌کند.
+- **تصاویر در چت عادی، نه Work:** همان مسیر قبلی «forced Chat» در UI adapter هنگام تولید گزارش شد؛
+  اکانت جدید `project_url` ندارد و ورک‌اسپیس `personal` است.
+- **پیکربندی تست:** `[tool.pytest.ini_options] testpaths=["tests"]` تا pytest هرگز داخل `data/` (پروفایل‌های
+  قفل‌شدهٔ Chrome) را جمع‌آوری نکند.
+- **تم Darkroom (کار هم‌زمان UX):** فونت‌های Public Sans/Big Shoulders/IBM Plex Mono، `darkroom.css` و
+  بازطراحی index/preview نیز در همین درخت بود و همراه این انتشار commit شد.
+
+### شواهد زنده (2026-12-17، اکانت جدید Thomas Plus، پنل 8081)
+
+- اکانت Plus جدید («Thomas Plus») با auto-login (رمز + TOTP) اضافه شد؛ auto-login خودکار:
+  ایمیل → «Continue with password» → رمز → TOTP → **Workspace chooser** → گزینهٔ «H Personal account HCY»
+  انتخاب شد → chat ready → Session saved.
+- پلن: entitlement شخصی guest بود اما Settings نشان داد `Plan | The plan for your current workspace | Plus`
+  و `workspaceId=personal` → پس از رفع regex: `plan=plus`، `plan_status=paid`، `identity_state=verified`،
+  `identity_workspace=personal`، `identity_email` مطابق ایمیل ثبت‌شدهٔ اکانت (ایمیل واقعی در گزارش‌های عمومی درج نمی‌شود).
+- Job زنده `fa5e3772-b26d-40cd-9e30-e44b876e019e` (چت عادی، بدون پروژه): `completed` در ۵۹ ثانیه؛ تصویر
+  ۱۲۵۴×۱۲۵۴ PNG (۸۱۶٬۵۷۶ بایت) ذخیره و مشاهده شد (مثلث سبز روی سفید)؛ `thinking_requested=high`،
+  `thinking_applied=high`، `thinking_verified=1`؛ در لاگ: `Chat/Work switcher: forced Chat (workActive=false…)`.
+- حذف خودکار: Main و DeenRosamond (Free تأییدشده) توسط sweep حذف شدند؛ تاریخچه و تصاویرشان حفظ شد
+  (`completed` 348 و …)؛ «یییی» و «Ninja Hop - Secondary» (Free قدیمی بدون اثبات signed-in / پلن نامشخص)
+  دستی حذف شدند. پس از تأیید Thomas، `accounts_paid=1`، `no_paid_accounts=false` و notice
+  `no_paid_accounts` خودکار acknowledge شد؛ فقط notice «free_accounts_removed» برای مالک باز ماند.
+- base URL و Jobها روی چت عادی `/c/<uuid>` بودند (conversation_id ثبت شد).
+
+### تست‌ها
+
+- `python -m pytest -q` → **۴۵۹ passed، ۲ skipped** (پس از رفع vendor ناقص؛ ۳ تست gateway که به‌خاطر
+  `browser.js` پچ‌شده در بازسازی موقت vendor خطا می‌دادند دوباره سبز شدند). جزئیات در کامیت.
+- `node --test tests/frontend.test.mjs` → **۲۶ passed** (شامل تست جدید بنر اعلان مالک).
+- `ruff`، `node --check`، `preview/build.py` و parity پاک؛ `doctor` طبق انتظار برای workerهای متوقف هشدار
+  marker می‌دهد.
+- **مرتبط با محدودیت‌ها:** `unknown`های قدیمی (۱۰۲) هنوز حل‌نشده‌اند؛ DMS/…؛ soak ۲۴–۴۸ ساعته همچنان
+  انجام نشده؛ C: میزبان در طول کار پر شد و با پاک‌سازی کش‌های موقت (Temp/npm/SoftwareDistribution) به
+  ~۱٫۶GB آزاد رسید.

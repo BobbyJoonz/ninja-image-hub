@@ -232,6 +232,32 @@ python scripts/watch.py --once --panel http://127.0.0.1:8081   --webhook https:/
 - `login_blocker` در `/api/health` شمارنده ندارد (`session_blocker` فقط در وضعیت هر حساب است)؛ بنابراین `watch.py` هشدار جداگانه‌ای برای آن ندارد.
 - payload: `{"text": "...", "alerts": [...], "health": {...}}` — برای Slack/Telegram یک آداپتور کوچک کافی است.
 
+## سیاست پلن: فقط اکانت غیرفری (v0.19.0)
+
+- **قانون:** هیچ Jobی روی اکانت Free/Guest (از جمله اکانتی که قبلاً Plus بوده و الان Free شده) اجرا نمی‌شود.
+  dispatch فقط وقتی انجام می‌شود که پلن **paid** از یک خوانش signed-in تأیید شده باشد؛ در غیر این صورت Job در
+  صف می‌ماند با دلیل `plan_free` یا `plan_unverified`.
+- **تشخیص پلن:** `/login/plan` (entitlement) + صفحهٔ Settings → Account. پلن workspace فعلی در Settings
+  نمایش داده می‌شود؛ ممکن است entitlement شخصی guest بدهد در حالی که Settings برای workspace فعلی Plus نشان دهد
+  — `plans.merge` قوی‌ترین پلن را نگه می‌دارد. خوانش logged-out هرگز ذخیره نمی‌شود (`signed_in`).
+- **حذف خودکار فری‌ها:** sweep هر ~۱۵ ثانیه (`hub/plan_policy.py`) اکانت Free **تأییدشده** (signed_in یا
+  session_expires) را حذف می‌کند: Jobهای queued آن `canceled` می‌شوند (هیچ‌چیز upstream نرفته)، worker متوقف،
+  `auto-login.json` و پوشهٔ worker پاک و ردیف اکانت حذف می‌شود. **Jobهای قبلی و تصاویر گالری حفظ می‌شوند** و در
+  ستون Account جدول Jobs «Deleted account» نمایش داده می‌شود. اگر Jobی در حال اجرا باشد، حذف تا پایان آن
+  به تعویق می‌افتد. حذف دستی «Delete forever» مثل قبل تاریخچهٔ آن اکانت را هم پاک می‌کند.
+- **اعلان مالک:** در جدول `owner_notices` و API ادمین: `GET /api/notices`، `POST /api/notices/{id}/ack`،
+  `POST /api/notices/ack-all`. بنر قرمز `#ownerNotice` بالای همهٔ ویوها نمایش داده می‌شود. حذف خودکار
+  notice `free_accounts_removed` و نبودِ هیچ اکانت paid notice `no_paid_accounts` («هیچ اکانت قابل‌استفاده‌ای
+  نداریم …») می‌سازد؛ با تأیید paid بعدی، `no_paid_accounts` خودکار بسته می‌شود. شمارنده‌ها در `/api/health`:
+  `accounts_paid`، `no_paid_accounts`، `notices_unread`.
+- **ورک‌اسپیس:** auto-login در صفحهٔ «Choose a workspace» گزینهٔ Personal/عادی را انتخاب می‌کند (نه Business)؛
+  در نبود گزینهٔ شخصی، blocker `workspace_choice_required` با راهنمای فارسی در پنل دیده می‌شود. اکانت جدید را
+  بدون `project_url` اضافه کنید تا تصاویر در **چت عادی** ساخته شوند نه Work/پروژه.
+- **اگر `/auth/login` خالی باز شد:** auto-login از صفحهٔ اصلی → «Log in» → مودال ایمیل → «Continue» بازیابی
+  می‌کند. اگر باز هم شکست خورد، از `/accounts/<id>/login` دستی وارد شوید و «Save Session» بزنید.
+- **تست زندهٔ مرجع (2026-12-17):** اکانت Plus با auto-login (ایمیل/رمز/TOTP) روی workspace `personal`
+  وارد شد؛ `plan=plus/paid`، `identity=verified`، Job چت عادی در ۵۹s `completed` با `forced Chat`.
+
 ## اندازه‌گیری ظرفیت واقعی (۱۰ اکانت)
 
 ```bash

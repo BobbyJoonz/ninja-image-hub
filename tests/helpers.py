@@ -29,8 +29,14 @@ def build_hub(
     password=ADMIN_PASSWORD,
     db_url=None,
     vendor=None,
+    plan_gate=False,
 ):
-    """Create an isolated Hub app runtime for one test."""
+    """Create an isolated Hub app runtime for one test.
+
+    ``plan_gate=False`` (legacy tests) treats every account as paid so tests about
+    unrelated behaviour do not need plan snapshots. Tests for the plan gate itself pass
+    ``plan_gate=True`` and use the real ``plans`` classification.
+    """
     monkeypatch.setenv("ADMIN_PASSWORD", password)
     monkeypatch.setenv("APP_SECRET", "a" * 64)
     monkeypatch.setenv("AGENT_API_KEY", AGENT_KEY)
@@ -60,6 +66,15 @@ def build_hub(
         with ctx.config_guard:
             ctx.config_cache[key] = "0"
     ctx.disk_low = False
+    from hub import plans as hub_plans
+
+    if not plan_gate:
+        # Legacy tests: every account counts as paid and nothing is auto-removed. The
+        # real policy is covered explicitly by tests/test_plan_policy.py (plan_gate=True).
+        monkeypatch.setattr(
+            hub_plans, "account_plan_status", lambda account: "paid"
+        )
+        monkeypatch.setattr(hub_plans, "free_confirmed", lambda meta: False)
     return module, ctx
 
 

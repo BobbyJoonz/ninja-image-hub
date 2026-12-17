@@ -4,6 +4,7 @@ The reason must mirror the scheduler's real gates (global pause, low disk, accou
 pause/archive/identity, worker stopped, cooldown, worker starting, capacity) so the
 Jobs table can explain why a job is waiting instead of showing a bare "queued".
 """
+import json
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -314,7 +315,12 @@ def test_minimal_ctx_without_helpers_falls_back_to_unknown():
 def test_minimal_ctx_with_only_account_lookup_is_unknown():
     class Ctx:
         def query_account(self, account_id):
-            return {"id": account_id, "dispatch_enabled": 1, "identity_state": "unknown"}
+            return {
+                "id": account_id,
+                "dispatch_enabled": 1,
+                "identity_state": "unknown",
+                "plan_meta": json.dumps({"plan": "plus", "active": True, "is_free": False, "signed_in": True}),
+            }
 
     # Missing setting/process_state/health_cache: do not invent a "waiting_capacity".
     serialized = jobs_module.serialize_job(Ctx(), _row(), image_rows=[])
@@ -332,7 +338,12 @@ def test_sparse_ctx_with_all_required_helpers_reaches_waiting_capacity():
             return 0
 
         def query_account(self, account_id):
-            return {"id": account_id, "dispatch_enabled": 1, "identity_state": "unknown"}
+            return {
+                "id": account_id,
+                "dispatch_enabled": 1,
+                "identity_state": "unknown",
+                "plan_meta": json.dumps({"plan": "plus", "active": True, "is_free": False, "signed_in": True}),
+            }
 
         def process_state(self, acc):
             return "running"
@@ -352,7 +363,12 @@ def test_missing_process_state_falls_back_to_unknown():
             return 0
 
         def query_account(self, account_id):
-            return {"id": account_id, "dispatch_enabled": 1, "identity_state": "unknown"}
+            return {
+                "id": account_id,
+                "dispatch_enabled": 1,
+                "identity_state": "unknown",
+                "plan_meta": json.dumps({"plan": "plus", "active": True, "is_free": False, "signed_in": True}),
+            }
 
     serialized = jobs_module.serialize_job(Ctx(), row, image_rows=[])
     assert serialized["queue_reason"] == "unknown"

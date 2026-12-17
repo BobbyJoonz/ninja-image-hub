@@ -26,6 +26,7 @@ from . import (
     events,
     system,
     uploads,
+    notices,
 )
 import os
 import threading
@@ -59,6 +60,8 @@ def create_app():
     for name in ("template_info", "save_prompt", "reset_prompt"):
         setattr(ctx, name, partial(getattr(quality_prompt, name), ctx))
     ctx.quality_prompt_template = lambda: quality_prompt.current_template(ctx)
+    for name in ("list_notices", "ack_notice", "ack_all_notices"):
+        setattr(ctx, name, partial(getattr(notices, name), ctx))
     for name in ("now", "query_account"):
         setattr(ctx, name, partial(getattr(database, name), ctx))
     for name in (
@@ -243,6 +246,15 @@ def create_app():
     app.get("/api/control", dependencies=[Depends(ctx.require_admin)])(ctx.get_control)
     app.patch("/api/control", dependencies=[Depends(ctx.csrf_admin)])(
         ctx.update_control
+    )
+    app.get("/api/notices", dependencies=[Depends(ctx.require_admin)])(
+        ctx.list_notices
+    )
+    app.post("/api/notices/ack-all", dependencies=[Depends(ctx.csrf_admin)])(
+        ctx.ack_all_notices
+    )
+    app.post("/api/notices/{notice_id}/ack", dependencies=[Depends(ctx.csrf_admin)])(
+        ctx.ack_notice
     )
     app.get("/api/control/audit", dependencies=[Depends(ctx.require_admin)])(
         ctx.read_control_audit

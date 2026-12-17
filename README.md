@@ -10,7 +10,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Node.js](https://img.shields.io/badge/node-22%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/wal.html)
-[![Tests](https://img.shields.io/badge/tests-437%20passed%20%C2%B7%202%20skipped-2ea043)](#verification)
+[![Tests](https://img.shields.io/badge/tests-459%20passed%20%C2%B7%202%20skipped-2ea043)](#verification)
 [![Accounts](https://img.shields.io/badge/accounts-1%20to%2016-8957e5)](#multi-account-model)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20windows-6e7681)](#quick-start)
@@ -230,7 +230,7 @@ This is the heart of the project: **accounts are isolated execution slots, not r
 | **Live view** | real-time CDP screencast inside the worker: real cursor, click/drag/wheel/typing as trusted input, FPS+latency badges, classic-snapshot fallback; no extra ports, no VNC server |
 | **Quality Loop / Project** | review and repair turns carry the project-aware conversation URL (`/g/<project>/c/<id>`); a bare UUID 404s for project chats, which the v2 gateway patch fixes |
 | **Quality Loop** | optional per-generation review: the generated image goes back to ChatGPT in the same chat, text/numbers are scored strictly and up to N same-chat repairs run only when a literal is wrong; first image kept, no loops, no auto-fail |
-| **Plan awareness** | reads the real plan from ChatGPT's own account API: Plus/Pro/Free, renewal/cancellation dates, days left, will-renew; `GET /api/accounts/<id>/plan`, `Refresh plan` in the dialog, health counters `accounts_free_plan`/`accounts_plan_expiring`, refreshed every 6 h |
+| **Plan awareness** | reads the real plan from ChatGPT's own account API and the signed-in Settings page: Plus/Pro/Free, renewal/cancellation dates, days left, will-renew; `GET /api/accounts/<id>/plan`, `Refresh plan` in the dialog, health counters `accounts_paid`/`accounts_free_plan`/`accounts_plan_expiring`. **Paid-only policy:** only a confirmed paid plan may dispatch; confirmed Free/Guest accounts are removed automatically (queued jobs canceled, history/gallery preserved, "Deleted account" in Jobs) and the owner gets a durable banner notice when no usable account remains. Multi-workspace logins pick the Personal workspace (never Business); images are generated in normal Chat, not Work |
 | **Project (optional)** | a per-account **ChatGPT project URL**: new generation chats open inside that project (e.g. *Ninja Image Hub*) instead of the normal chat list — guarded gateway patch, applied on worker start |
 
 ### Isolation guarantees
@@ -597,7 +597,7 @@ Guardrails:
 ## Verification
 
 ```bash
-python -m pytest -q --cov=hub --cov-fail-under=83   # 437 passed, 2 skipped, coverage gate
+python -m pytest -q --cov=hub --cov-fail-under=83   # 459 passed, 2 skipped, coverage gate
 node --test tests/frontend.test.mjs                 # 9 passed
 node --check frontend/app.js                        # + all modules + preview/demo.js
 node tests/browser_smoke.mjs                        # headless: 8 views, 0 exceptions, artifacts
