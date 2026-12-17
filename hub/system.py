@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 
 from . import effort, uploads
+from .accounts import IDENTITY_BLOCKED_STATES
 from .version import VERSION
 
 
@@ -113,6 +114,14 @@ def health(ctx):
         plan_rows = conn.execute(
             select(ctx.accounts.c.plan_label, ctx.accounts.c.plan_meta)
         ).all()
+        identity_blocked = conn.execute(
+            select(func.count())
+            .select_from(ctx.accounts)
+            .where(
+                ctx.accounts.c.archived_at.is_(None),
+                ctx.accounts.c.identity_state.in_(IDENTITY_BLOCKED_STATES),
+            )
+        ).scalar_one()
     with ctx.proc_guard:
         alive = sum(1 for worker in ctx.processes.values() if worker.poll() is None)
     disk_free = _disk_free_mb(ctx)
@@ -133,6 +142,7 @@ def health(ctx):
         "accounts_free_plan": sum(
             1 for label, _ in plan_rows if str(label or "").lower() in ("free", "guest")
         ),
+        "accounts_identity_blocked": identity_blocked,
         "accounts_plan_expiring": sum(
             1
             for _, meta in plan_rows

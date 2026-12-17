@@ -37,10 +37,15 @@
 - [x] بررسی و کامیت تغییرات در انتظار: پرچم `independent_images`، پچ‌های `ready_image`،
   `single_image_turn`، `reference_output_scope`، تحویل فشرده (compact) و مسیر temp ویندوز
   (`6b09467`).
-- [ ] رفع خرابی فرمت README (literal `\n` در جدول)، به‌روزرسانی `REPORT_FA.md` تا آخرین تغییرات
-  (Quality Loop، Overlay، پچ‌های ورود، multi-image).
-- [ ] راه‌اندازی مجدد پنل و ثبت وضعیت پایه (`/api/health`، اکانت‌ها، صف).
+- [x] رفع خرابی فرمت README (literal `\n` در جدول) — `Quality Loop / Project` و `Quality Loop` دو ردیف جدا.
+- [ ] به‌روزرسانی `REPORT_FA.md` تا آخرین تغییرات (Quality Loop، Overlay، پچ‌های ورود، multi-image، فازهای سخت‌سازی).
+- [x] راه‌اندازی مجدد پنل و ثبت وضعیت پایه (`/api/health`، ۴ حساب، ۹ صف معلق، ۱۱۱ unknown).
 - [ ] `python scripts/seal_manifest.py` و بررسی `--check`.
+
+**نکتهٔ محیطی (ویندوز):** `%TEMP%` روی درایو C: بود و C: پر (۰ بایت آزاد) شد؛ تست‌ها با خطای
+«database or disk is full» شکست خوردند. با `TEMP=D:\AAA\tmp` اجرای کامل سبز شد (۲۷۲ pass, ۱ skip).
+پروژه و داده‌ها روی D: هستند؛ برای تست/Python روی C: پر، `TEMP/TMP` را به D: بده یا C: را خالی کن
+(Chrome profile و کش‌ها بزرگ‌ترین مصرف‌کننده‌ها بودند).
 
 **خروج:** درخت تمیز، تست سبز، پنل بالا، مستندات سازگار.
 
@@ -50,18 +55,23 @@
 
 **هدف:** «لاگین با حساب اشتباه» باید **جلوگیری** شود، نه فقط گزارش.
 
-- وضعیت‌های `mismatch` / `workspace_changed` باید dispatch را برای آن حساب **متوقف** کنند
-  (مثل `dispatch_enabled=0`)، با دلیل قابل‌مشاهده در UI و شمارندهٔ سلامت؛ Job در صف می‌ماند.
-- `verified` فقط وقتی معنی دارد که **هویت موردانتظار** (ایمیل auto-login یا برچسب ایمیل) وجود
+- [x] وضعیت‌های `mismatch` / `workspace_changed` dispatch را برای آن حساب **متوقف** می‌کنند
+  (مثل `dispatch_enabled=0`، Job در صف می‌ماند)؛ شمارندهٔ `accounts_identity_blocked` در
+  `/api/health` و توقف `_wake_for_queue` هم اضافه شد.
+- [x] `verified` فقط وقتی معنی دارد که **هویت موردانتظار** (ایمیل auto-login یا برچسب ایمیل) وجود
   داشته باشد و با حساب واردشده بخواند؛ در غیر این صورت `unknown`.
-- پس از هر **auto-login میان‌اجرا** (تغییر session به `connected`)، هویت دوباره خوانده و ثبت شود.
-- جلوگیری از اکانت تکراری: نام یکسان، `email_label` یکسان، و ایمیل auto-login یکسان بین دو حساب
+- [x] پس از **auto-login میان‌اجرا** (تغییر session به `connected`)، هویت در پس‌زمینه دوباره
+  خوانده و ثبت می‌شود (بدون بلاک‌کردن tick).
+- [x] جلوگیری از اکانت تکراری: نام یکسان، `email_label` یکسان، و ایمیل auto-login یکسان بین دو حساب
   → `409` با پیام واضح (در add/edit/auto-login).
-- اعتبارسنجی سخت `project_url`: فقط `https://chatgpt.com/g/...` بدون query/fragment/userinfo.
-- حذف منطق تکراری تشخیص هویت (`accounts.py` و `workers.py`).
-- پاک‌شدن `overlay_originals/<job>/` هنگام purge حساب.
+- [x] اعتبارسنجی سخت `project_url`: فقط `https://chatgpt.com/g/g-p-.../project` بدون query/fragment/userinfo/port.
+- [x] حذف منطق تکراری تشخیص هویت (`accounts.py` و `workers.py` — حالا `workers.py` به `accounts.py` واگذار می‌کند).
+- [x] پاک‌شدن `overlay_originals/<job>/` هنگام purge حساب.
 
 **خروج:** تست‌های منفی برای هر بند؛ Job با هویت ناسازگار اصلاً dispatch نمی‌شود.
+**شاهد:** `tests/test_account_integrity.py` (۴۴ تست) — همه سبز؛ full suite ۲۷۲ passed / ۱ skipped.
+
+> نکتهٔ تست قدیمی: `tests/test_delivery.py` در هر فراخوانی حساب هم‌نام می‌ساخت؛ حالا نام یکتا می‌سازد.
 
 ---
 
@@ -161,11 +171,80 @@
 
 | فاز | وضعیت | یادداشت |
 |---|---|---|
-| P0 | در جریان | commit پایه انجام شد؛ README/REPORT/پنل باقی‌مانده |
-| P1 | در جریان (موازی) | گیت هویت + یکپارچگی حساب |
-| P2 | در انتظار | وابسته به P1 |
-| P3 | در جریان (موازی) | پاک‌سازی overlay + مستندات |
-| P4 | در انتظار | شبیه‌سازی blocker/انقضا |
-| P5 | در جریان (موازی) | doctor + ممیزی launch/crash |
-| P6 | در انتظار | ویندوز ACL/DPAPI |
+| P0 | تقریباً کامل | baseline commit (`6b09467`)؛ README رفع شد؛ پنل بالا؛ REPORT و seal مانده |
+| P1 | ✅ کامل (موج ۱) | گیت هویت، verified مشروط، رفرش پس از auto-login، یکتایی، project URL سخت، purge overlay؛ ۴۴ تست |
+| P2 | آمادهٔ موج ۲ | یافته‌های ممیزی زیر مبنای آن است |
+| P3 | در جریان | overlay cleanup در maintenance/purge انجام شد؛ اصلاح `refine_no_stale`، reference scope و digest نامعلوم در موج ۲ |
+| P4 | در انتظار | شبیه‌سازی blocker/انقضا؛ TOTP segment در iframe از ممیزی |
+| P5 | بخش ۱ انجام شد | doctor خواندن DB زنده؛ طبقه‌بندی launch/crash و reclaim در موج ۲ |
+| P6 | در انتظار | ویندوز ACL/DPAPI، redaction، env فرزندان مرورگر |
 | P7 | در انتظار | soak و انتشار |
+
+---
+
+## یافته‌های ممیزی موج ۱ (ورودی موج ۲)
+
+ممیزی دشمنانهٔ خط تولید تصویر (بدون تغییر کد) و ممیزی UX فرانت:
+
+### خط تولید / دروازه (P1)
+1. **افت کیفیت بعد از خطای نامعلوم:** در `_apply_quality_gate` هر خطای بازسازی (timeout/۵۰۰
+   نامعلوم) به «بازسازی ناموفق» ترجمه و بعد به Image Edit می‌رود → اگر درخواست اول به ChatGPT
+   رسیده باشد، دو تولید. باید فقط برای شکست قطعی pre-send/`generation_failed` به edit برویم؛
+   timeout/ریسرچ نامعلوم → `unknown`/`refine_unknown` و نگه‌داشتن تصویر اول.
+2. **پچ `refine_no_stale` بی‌اثر در چت reuse:** `newImageId` قبلاً از آخرین کانتینر موجود پر
+   می‌شود و بلوک `else if (context.reuseChat)` هرگز اجرا نمی‌شود؛ باید در reuse با نبود ID جدید
+   `newImageId=null` شود تا خطای `no_new_image` واقعاً بیاید.
+3. **`reference_output_scope` با متن چندنودی:** مقایسهٔ تک‌نودی با هدر ۷۲ کاراکتری (شامل خط
+   aspect) در متن‌های شکسته/markdown/emoji شکست می‌خورد → موفقیت غیرفعال و تایم‌اوت `unknown`.
+4. **هش نامعلوم پذیرفته می‌شود:** `_same_image_bytes` وقتی fetch ممکن نیست `None` برمی‌گرداند و
+   کد `None` را قبول می‌کند؛ باید نامعلوم = رد، و URLهای یکسان هم رد شوند.
+5. **رقابت DELETE با dispatch:** حذف Job صف‌شده خارج از قفل وضعیت را می‌خواند و در لحظهٔ dispatch
+   ممکن است «لغو شد» گزارش کند ولی Job اجرا شود. باید خواندن/بررسی/به‌روزرسانی داخل قفل و با
+   rowcount باشد.
+
+### خط تولید / دروازه (P2)
+6. **شکست نوشتن وضعیت نهایی:** Job در `running` گیر می‌کند؛ reaper زمان اجرا ندارد و
+   `saved_count` در مسیر عادی ست نمی‌شود.
+7. **Overlay خرابِ خاموش:** اگر دانلود یا رندر متن شکست بخورد، Job با تصویر بدون متن `completed`
+   می‌شود. باید خطا ثبت و Job partial/failed شود.
+8. **`queue_full` با 429:** به‌جای requeue، cooldown ۳۰ دقیقه‌ای provider می‌خورد.
+9. **Quality gate بی‌صدا رد می‌شود** وقتی `conversation_url/id` نبود؛ و `independent_images` قبل از
+   gate return می‌کند.
+10. **TOTP سگمنتی داخل iframe:** `ninjaFindCodeField` فقط تک‌فیلد را پوشش می‌دهد و دکمهٔ submit
+    main-frame است.
+11. **عبارت «Image generation failed» در پرامپت کاربر** می‌تواند false positive بدهد (fallback به
+    body tail)؛ و `image_generation_failed` در `errors_total` gateway نیست.
+12. **`collectHubGallery` بدون scrollIntoView** کلیک می‌کند؛ و `first.url` ممکن است `download.url()` باشد.
+13. **پچ‌های fail-open بی‌صدا** و doctor فقط marker `fast-prompt-insert` و render cap را می‌بیند
+    (keys برای refine/ready/single/totp در `PATCH_MARKERS` نیست).
+14. **تست‌های اطمینان کاذب:** تست‌های فعلی رشته‌ای‌اند/مocked؛ تست واقعی روی worker پچ‌شده برای
+    refine/single/totp/password v7 وجود ندارد.
+15. **ورود متغیرهای حساس به فرزندان مرورگر** (Chrome env شامل `API_KEY`/`CHATGPT_PASSWORD`) و
+    لاگ `frame.url()` خام در `totp_all_frames` (ممکن است کوئری auth داشته باشد).
+- همچنین: رقابت `resolve_job` (شرط `resolved_at IS NULL` ندارد)، کیفیت + overlay (پرامپت no-text به
+  reviewer داده می‌شود)، ready-image fast path پیش از انتظار Stop و انتخاب A/B برمی‌گردد.
+
+### فرانت‌اند / UX (P2)
+- **دلیل صف نامشخص:** Job در صف فقط «queued» نشان می‌دهد؛ ۹ Job زنده پشت دو حساب paused/stopped
+  مانده‌اند. باید `queue_reason` سروری و چیپ دلیل (stopped/paused/cooldown/identity-blocked/
+  waiting worker/disk) نمایش داده شود.
+- **حساب blocked شبیه blocked نیست:** با `identity_state=mismatch` هنوز «dispatching» است؛
+  ایمیل موردانتظار vs تشخیص‌داده‌شده و workspace قبلی/فعلی نمایش داده نمی‌شود؛ دکمهٔ confirm
+  همیشه فعال است (باید فقط با هویت تشخیص‌داده‌شده فعال باشد). `dispatch_paused` عدد ۰/۱ است و
+  چک `=== false` کار نمی‌کند.
+- **`unknown` همیشه «not checked yet»** حتی وقتی e-mail/time ثبت شده؛ باید پیام «ایمیل موردانتظار
+  تنظیم نشده» یا «هویت تشخیص داده نشد» نشان دهد.
+- **فرم افزودن/ویرایش:** خطاهای 409/422 فقط toast گذرا هستند (۸ ثانیه)؛ دکمه غیرفعال نمی‌شود و
+  خطای فیلد فیلد مشخص نمی‌شود؛ رقابت double-submit (بدون unique در DB)؛ `novalidate` خطای آرایهٔ
+  422 را خام نشان می‌دهد.
+- **Auto-login:** ذخیرهٔ رمز بدون پرکردن TOTP، TOTP ذخیره‌شده را پاک می‌کند؛ `has_totp`/ایمیل
+  ذخیره‌شده نمایش داده نمی‌شود؛ هشدار فایل خراب دیده نمی‌شود.
+- **رفرش هویت پس از Start دستی** انجام نمی‌شود و دیالوگ‌ها stale می‌مانند؛ Restart با sleep ثابت
+  ۱٫۲s.
+- **خطاهای رفرش:** `Promise.all` با یک endpoint خراب کل رفرش را متوقف می‌کند؛ در ۴۰۱ دیالوگ‌ها
+  بسته نمی‌شوند.
+- **Archive/Restore/Purge:** با Job فعال ۴۰۹؛ بعد از archive حساب ناپدید می‌شود؛ toast حذف Job
+  صف‌شده اشتباه است؛ پیام purge نادیده گرفته می‌شود.
+- **جدول Jobها** به ۱۰۰ مورد آخر محدود است در حالی که ۶۰۰ Job وجود دارد (بدون صفحه‌بندی/راهنمای
+  بیشتر).
+

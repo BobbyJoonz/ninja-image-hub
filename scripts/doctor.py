@@ -274,7 +274,7 @@ def _free_port(start):
     return None
 
 
-def check_memory():
+def check_memory(data=None):
     try:
         import psutil
     except ImportError:
@@ -284,14 +284,16 @@ def check_memory():
     total_gb = memory.total / (1024**3)
     available_gb = memory.available / (1024**3)
     record("ok", "memory", f"{total_gb:.1f} GB total, {available_gb:.1f} GB available")
-    wanted = int(os.getenv("MAX_RUNNING_ACCOUNTS", "2") or 2)
-    need_gb = wanted * 1.3
-    if available_gb < need_gb:
+    budget = live_ram_settings(data)
+    wanted = budget["max_running_accounts"]
+    guard_mb = budget["min_free_memory_mb"]
+    warning = ram_budget_warning(memory.available // (1024 * 1024), wanted, guard_mb)
+    if warning:
         record(
             "warn",
             "ram budget",
-            f"max_running_accounts={wanted} needs ~{need_gb:.1f} GB, {available_gb:.1f} GB available",
-            "lower max_running_accounts, lower idle_worker_shutdown_minutes, or add RAM",
+            warning,
+            "lower max_running_accounts (or idle_worker_shutdown_minutes), or add RAM",
         )
     else:
         record("ok", "ram budget", f"{wanted} live workers fit in {available_gb:.1f} GB")
@@ -367,6 +369,60 @@ def _control_setting(data_dir, key):
     except sqlite3.Error:
         return None
     return row[0] if row else None
+
+
+# (env name, default, minimum, maximum) — mirrors hub/control.py's control schema.
+RAM_SETTING_SPECS = {
+    "max_running_accounts": ("MAX_RUNNING_ACCOUNTS", 2, 1, 16),
+    "min_free_memory_mb": ("MIN_FREE_MEMORY_MB", 600, 0, 65536),
+}
+
+
+def _parse_int(raw):
+    """Parse an integer setting, returning None for blanks or non-numeric values."""
+    try:
+        return int(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def live_ram_settings(data_dir, env=None):
+    """Resolve RAM limits from live SQLite control_settings, then env, then defaults.
+
+    The database wins because the panel edits those values at runtime; ``.env`` only seeds
+    a fresh database. Values are clamped like the server's own schema bounds.
+    """
+    env = os.environ if env is None else env
+    resolved = {}
+    for key, (env_name, default, minimum, maximum) in RAM_SETTING_SPECS.items():
+        database_value = _control_setting(data_dir, key) if data_dir else None
+        value = _parse_int(database_value)
+        if value is not None:
+            resolved[key] = max(minimum, min(maximum, value))
+            resolved[key + "_source"] = "database"
+            continue
+        value = _parse_int(env.get(env_name))
+        if value is not None:
+            resolved[key] = max(minimum, min(maximum, value))
+            resolved[key + "_source"] = "env"
+        else:
+            resolved[key] = default
+            resolved[key + "_source"] = "default"
+    return resolved
+
+
+def ram_budget_warning(available_mb, wanted, min_free_mb):
+    """Pure RAM-budget decision: warning detail when the live config does not fit."""
+    available_gb = available_mb / 1024
+    need_gb = wanted * 1.3  # ~1.3 GB per live Node + Chrome worker
+    problems = []
+    if available_gb < need_gb:
+        problems.append(f"max_running_accounts={wanted} needs ~{need_gb:.1f} GB")
+    if min_free_mb and available_mb < min_free_mb:
+        problems.append(f"min_free_memory_mb={min_free_mb} blocks new browsers")
+    if not problems:
+        return None
+    return f"{'; '.join(problems)}, {available_gb:.1f} GB available"
 
 
 def _running_gateway_envs():
@@ -527,7 +583,7 @@ def main():
     check_mime()
     data = check_data_dir()
     check_database(data)
-    check_memory()
+    check_memory(data)
     check_gateway()
     check_worker_patches(data)
     check_linux_host()

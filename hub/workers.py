@@ -3,6 +3,8 @@ import httpx
 from . import plans
 import psutil
 
+from .accounts import _expected_identity_email, _identity_state
+
 from .worker_process import (  # re-exported: one import surface for the runtime/tests
     WORKER_ENV_ALLOWLIST,
     _identity_after_start,
@@ -165,30 +167,20 @@ def settings_plan(ctx, acc):
 
 def expected_identity(ctx, acc):
     """Who should be signed in: auto-login e-mail, else a real e-mail label."""
-    try:
-        creds = _read_auto_login(ctx, acc["id"]) or {}
-    except Exception:
-        creds = {}
-    email = (creds.get("email") or "").strip()
-    if not email:
-        label = (acc.get("email_label") or "").strip()
-        if "@" in label:
-            email = label
-    return {"email": email}
+    return {"email": _expected_identity_email(ctx, acc)}
 
 
 def identity_state_for(ctx, acc, detected_email, detected_workspace):
-    """Compare the browser's identity with what this account is supposed to be."""
-    expected = expected_identity(ctx, acc)
-    email = (detected_email or "").strip()
-    if not email:
-        return "unknown"
-    if expected["email"] and expected["email"].lower() != email.lower():
-        return "mismatch"
-    previous = (acc.get("identity_workspace") or "").strip()
-    if previous and detected_workspace and previous != detected_workspace:
-        return "workspace_changed"
-    return "verified"
+    """Compare the browser's identity with what this account is supposed to be.
+
+    Single implementation shared with accounts.save_detected_plan: matching logic,
+    confirmation and the "no expected e-mail => unknown" rule live in accounts.py.
+    """
+    account = dict(acc)
+    account["_expected_email"] = _expected_identity_email(ctx, account)
+    return _identity_state(
+        account, {"email": detected_email, "workspace": detected_workspace}
+    )
 
 
 def plan_snapshot(ctx, acc):

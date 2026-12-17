@@ -21,6 +21,7 @@ MAX_RESTART_ATTEMPTS = 8
 # explicit "generation failed" turn means the provider itself reported no image. These are
 # terminal failures, not upstream-uncertain outcomes. Anything else (timeout, server_error,
 from .execution import execute_job
+from .accounts import IDENTITY_BLOCKED_STATES
 from .gateway_errors import (
     CERTAIN_GATEWAY_FAILURE_KINDS,
     gateway_failure_text,
@@ -99,11 +100,83 @@ def _refresh_plans(ctx):
     return refreshed
 
 
+SESSION_PROBE_WAIT_SEC = 0.3
+
+
+def _apply_session_states(ctx, sessions):
+    """Record observed session states; schedule identity re-verification when connected.
+
+    A transition from a non-connected state to "connected" is a mid-run auto-login. The
+    first observation of "connected" is treated the same way: a tick can miss the brief
+    unverified window, and re-reading identity once after a worker comes online is cheap
+    insurance against a wrong-account sign-in.
+    """
+    if not sessions:
+        return []
+    states = getattr(ctx, "session_states", None)
+    if states is None:
+        states = {}
+        ctx.session_states = states
+    previous = {aid: states.get(aid) for aid in sessions}
+    states.update(sessions)
+    refreshed = []
+    for aid, state in sessions.items():
+        if state == "connected" and previous.get(aid) != "connected":
+            refreshed.append(aid)
+            _schedule_identity_refresh(ctx, aid)
+    return refreshed
+
+
+def _track_session_states(ctx, targets):
+    """Read worker session states for auto-login detection without stalling the tick.
+
+    The /metrics probe is local and normally instant, so a fast result updates the state
+    cache and schedules any identity refresh before this function returns. An unresponsive
+    gateway must never delay dispatch, so after a short wait the probe continues on its
+    daemon thread and records the transition there.
+    """
+    if not targets or getattr(ctx, "session_probe_active", False):
+        return
+    ctx.session_probe_active = True
+    accounts = [dict(acc) for acc in targets]
+    done = threading.Event()
+
+    def probe(acc):
+        try:
+            info = ctx.session_snapshot(acc)
+        except Exception:
+            info = None
+        state = info.get("state") if isinstance(info, dict) else None
+        return acc["id"], state or "unknown"
+
+    def run():
+        try:
+            sessions = {}
+            try:
+                for aid, state in ctx.health_pool.map(probe, accounts, timeout=6):
+                    sessions[aid] = state
+            except Exception:
+                pass
+            _apply_session_states(ctx, sessions)
+        finally:
+            ctx.session_probe_active = False
+            done.set()
+
+    try:
+        threading.Thread(target=run, daemon=True, name="session-probe").start()
+    except RuntimeError:
+        ctx.session_probe_active = False
+        return
+    done.wait(SESSION_PROBE_WAIT_SEC)
+
+
 def _refresh_health(ctx):
     """Probe every live worker OUTSIDE the queue lock, in parallel.
 
     Sequential 0.6 s probes added up to multi-second stalls with many accounts; a small
-    pool keeps the snapshot fresh for a 10-account box.
+    pool keeps the snapshot fresh for a 10-account box. Session state is followed off the
+    critical path so a mid-run auto-login (session flipping to "connected") can trigger a
+    background identity re-verification without blocking this tick.
     """
     with ctx.engine.connect() as conn:
         rows = [dict(r) for r in conn.execute(select(ctx.accounts)).mappings()]
@@ -133,6 +206,44 @@ def _refresh_health(ctx):
             pass
     with ctx.queue_guard:
         ctx.health_cache = snapshot
+    _track_session_states(ctx, [acc for acc in targets if snapshot.get(acc["id"])])
+
+
+def _refresh_identity_now(ctx, account_id):
+    """Read and record plan/identity for a running worker; never raises for the caller."""
+    try:
+        account = ctx.query_account(account_id)
+        if not account or account.get("archived_at"):
+            return False
+        if ctx.process_state(account) != "running":
+            return False
+        plan = ctx.plan_snapshot(account)
+        if not plan:
+            return False
+        ctx.save_detected_plan(account_id, plan)
+        return True
+    except Exception:
+        return False
+
+
+def _schedule_identity_refresh(ctx, account_id):
+    """Re-verify identity after a mid-run auto-login without blocking the scheduler tick.
+
+    The gateway signs in with the stored auto-login credentials when the session expires;
+    the scheduler only sees the session flip to "connected". Reading plan/identity touches
+    the settings page upstream, so it runs on a daemon thread and re-checks that the worker
+    is still running before making any request.
+    """
+
+    def run():
+        _refresh_identity_now(ctx, account_id)
+
+    try:
+        threading.Thread(
+            target=run, daemon=True, name="identity-refresh"
+        ).start()
+    except RuntimeError:
+        pass
 
 
 def _supervise_workers(ctx):
@@ -218,6 +329,10 @@ def _wake_for_queue(ctx):
         acc = accounts.get(aid)
         if not acc or acc["archived_at"] or not acc.get("dispatch_enabled", 1):
             continue
+        if acc.get("identity_state") in IDENTITY_BLOCKED_STATES:
+            # A mismatch/workspace change blocks dispatch like dispatch_enabled=0:
+            # do not spend a browser start on work that cannot be sent yet.
+            continue
         if aid in ctx.suppressed_workers and aid not in ctx.idle_stopped:
             continue
         if ctx.wake_worker_async(acc):
@@ -301,6 +416,11 @@ def _dispatch_available(ctx):
                 except ValueError:
                     continue
             if not acc.get("dispatch_enabled", 1):
+                continue
+            if acc.get("identity_state") in IDENTITY_BLOCKED_STATES:
+                # Identity mismatch/workspace change is a hard dispatch gate (same effect as
+                # dispatch_enabled=0): queued jobs wait until the account is re-verified or
+                # confirmed. "unknown" is deliberately NOT gated - there is no mismatch proof.
                 continue
             if not ctx.health_cache.get(aid):
                 continue

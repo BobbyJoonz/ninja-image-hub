@@ -23,7 +23,9 @@ def png(color="#278c76"):
 
 def saved_job(client, ctx, headers, count=2):
     account = client.post(
-        "/api/accounts", json={"name": "Delivery test"}, headers=headers
+        "/api/accounts",
+        json={"name": f"Delivery test {uuid.uuid4().hex[:6]}"},
+        headers=headers,
     ).json()
     jid = client.post(
         "/api/generate",

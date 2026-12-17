@@ -5,13 +5,15 @@ import secrets
 import shutil
 import threading
 import uuid
+from urllib.parse import urlsplit
 from fastapi import HTTPException
-from sqlalchemy import update
 from sqlalchemy import func, select, update
 from .schemas import AccountBody, AccountUpdate, AutoLoginBody, ConfirmRemove
 
 
 AUTO_LOGIN_FILENAME = "auto-login.json"
+PROJECT_PATH_PATTERN = re.compile(r"^/g/g-p-[A-Za-z0-9][A-Za-z0-9._-]*/project/?$")
+IDENTITY_BLOCKED_STATES = ("mismatch", "workspace_changed")
 
 
 def _auto_login_path(ctx, account_id):
@@ -77,6 +79,7 @@ def set_auto_login(ctx, account_id, body: AutoLoginBody):
         raise HTTPException(
             422, "Invalid TOTP secret (base32, 16-64 characters, optional spaces)."
         )
+    _ensure_unique_auto_login_email(ctx, account_id, email)
     folder = ctx.DATA / "accounts" / account_id
     folder.mkdir(parents=True, exist_ok=True)
     path = _auto_login_path(ctx, account_id)
@@ -149,21 +152,40 @@ def list_accounts(ctx, include_archived: bool = True):
 
 
 def _clean_project_url(value):
-    """Validate the optional per-account ChatGPT project URL (empty = normal chat list)."""
+    """Validate the optional per-account ChatGPT project URL (empty = normal chat list).
+
+    Only a plain https://chatgpt.com/g/g-p-.../project URL is accepted: no credentials,
+    port, query string or fragment. This keeps a pasted tracking/redirect URL from
+    pointing the worker at another host.
+    """
     url = (value or "").strip()
     if not url:
         return ""
+    message = (
+        "Project URL must be exactly https://chatgpt.com/g/g-p-.../project "
+        "(https, host chatgpt.com, no user info, port, query or fragment). "
+        "Open the project in ChatGPT and copy the address bar."
+    )
+    if len(url) > 500 or any(ch.isspace() for ch in url) or "\\" in url:
+        raise HTTPException(422, message)
+    if "?" in url or "#" in url:
+        raise HTTPException(422, message)
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise HTTPException(422, message)
     if (
-        len(url) > 500
-        or any(ch.isspace() for ch in url)
-        or not url.startswith("https://chatgpt.com/")
-        or "/g/" not in url
+        parts.scheme != "https"
+        or parts.hostname != "chatgpt.com"
+        or parts.username is not None
+        or parts.password is not None
+        or port is not None
+        or parts.query
+        or parts.fragment
+        or not PROJECT_PATH_PATTERN.fullmatch(parts.path)
     ):
-        raise HTTPException(
-            422,
-            "Project URL must look like https://chatgpt.com/g/g-p-.../project "
-            "(open the project in ChatGPT and copy the address bar).",
-        )
+        raise HTTPException(422, message)
     return url
 
 
@@ -181,25 +203,92 @@ def _expected_identity_email(ctx, acc):
     return email
 
 
+def _claimed_emails(ctx, acc):
+    """Every e-mail address this account already claims (auto-login and e-mail label)."""
+    emails = set()
+    expected = _expected_identity_email(ctx, acc)
+    if expected:
+        emails.add(expected.casefold())
+    label = (acc.get("email_label") or "").strip()
+    if "@" in label:
+        emails.add(label.casefold())
+    return emails
+
+
+def _accounts_snapshot(ctx):
+    with ctx.engine.connect() as c:
+        return [dict(r) for r in c.execute(select(ctx.accounts)).mappings()]
+
+
+def _ensure_unique_account_fields(ctx, name, email_label, exclude_id=None):
+    """Reject duplicate names/e-mail labels (including archived accounts) with 409."""
+    name_key = name.strip().casefold()
+    label = email_label.strip()
+    label_key = label.casefold()
+    for other in _accounts_snapshot(ctx):
+        if exclude_id and other["id"] == exclude_id:
+            continue
+        if (other.get("name") or "").strip().casefold() == name_key:
+            raise HTTPException(
+                409,
+                f"Duplicate account name: {name.strip()!r} is already used by another account.",
+            )
+        if not label_key:
+            continue
+        if (other.get("email_label") or "").strip().casefold() == label_key:
+            raise HTTPException(
+                409,
+                f"Duplicate e-mail label: {label!r} is already used by another account.",
+            )
+        if label_key in _claimed_emails(ctx, other):
+            raise HTTPException(
+                409,
+                f"Duplicate e-mail: {label!r} is already used by another account.",
+            )
+
+
+def _ensure_unique_auto_login_email(ctx, account_id, email):
+    """A second account must not save auto-login for an e-mail another account claims."""
+    wanted = email.strip().casefold()
+    for other in _accounts_snapshot(ctx):
+        if other["id"] == account_id:
+            continue
+        if wanted in _claimed_emails(ctx, other):
+            raise HTTPException(
+                409,
+                f"Duplicate auto-login e-mail: {email.strip()!r} is already used by another account.",
+            )
+
+
 def _identity_state(acc, identity):
+    """Compare the browser's identity with what this account is supposed to be.
+
+    "verified" only means something when an expected e-mail is known (auto-login address
+    or an e-mail label). Without one there is nothing to compare, so the state falls back
+    to "unknown" (an operator-confirmed identity stays "confirmed", and a workspace change
+    is still reported as "workspace_changed" so it keeps blocking dispatch).
+    """
     email = (identity.get("email") or "").strip()
     workspace = (identity.get("workspace") or "").strip()
     if not email:
         return "unknown"
-    expected = acc.get("identity_expected_email") or ""
+    expected = (acc.get("identity_expected_email") or "").strip()
     if not expected:
-        auto = (acc.get("_expected_email") or "").strip()
-        expected = auto
-        if not expected:
-            label = (acc.get("email_label") or "").strip()
-            expected = label if "@" in label else ""
+        expected = (acc.get("_expected_email") or "").strip()
+    if not expected:
+        label = (acc.get("email_label") or "").strip()
+        expected = label if "@" in label else ""
     if expected and expected.lower() != email.lower():
         return "mismatch"
     previous_ws = (acc.get("identity_workspace") or "").strip()
     if previous_ws and workspace and previous_ws != workspace:
         return "workspace_changed"
-    if acc.get("identity_state") == "confirmed" and email == (acc.get("identity_email") or ""):
+    if acc.get("identity_state") == "confirmed" and email == (
+        acc.get("identity_email") or ""
+    ):
         return "confirmed"
+    if not expected:
+        return "unknown"
     return "verified"
 
 
@@ -273,11 +362,17 @@ def mark_identity_verified(ctx, account_id):
 
 
 def add_account(ctx, body: AccountBody):
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "Account name required.")
+    email_label = body.email_label.strip()
+    project_url = _clean_project_url(body.project_url)
+    _ensure_unique_account_fields(ctx, name, email_label)
     aid = str(uuid.uuid4())
     acc = {
         "id": aid,
-        "name": body.name.strip(),
-        "email_label": body.email_label.strip(),
+        "name": name,
+        "email_label": email_label,
         "port": ctx.allocate_port(),
         "api_secret": secrets.token_urlsafe(38),
         "autostart": int(body.autostart),
@@ -289,10 +384,8 @@ def add_account(ctx, body: AccountBody):
         "parallel_limit": body.parallel_limit,
         "cooldown_until": None,
         "dispatch_enabled": 1,
-        "project_url": _clean_project_url(body.project_url),
+        "project_url": project_url,
     }
-    if not acc["name"]:
-        raise HTTPException(422, "Account name required.")
     with ctx.engine.begin() as c:
         c.execute(ctx.accounts.insert().values(**acc))
     (ctx.DATA / "accounts" / aid).mkdir(parents=True, exist_ok=True)
@@ -307,18 +400,24 @@ def edit_account(ctx, account_id: str, body: AccountUpdate):
         raise HTTPException(404, "Account not found.")
     if acc["archived_at"]:
         raise HTTPException(409, "Restore the account before editing.")
-    if not body.name.strip():
+    name = body.name.strip()
+    if not name:
         raise HTTPException(422, "Account name required.")
+    email_label = body.email_label.strip()
+    project_url = _clean_project_url(body.project_url)
+    _ensure_unique_account_fields(
+        ctx, name, email_label, exclude_id=account_id
+    )
     with ctx.engine.begin() as c:
         c.execute(
             update(ctx.accounts)
             .where(ctx.accounts.c.id == account_id)
             .values(
-                name=body.name.strip(),
-                email_label=body.email_label.strip(),
+                name=name,
+                email_label=email_label,
                 autostart=int(body.autostart),
                 parallel_limit=body.parallel_limit,
-                project_url=_clean_project_url(body.project_url),
+                project_url=project_url,
             )
         )
     return ctx.safe_account(ctx.query_account(account_id))
@@ -460,6 +559,12 @@ def permanently_remove_account(ctx, account_id: str, body: ConfirmRemove):
     if str(uuid.UUID(account_id)) != account_id:
         raise HTTPException(422, "Invalid account ID.")
     with ctx.engine.connect() as c:
+        job_ids = [
+            r[0]
+            for r in c.execute(
+                select(ctx.jobs.c.id).where(ctx.jobs.c.account_id == account_id)
+            )
+        ]
         images = [
             r[0]
             for r in c.execute(
@@ -503,6 +608,20 @@ def permanently_remove_account(ctx, account_id: str, body: ConfirmRemove):
             (ctx.DATA / "gallery" / filename).unlink(missing_ok=True)
     for upload_id in set(uploads):
         ctx.release_upload(upload_id)
+    overlay_root = ctx.DATA / "overlay_originals"
+    for job_id in job_ids:
+        # Job ids are server-generated UUIDs; only a plain path segment may be removed.
+        if (
+            not job_id
+            or job_id in (".", "..")
+            or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", job_id)
+        ):
+            continue
+        target = overlay_root / job_id
+        if target.is_symlink() or target.is_file():
+            target.unlink(missing_ok=True)
+        elif target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
     worker_dir = ctx.DATA / "accounts" / account_id
     if worker_dir.exists():
         shutil.rmtree(worker_dir)

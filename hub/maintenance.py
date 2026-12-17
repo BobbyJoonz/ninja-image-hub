@@ -3,8 +3,10 @@
 Hard rules (see AGENTS.md):
 
 * Originals (``data/gallery``), account sessions (``gateway/auth``), the database and the
-  control audit are **never** pruned. Only derived, regenerable data is: WebP previews,
-  temporary export ZIPs, interrupted ``.incoming-*`` spool files and worker logs.
+  control audit are **never** pruned. Only regenerable/temporary data is: WebP previews,
+  temporary export ZIPs, interrupted ``.incoming-*`` spool files and worker logs. The raw
+  model copies under ``overlay_originals/`` are not gallery originals; they are pruned only
+  after their job reaches a terminal state and the retention window has passed.
 * Runs at most once per hour from the scheduler thread, and records counts in the audit
   log when it actually removes something (no paths, prompts or credentials).
 * A low disk sets ``ctx.disk_low``; the dispatcher then stops taking new work so a full
@@ -17,7 +19,13 @@ import time
 
 MAINTENANCE_INTERVAL_SEC = 3600
 INCOMING_MAX_AGE_SEC = 3600
+# Fallback window for terminal overlay copies when export_retention_hours is disabled;
+# otherwise the live export retention window is reused.
+OVERLAY_RETENTION_HOURS = 24
 LOG_BACKUP_SUFFIX = ".1"
+# States after which no more overlay originals can be written. ``unknown`` is deliberately
+# absent: it is still unresolved and kept for reconciliation/operator review.
+TERMINAL_JOB_STATUSES = ("completed", "partial", "failed", "canceled", "rate_limited")
 
 
 def _older_than(path, cutoff):
@@ -87,6 +95,64 @@ def _rotate_worker_logs(ctx, max_mb):
     return rotated
 
 
+def _terminal_job_ids(ctx):
+    """IDs of jobs in a terminal state. Any read failure keeps every overlay file."""
+    from sqlalchemy import select
+
+    try:
+        with ctx.engine.connect() as conn:
+            rows = conn.execute(
+                select(ctx.jobs.c.id).where(ctx.jobs.c.status.in_(TERMINAL_JOB_STATUSES))
+            )
+            return {row[0] for row in rows}
+    except Exception:  # noqa: BLE001 - housekeeping must never stop the scheduler
+        return set()
+
+
+def _is_direct_child_dir(root, entry):
+    """True only for a real directory directly inside ``root`` (never a link/escape)."""
+    try:
+        if entry.is_symlink() or not entry.is_dir():
+            return False
+        return entry.resolve(strict=True).parent == root.resolve(strict=True)
+    except OSError:
+        return False
+
+
+def sweep_overlay_originals(ctx, hours=OVERLAY_RETENTION_HOURS):
+    """Remove raw overlay copies of terminal jobs older than ``hours``.
+
+    Only direct ``overlay_originals/<job_id>/`` directories whose job row is in a
+    terminal state are eligible. Queued, running, unknown and orphan directories are
+    left alone. Returns the number of removed directories (never paths).
+    """
+    root = ctx.DATA / "overlay_originals"
+    if hours <= 0 or not root.is_dir():
+        return 0
+    terminal = _terminal_job_ids(ctx)
+    if not terminal:
+        return 0
+    cutoff = time.time() - hours * 3600
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return 0
+    removed = 0
+    for entry in entries:
+        # Membership in the terminal DB set is the allowlist: stray names, orphan
+        # directories and queued/running/unknown jobs are never deleted.
+        if entry.name not in terminal or not _is_direct_child_dir(root, entry):
+            continue
+        try:
+            if entry.stat().st_mtime >= cutoff:
+                continue
+            shutil.rmtree(entry)
+        except OSError:
+            continue
+        removed += 1
+    return removed
+
+
 def run_maintenance(ctx):
     """Throttled housekeeping tick. Returns the last result dictionary."""
     now = time.monotonic()
@@ -115,6 +181,10 @@ def run_maintenance(ctx):
     )
     rotated = _rotate_worker_logs(ctx, log_mb)
     uploads_removed = ctx.sweep_uploads(int(ctx.setting("upload_retention_hours") or 0))
+    # Reuse the export window when configured; disabled exports still get the 24 h floor.
+    overlays_removed = sweep_overlay_originals(
+        ctx, hours if hours > 0 else OVERLAY_RETENTION_HOURS
+    )
 
     free_mb = None
     try:
@@ -130,6 +200,7 @@ def run_maintenance(ctx):
         "incoming_removed": incoming,
         "logs_rotated": rotated,
         "uploads_removed": uploads_removed,
+        "overlays_removed": overlays_removed,
         "disk_free_mb": free_mb,
         "disk_low": disk_low,
         "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -138,7 +209,7 @@ def run_maintenance(ctx):
     ctx.disk_low = disk_low
     ctx.maintenance_result = result
 
-    if previews or exports or incoming or rotated:
+    if previews or exports or incoming or rotated or overlays_removed:
         ctx.record_audit(
             "maintenance.cleanup",
             {
@@ -146,6 +217,7 @@ def run_maintenance(ctx):
                 "exports_removed": exports,
                 "incoming_removed": incoming,
                 "logs_rotated": rotated,
+                "overlays_removed": overlays_removed,
             },
         )
     if disk_low:
