@@ -9,7 +9,7 @@ import shutil
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from . import secure_store
 from .gateway_patches import apply_worker_patches
@@ -120,8 +120,11 @@ def _read_auto_login(ctx: SetupContext, account_id: str) -> dict[str, Any] | Non
     Reads the same plaintext/DPAPI-sealed file as ``accounts.read_auto_login`` (no
     migration here: reads during worker start must not race the panel's atomic writes).
     """
-    return secure_store.read_credential_file(
-        ctx.DATA / "accounts" / account_id / "auto-login.json"
+    return cast(
+        "dict[str, Any] | None",
+        secure_store.read_credential_file(
+            ctx.DATA / "accounts" / account_id / "auto-login.json"
+        ),
     )
 
 
