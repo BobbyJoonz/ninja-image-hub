@@ -1315,3 +1315,33 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
 - **مسیر منطقی درآمد:** فروش خروجی به مشتری با اکانت‌های **پولی** (Plus/Business/Pro) و مدیریت
   سهمیه/cooldown؛ Free حداکثر برای تست دستی/یادگیری، نه موتور کسب‌وکار. (اگر ChatGPT برای Free چند
   تصویر آزمایشی هم بدهد، نه تضمینی است و نه مبنای قیمت‌گذاری/تعهد به مشتری.)
+
+## v0.23.1 — تأیید زندهٔ Overlay تطبیقی و نخستین تولید موفق روی ورک‌اسپیس Business
+
+### تأیید زندهٔ Overlay پس از انقضای cooldown (13:15Z)
+- Job `75480a1b` (`text_overlay=true`, `quality_rounds=1`، «Thomas Plus») در **۵۵٫۴s** `completed` شد:
+  - `quality_verdict=skipped` با `quality_meta` صریح؛ `thinking_requested/applied=high`,
+    `thinking_verified=1`؛ `error=None`؛ PNG نهایی **۴۷۷٬۹۲۹ بایت**.
+  - خام (`original-1.bin`) **۸۷۵٬۳۸۳ بایت** → نهایی ۴۷۷٬۹۲۹؛ **diff_max=۲۳۷**، **۶۳٬۸۳۶ پیکسل**
+    تغییر قابل‌مشاهده؛ extrema روشنایی `(0, 255)`.
+  - مدل به‌جای پوستر سفید، پوستر **تیره** ساخت؛ کد تطبیقی درست جوهر **سفید** را انتخاب کرد و متن
+    فارسی روی تصویر خوانا/شارپ است (بازبینی تصویری انجام شد). بنابراین انتخاب خودکار جوهر روی یک Job
+    زنده واقعی تأیید شد؛ حالت پوستر **سفید** با جوهر تیره نیز روی `original-1.bin` واقعی Job
+    `4df70721` (diff ۲۳۸ / ۶۳٬۸۲۵ پیکسل، extrema `(17,255)`) و تست‌های contrast/busy اثبات شده است.
+
+### نخستین تولید موفق روی ورک‌اسپیس Business
+- Job `febc3757` روی حساب Business (`b78b3f43…`, workspace `ae73f19f-…`, Business/paid) که worker آن
+  idle بود در **۴۸٫۳s** `completed` شد: ۱ تصویر PNG **۶۰۹٬۵۹۸ بایت** (HTTP 200)، `thinking high
+  verified=1`, `error=None`.
+- لاگ worker: `[startup] session ready — state=in` و بدون auto-login کامل → سشن snapshot که در
+  لاگین واحد v0.23.0 ساخته و روی sibling متوقف نصب شده بود درست استفاده شد؛ `ready_card` detect
+  ۱۴٫۶s + extract ۲٫۳s. این نخستین تولید واقعی روی ورک‌اسپیس Business پس از رفع cooldown است.
+- جمع‌ها: `completed` ۳۶۲→**۳۶۴**؛ `unknown=105` ثابت؛ `unresolved_unknown=0`؛ `rate_limited=7`؛
+  `accounts_cooldown=0`؛ هر دو اکانت `online/connected/paid`.
+
+### تست محلی، watch و soak
+- اجرای کامل محلی روی درخت تمیز v0.23.0: **۵۴۵ passed، ۲ skipped** در ۱۰m۵۸s، coverage **۸۶٫۸۶٪**
+  (گیت ۸۳٪)؛ CI لینوکس: **۵۴۶ passed، ۱ skipped**، coverage **۸۶٫۰۵٪**.
+- `watch.py --once` در حالت cooldown هر دو اکانت، هشدار `provider_cooldown` را تولید کرد
+  («All 2 paid account(s) are in provider cooldown; dispatch waits…») — تأیید زندهٔ v0.21.7.
+- این نسخه فقط ثبت شواهد/مستندات است (بدون تغییر کد)؛ CI پس از push اجرا می‌شود.

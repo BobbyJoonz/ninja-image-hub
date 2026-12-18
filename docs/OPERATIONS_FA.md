@@ -1249,3 +1249,33 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   (سشن sibling دیگر دست‌نخورده می‌ماند). ورود دستی `/accounts/<id>/login` اسکن نمی‌کند.
 - در لحظهٔ ثبت، provider quota/cooldown هر دو حساب را تا `13:15Z` روی `accounts_cooldown=2` نگه داشته
   است (`selftest` هشدار cooldown می‌دهد)؛ این موضوع مستقل از سشن/لاگین است.
+
+### به‌روزرسانی v0.23.1 — تأیید زندهٔ Overlay تطبیقی و نخستین تولید موفق روی ورک‌اسپیس Business
+
+- **تأیید زندهٔ Overlay پس از انقضای cooldown (13:15Z):** Job `75480a1b` با `text_overlay=true` و
+  `quality_rounds=1` روی «Thomas Plus» در **۵۵٫۴s** `completed` شد:
+  - `quality_verdict=skipped` (مسیر Overlay+Quality طبق طراحی؛ `quality_meta` صریح)؛
+    `thinking_requested/applied=high`, `thinking_verified=1`؛ `error=None`؛ تصویر PNG **۴۷۷٬۹۲۹ بایت**.
+  - مقایسهٔ خام/نهایی: `original-1.bin` **۸۷۵٬۳۸۳ بایت** → نهایی ۴۷۷٬۹۲۹؛ **diff_max=۲۳۷**،
+    **۶۳٬۸۳۶ پیکسل** با تغییر قابل‌مشاهده؛ extrema روشنایی `(0, 255)`.
+  - مدل این‌بار به‌جای «پوستر سفید» یک پوستر **تیره** ساخت؛ کد تطبیقی درست جوهر **سفید** را انتخاب کرد
+    و متن فارسی «خبر فوری ۱۵» و «۰۲۱-۱۲۳۴۵۶۷۸» روی تصویر خوانا و شارپ است (بررسی تصویری انجام شد).
+    یعنی انتخاب خودکار جوهر بر اساس روشنایی/کنتراست روی خروجی واقعی تأیید شد؛ حالت پوستر سفید با
+    جوهر تیره همچنان روی `original-1.bin` واقعی Job `4df70721` (diff ۲۳۸ / ۶۳٬۸۲۵ پیکسل) اثبات شده است.
+- **نخستین تولید موفق روی ورک‌اسپیس Business:** Job `febc3757` روی حساب
+  «Thomas Plus · Không gian làm việc của GDC» (workspace `ae73f19f-…`, Business/paid) که worker آن
+  idle بود، در **۴۸٫۳s** `completed` شد: ۱ تصویر PNG **۶۰۹٬۵۹۸ بایت** (`/api/images/febc3757…` HTTP 200)،
+  `thinking_requested/applied=high`, `thinking_verified=1`, `error=None`.
+  - لاگ worker Business نشان می‌دهد بیدارشدن از idle **بدون auto-login کامل** انجام شد:
+    `[startup] session ready — state=in` + `GET /login/plan`/`/login/settings` و سپس
+    `Image generation detected` (`ready_card` detect ۱۴٫۶s + extract ۲٫۳s). یعنی سشن snapshot
+    ساخته‌شده در لاگین واحد v0.23.0 روی sibling متوقف به‌درستی نصب و استفاده شده و حساب Business
+    عملاً تصویر تولید کرد.
+- **وضعیت زنده (13:20Z):** `accounts=2`, `accounts_paid=2`, `accounts_cooldown=0` (cooldownها منقضی)،
+  هر دو اکانت `online/connected/paid`؛ `completed=364`, `unknown=105` (تاریخی/resolveشده)،
+  `rate_limited=7`, `unresolved_unknown=0`.
+- **تست کامل محلی روی درخت تمیز v0.23.0:** `545 passed, 2 skipped` در **۱۰m۵۸s** با coverage
+  **۸۶٫۸۶٪** (CI لینوکس: `546 passed, 1 skipped`, coverage `86.05%`)؛ `watch.py --once` روی حالت
+  cooldown هر دو اکانت، هشدار `provider_cooldown` («All 2 paid account(s) are in provider
+  cooldown…») را همان‌طور که طراحی شده تولید کرد (تأیید زندهٔ v0.21.7).
+- CI: `__CI_LINE__`
