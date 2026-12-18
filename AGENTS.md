@@ -51,6 +51,10 @@ The docs above are the current description. Older versioned documents were remov
   Cooldown never changes plan status, never triggers auto-removal and never auto-retries;
   dispatch simply waits until expiry (live 2026-12-18: two paid accounts were cooling while
   `accounts_paid=2`; selftest now reports the cooldown WARNs instead of a misleading clean run).
+  `scripts/watch.py` raises a `provider_cooldown` alert only when every paid account is
+  cooling (`accounts_cooldown >= accounts_paid > 0`); a partial cooldown or an older panel
+  without the counters does not alert, and the alert combines with the other watch
+  conditions (unresolved unknown, identity, disk, queue stall).
 - Idle-reaped workers (`idle_stopped`) are NOT revived by the crash supervisor; they wait
   for queued work, the login page or a manual Start. Only real crashes of non-idle
   autostart workers are restarted.
@@ -304,8 +308,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 522 passed, 2 skipped (local Windows)
-# Linux CI: 523 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 523 passed, 2 skipped (local Windows)
+# Linux CI: 524 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js

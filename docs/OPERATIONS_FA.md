@@ -944,3 +944,25 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **تست‌ها:** `tests/test_selftest.py` (+۲ تست: WARN cooldown برای یک/همه اکانت‌ها و PASS برای
   cooldown منقضی؛ شمارندهٔ health فقط non-archived future و بدون افشای timestamp/نام).
 - CI: **CI روی `add4177`: سبز** — هر سه job (`static`، `full-suite` لینوکس **523 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50271025461`).
+
+### به‌روزرسانی v0.21.7 — هشدار بیرونی cooldown در watch و تأیید زندهٔ بازیابی پس از cooldown
+
+- **هشدار `provider_cooldown` در `scripts/watch.py`:** وقتی **همهٔ** اکانت‌های paid در cooldown
+  باشند (`accounts_cooldown >= accounts_paid > 0`) هشدار «All N paid account(s) are in provider
+  cooldown; dispatch waits until cooldown expiry (no automatic retry).» تولید می‌شود؛ cooldown
+  جزئی (مثلاً ۱ از ۲) هشدار نمی‌دهد و پنل قدیمی بدون این شمارنده‌ها هم هشدار نمی‌دهد. با سایر
+  هشدارها (unresolved unknown/identity/disk/queue stall) جمع می‌شود. تست‌ها در
+  `tests/test_wave4_ops.py` (+۱ تست).
+- **تأیید زندهٔ بازیابی پس از cooldown:** پس از انقضای cooldown اکانت personal در `10:01:45Z`،
+  در `10:06Z` یک Job زندهٔ دستی روی «Thomas Plus» ارسال شد: `queued → running → **completed`
+  در ۳۳٫۳ ثانیه** (`/v1/images/generations` در ۲۸٫۰۵s؛ لاگ `[image-latency] path=ready_card
+  detect_ms=18764 extract_ms=2434`)؛ `image_count=1`، تصویر PNG با **۶۱۷٬۵۰۸ بایت** از
+  `/api/images/<job>` (HTTP 200)؛ `thinking_requested/applied=high`, `thinking_verified=1`؛
+  `completed` ۳۵۵→۳۵۶؛ `unknown` روی ۱۰۴ تاریخی ثابت؛ `unresolved_unknown=0`؛ `rate_limited=6`.
+  یعنی provider پس از سقف مصرف دوباره اجازهٔ تولید داد؛ cooldown هنگام ارسال رعایت شد (Job در
+  مدت cooldown dispatch نشد و هیچ auto-retry رخ نداد) و پس از انقضا با ارسال دستی موفق شد.
+- **وضعیت فعلی:** `accounts_cooldown=1` (اکانت business از WIP هم‌زمان تا `13:15:00Z`؛
+  cooldown personal منقضی است)؛ اکانت business همچنان `session=unverified` است (WIP) و selftest
+  در `10:02–10:05Z` ۱۶ PASS/۲ WARN/۱ FAIL (همان session) داد؛ اکانت personal `connected/paid`
+  است. soak همچنان تا `23:15:40Z` فقط پایش می‌کند (بودجهٔ ۳ probe قبلاً مصرف شده).
+- CI: `__CI_LINE__`

@@ -271,3 +271,41 @@ def test_watch_identity_blocked_combines_with_existing_alerts_and_unreachable():
     ]
     # Unreachable stays terminal: only the unreachable alert is produced.
     assert [a["key"] for a in watch.evaluate(None)] == ["unreachable"]
+
+
+def test_watch_provider_cooldown_alert_only_when_all_paid_accounts_cooling():
+    watch = _watch()
+    clean = {
+        "accounts": 2,
+        "accounts_paid": 2,
+        "accounts_cooldown": 0,
+        "queued": 0,
+        "running_workers": 2,
+        "disk_free_mb": 9000,
+        "disk_low": False,
+        "unresolved_unknown": 0,
+        "accounts_identity_blocked": 0,
+    }
+    assert watch.evaluate(clean) == []
+    # Missing counters (older panel) never alert.
+    older = {k: v for k, v in clean.items() if k not in ("accounts_paid", "accounts_cooldown")}
+    assert watch.evaluate(older) == []
+    # One of two cooling: a partial cooldown is not an "all accounts" alert.
+    partial = dict(clean, accounts_cooldown=1)
+    assert watch.evaluate(partial) == []
+    # All paid accounts cooling -> provider_cooldown; no auto-retry tension.
+    all_cooling = dict(clean, accounts_cooldown=2)
+    alerts = watch.evaluate(all_cooling)
+    assert [a["key"] for a in alerts] == ["provider_cooldown"]
+    assert alerts[0]["text"] == (
+        "All 2 paid account(s) are in provider cooldown; dispatch waits until "
+        "cooldown expiry (no automatic retry)."
+    )
+    # No paid accounts: nothing claims a provider cooldown (no_paid uses its own path).
+    assert watch.evaluate(dict(clean, accounts_paid=0, accounts_cooldown=0)) == []
+    # Combines with other alerts (e.g. unresolved unknown) rather than replacing them.
+    combined = dict(clean, accounts_cooldown=2, unresolved_unknown=1)
+    assert [a["key"] for a in watch.evaluate(combined)] == [
+        "unresolved_unknown",
+        "provider_cooldown",
+    ]

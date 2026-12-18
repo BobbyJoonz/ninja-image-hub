@@ -12,6 +12,8 @@ Conditions (each can be tuned or disabled with 0):
 * queue not draining: queued work while zero workers run
 * oldest queued job older than --queued-age-min (needs admin password)
 * accounts blocked by identity verification (``accounts_identity_blocked`` > 0)
+* every paid account in provider cooldown (``accounts_cooldown`` >= ``accounts_paid`` > 0):
+  dispatch waits until cooldown expiry and nothing auto-retries
 
 Alerts are de-duplicated through a state file and re-sent after --repeat-min minutes.
 The webhook receives JSON ``{"text": ..., "alerts": [...], "health": {...}}``.
@@ -78,6 +80,21 @@ def evaluate(health, queue=None, options=None):
                 "text": (
                     f"{identity_blocked} account(s) are blocked by identity verification; "
                     "queued jobs wait until resolved."
+                ),
+            }
+        )
+    cooldown = int(health.get("accounts_cooldown") or 0)
+    paid = int(health.get("accounts_paid") or 0)
+    if paid > 0 and cooldown >= paid:
+        # A provider cooldown (rate_limited after 429/usage-limit) is visible but not a
+        # failure: alert only when it covers every paid account, so dispatch waits for the
+        # expiry instead of silently appearing ready.
+        alerts.append(
+            {
+                "key": "provider_cooldown",
+                "text": (
+                    f"All {paid} paid account(s) are in provider cooldown; dispatch waits "
+                    "until cooldown expiry (no automatic retry)."
                 ),
             }
         )

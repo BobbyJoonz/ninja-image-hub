@@ -483,3 +483,17 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   `10:01:45Z` و `13:15:00Z`)؛ audit ۱۱/۱/۰؛ doctor ۲۴/۱ (RAM).
 - **تست‌ها:** `tests/test_selftest.py` (+۲)؛ کل ۵۲۲ passed/۲ skipped (ویندوز)، CI لینوکس ۵۲۳ passed/۱ skipped.
   CI: **CI روی `add4177`: سبز** — هر سه job (`static`، `full-suite` لینوکس **523 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50271025461`).
+
+---
+
+## موج ۸.۷ — هشدار بیرونی cooldown در watch و بازیابی زنده پس از cooldown (v0.21.7)
+
+- **watch:** هشدار `provider_cooldown` فقط وقتی همهٔ اکانت‌های paid cooling هستند
+  (`accounts_cooldown >= accounts_paid > 0`)؛ cooldown جزئی/پنل قدیمی بدون شمارنده هشدار نمی‌دهد؛
+  با سایر هشدارها جمع می‌شود (`tests/test_wave4_ops.py` +۱ تست).
+- **تأیید زندهٔ بازیابی:** پس از انقضای cooldown (`10:01:45Z`)، Job `74a4da6b` در `10:06Z`
+  `completed` در **۳۳٫۳s** با ۱ تصویر PNG (۶۱۷٬۵۰۸ بایت)، `thinking high verified=1`؛
+  `completed` ۳۵۶؛ `unknown` ۱۰۴ تاریخی ثابت؛ `unresolved_unknown=0`؛ `rate_limited=6`؛
+  cooldown حین ارسال رعایت شد و هیچ auto-retry نبود.
+- **تست‌ها:** ۳۷ passed/۱ skipped در modules مرتبط؛ CI لینوکس ۵۲۴ passed/۱ skipped، coverage
+  `__COV__٪`؛ CI: `__CI_LINE__`

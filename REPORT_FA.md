@@ -908,3 +908,34 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 - CI: **CI روی `add4177`: سبز** — هر سه job (`static`، `full-suite` لینوکس **523 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50271025461`).
 - بازنمره‌دهی: **۸٫۱/۱۰** (قابلیت مشاهده/اعتماد عملیاتی بهتر شد: cooldown دیگر پنهان نمی‌ماند؛ اما
   سهمیهٔ provider ارسال Job زنده را بسته، soak کامل نشده و WIP هم‌زمان/تک‌اکانت‌های وابسته باقی‌اند).
+
+## v0.21.7 — هشدار بیرونی cooldown در watch و تأیید زندهٔ بازیابی پس از سقف مصرف
+
+### هشدار بیرونی cooldown
+- `scripts/watch.py` حالا `provider_cooldown` می‌دهد فقط وقتی **همهٔ** اکانت‌های paid cooling باشند
+  (`accounts_cooldown >= accounts_paid > 0`): «All N paid account(s) are in provider cooldown;
+  dispatch waits until cooldown expiry (no automatic retry).» cooldown جزئی (۱ از ۲) یا پنل قدیمی
+  بدون شمارنده هشدار نمی‌دهد و با سایر هشدارها (unresolved unknown/identity/disk/queue stall)
+  جمع می‌شود. تست: `tests/test_wave4_ops.py` (+۱ تست).
+
+### تأیید زندهٔ بازیابی پس از cooldown (10:06Z)
+- پس از انقضای cooldown اکانت personal در `10:01:45Z`، یک Job زندهٔ دستی روی «Thomas Plus»
+  ارسال شد: `queued → running → completed` در **۳۳٫۳ ثانیه** (`/v1/images/generations` ۲۸٫۰۵s؛
+  `[image-latency] path=ready_card detect_ms=18764 extract_ms=2434`)؛ `image_count=1`؛ تصویر PNG
+  با **۶۱۷٬۵۰۸ بایت** از `/api/images/74a4da6b…` (HTTP 200)؛ `thinking_requested/applied=high`,
+  `thinking_verified=1`؛ `error=None`.
+- `completed` ۳۵۵→۳۵۶؛ `unknown` روی **۱۰۴ تاریخی** ثابت؛ `unresolved_unknown=0`؛ `rate_limited=6`
+  (بدون `unknown` جدید). cooldown حین ارسال رعایت شد و هیچ auto-retry رخ نداد؛ پس از انقضا ارسال
+  دستی موفق شد → سقف مصرف provider دوباره باز شده است.
+- **وضعیت فعلی:** `accounts_cooldown=1` (اکانت business از WIP هم‌زمان تا `13:15:00Z`)؛ اکانت
+  business همچنان `session=unverified` (WIP؛ selftest ۱۶ PASS/۲ WARN/۱ FAIL)؛ اکانت personal
+  `connected/paid`. soak تا `23:15:40Z` فقط پایش می‌کند (۳ probe قبلی موفق؛ بودجه مصرف شده).
+
+### تست/انتشار
+- تست‌های هدفمند: `tests/test_wave4_ops.py` + `test_effort`/`test_phase4`/`test_selftest`: **۳۷ passed،
+  ۱ skipped**؛ ruff پاک. CI روی commit تمیز لینوکس: **۵۲۴ passed، ۱ skipped**، coverage
+  **__COV__٪**. نسخه `0.21.7`؛ seal؛ commit/push.
+- CI: `__CI_LINE__`
+- بازنمره‌دهی: **۸٫۲/۱۰** (بازیابی پس از cooldown زنده تأیید شد، هشدار بیرونی cooldown اضافه شد و
+  مسیر rate-limit دیگر `unknown` نمی‌سازد؛ اما soak ۲۴h کامل نشده، اکانت businessِ WIP هنوز
+  session unverified است، سهمیهٔ provider بیرونی است و RAM/fallbackهای unit-only باقی‌اند).
