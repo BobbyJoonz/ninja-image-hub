@@ -1116,3 +1116,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   تصویر اصلاح‌شده را نگه می‌دارد؛ هرگز Job را fail نمی‌کند). threshold موقت ۱۰ فقط برای trigger تست بود
   و اکنون به ۸ برگشته است.
 - soat تا 11:22Z: ۸۵ چرخه، ۰ unreachable؛ ۳ probe قبلی موفق.
+- CI روی `d946719`: **سبز** — `static`، `full-suite` (لینوکس **537 passed, 1 skipped**، coverage **86.09٪**) و `browser` موفق (run `50285544696`، 11:28:54Z).
