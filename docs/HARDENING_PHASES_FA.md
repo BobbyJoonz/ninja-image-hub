@@ -540,3 +540,16 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   `continue`؛ audit/start worker فقط پس از موفقیت؛ retry پس از رفع خطا sibling را می‌سازد.
 - **تست:** `tests/test_workspaces.py` (+۱ تست، ۱۰ passed در فایل)؛ CI لینوکس ۵۳۷ passed/۱ skipped،
   coverage `__COV__٪`. CI: **CI روی `4137f09`: سبز** — هر سه job (`static`، `full-suite` لینوکس **537 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50280015281`، 10:53:37Z).
+
+---
+
+## موج ۸.۱۰ — Overlay با جوهر تطبیقی؛ رفع متن نامرئی روی پس‌زمینهٔ روشن (v0.22.5)
+
+- **کشف زنده:** Job `4df70721` (پوستر سفید + متن فارسی) `completed` شد و overlay اجرا شد، اما متن
+  ثابت سفید روی سفید **نامرئی** بود: diff تصویر اصلی/نهایی max ۲/۲۵۵ و ۰ پیکسل تغییر قابل‌مشاهده.
+  `quality_verdict=skipped` مسیر Overlay+Quality را زنده تأیید کرد.
+- **رفع:** `render()` رنگ جوهر را per-band از میانگین luminance تصویر اصلی انتخاب می‌کند (تیره روی
+  روشن، سفید روی تیره)؛ deterministic؛ fallback میانگین کل تصویر.
+- **اثبات:** روی همان `original-1.bin` واقعی، diff از max ۲ به max ۲۳۸ و ۶۳٬۸۳۶ پیکسل تغییر رسید؛
+  extrema تصویر ترکیبی `(17, 255)`. چهار تست جدید (`tests/test_text_overlay_contrast.py`)؛ ۷۲ passed
+  در تست‌های مرتبط؛ CI لینوکس ۵۴۱ passed/۱ skipped، coverage `__COV__٪`. CI: `__CI_LINE__`

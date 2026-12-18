@@ -9,7 +9,7 @@ import io
 import pathlib
 import re
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageStat
 
 import arabic_reshaper
 from bidi.algorithm import get_display
@@ -74,7 +74,14 @@ def _auto_boxes(count: int, width: int, height: int) -> list[tuple[int, int, int
 
 
 def render(image_bytes: bytes, texts: list[str], *, max_width_ratio: float = 0.88) -> bytes:
-    """Draw ``texts`` onto the image and return the composed PNG bytes."""
+    """Draw ``texts`` onto the image and return the composed PNG bytes.
+
+    Text colour adapts to the artwork under each band (mean luminance of the source
+    image inside the band box): dark ink on light/white backgrounds and white ink on dark
+    ones. Fixed white ink was invisible on a white poster (live 2026-12-18 job
+    ``4df70721``: the composed image differed from the raw model image by max 2/255 per
+    channel — the "guaranteed" text could not be read, even though the job completed).
+    """
     texts = [t for t in (texts or []) if t][:MAX_LITERALS]
     if not texts:
         return image_bytes
@@ -83,9 +90,20 @@ def render(image_bytes: bytes, texts: list[str], *, max_width_ratio: float = 0.8
     layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
     boxes = _auto_boxes(len(texts), width, height)
-    # Adapt font size to each band; serif-free Vazirmatn stays legible.
+    luminance = ImageStat.Stat(image.convert("L")).mean[0] if width and height else 255.0
+    # Per-band decision: a poster can have a dark header and a light body. Fall back to
+    # the whole-image mean if a crop is empty.
     for text, box in zip(texts, boxes):
         left, top, right, bottom = box
+        band_mean = luminance
+        try:
+            crop = image.crop((max(0, left), max(0, top), min(width, right), min(height, bottom)))
+            if crop.size[0] > 0 and crop.size[1] > 0:
+                band_mean = ImageStat.Stat(crop.convert("L")).mean[0]
+        except Exception:  # noqa: BLE001 - short band: keep the whole-image estimate
+            pass
+        fill = (17, 17, 17, 255) if band_mean >= 128 else (255, 255, 255, 255)
+        # Adapt font size to each band; serif-free Vazirmatn stays legible.
         band_height = max(8, bottom - top)
         size = max(14, int(band_height * 0.62))
         font = ImageFont.truetype(str(FONT_PATH), size)
@@ -100,7 +118,7 @@ def render(image_bytes: bytes, texts: list[str], *, max_width_ratio: float = 0.8
             tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
         x = left + max(0, (right - left - tw) // 2)
         y = top + max(0, (band_height - th) // 2) - bbox[1]
-        draw.text((x, y), label, font=font, fill=(255, 255, 255, 255))
+        draw.text((x, y), label, font=font, fill=fill)
     composed = Image.alpha_composite(image, layer).convert("RGB")
     out = io.BytesIO()
     composed.save(out, format="PNG")
