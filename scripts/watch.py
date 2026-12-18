@@ -8,6 +8,8 @@ Conditions (each can be tuned or disabled with 0):
 
 * panel unreachable for N consecutive polls
 * free disk below the Hub's own min_free_disk_mb (or --disk-min-mb)
+* system drive (C: on Windows) free below --system-drive-min-mb (opt-in, default 0/off):
+  the Hub's data volume can be fine while pip/npm/Chrome temp files fill the system drive
 * unresolved ``unknown`` jobs (upstream outcome uncertain, nobody reconciled)
 * queue not draining: queued work while zero workers run
 * oldest queued job older than --queued-age-min (needs admin password)
@@ -22,6 +24,7 @@ The webhook receives JSON ``{"text": ..., "alerts": [...], "health": {...}}``.
 import argparse
 import json
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -35,8 +38,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _panel import Panel  # noqa: E402
 
 
-def evaluate(health, queue=None, options=None):
-    """Pure alert evaluation; returns a list of alert dicts."""
+def evaluate(health, queue=None, options=None, *, system_drive_free_mb=None,
+             system_drive_label="system drive"):
+    """Pure alert evaluation; returns a list of alert dicts.
+
+    ``system_drive_free_mb`` is the local OS system drive's free space (collected by the
+    watcher process, not from the panel); it is only evaluated when
+    ``options["system_drive_min_mb"] > 0``.
+    """
     options = options or {}
     alerts = []
     if health is None:
@@ -119,6 +128,23 @@ def evaluate(health, queue=None, options=None):
                 "text": f"{effort_below} image job(s) in 24h ran below the requested thinking effort; check the Jobs badges before trusting output quality.",
             }
         )
+    system_drive_min = int(options.get("system_drive_min_mb", 0) or 0)
+    if system_drive_min and system_drive_free_mb is not None:
+        try:
+            free_sys = int(system_drive_free_mb)
+        except (TypeError, ValueError):
+            free_sys = None
+        if free_sys is not None and free_sys < system_drive_min:
+            alerts.append(
+                {
+                    "key": "system_drive_low",
+                    "text": (
+                        f"{system_drive_label} has only {free_sys} MB free (< {system_drive_min} MB); "
+                        "pip/npm/Chrome temp files can fail when it fills. The Hub's data volume "
+                        "may still be fine."
+                    ),
+                }
+            )
     age_limit = float(options.get("queued_age_min", 0) or 0)
     if queue and age_limit:
         oldest = queue.get("oldest_queued_age_min")
@@ -144,6 +170,25 @@ def save_state(path, state):
         Path(path).write_text(json.dumps(state), encoding="utf-8")
     except OSError:
         pass
+
+
+def system_drive_free_mb():
+    """Free MB on the local OS system drive (C: on Windows, / elsewhere), or None.
+
+    The watcher runs on the Hub host, so it can see the drive that the panel's
+    ``disk_free_mb`` (the data volume) does not cover. Read-only and never raises.
+    """
+    drive = os.getenv("SystemDrive", "") if os.name == "nt" else ""
+    target = (drive + os.sep) if drive else os.sep
+    try:
+        return shutil.disk_usage(target).free // (1024 * 1024)
+    except OSError:
+        return None
+
+
+def system_drive_label():
+    drive = os.getenv("SystemDrive", "") if os.name == "nt" else ""
+    return (drive + os.sep) if drive else "/"
 
 
 def fetch_health(base):
@@ -172,6 +217,12 @@ def main():
     parser.add_argument("--state", default=str(Path.home() / ".ninja-hub-watch.json"))
     parser.add_argument("--repeat-min", type=float, default=30)
     parser.add_argument("--disk-min-mb", type=int, default=0, help="override; 0 uses the Hub value")
+    parser.add_argument(
+        "--system-drive-min-mb",
+        type=int,
+        default=0,
+        help="warn when the local OS system drive has less free space (0 = off; e.g. 4096)",
+    )
     parser.add_argument("--unresolved-min", type=int, default=1)
     parser.add_argument("--queued-age-min", type=float, default=15)
     parser.add_argument("--effort-below-min", type=int, default=1)
@@ -186,6 +237,7 @@ def main():
         "queued_age_min": args.queued_age_min,
         "workers_down_min": 2,
         "effort_below_min": args.effort_below_min,
+        "system_drive_min_mb": args.system_drive_min_mb,
     }
     panel = None
     while True:
@@ -206,7 +258,15 @@ def main():
                 health = None
             print(f"[watch] poll failed ({unreachable_streak}): {exc}", file=sys.stderr)
 
-        alerts = evaluate(health, queue, options)
+        alerts = evaluate(
+            health,
+            queue,
+            options,
+            system_drive_free_mb=(
+                system_drive_free_mb() if args.system_drive_min_mb > 0 else None
+            ),
+            system_drive_label=system_drive_label(),
+        )
         now = time.time()
         fresh = []
         for alert in alerts:

@@ -1440,3 +1440,33 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
 - CI: **CI روی `5b62b2c`: سبز** — هر سه job (`static`، `full-suite` لینوکس **556 passed, 1 skipped** با coverage **86.12٪**، `browser`) موفق (run `50310107334`، 13:59:58Z).
 - بازنمره‌دهی: **۸٫۴/۱۰** (پایداری عملیاتی/observability: هشدار فضای درایو سیستم که مستقیماً ریشهٔ
   حادثهٔ قبلی بود؛ اما soak ۲۴h هنوز ~۹ ساعت باقی دارد و C: همچنان فشرده است).
+
+## v0.23.5 — هشدار `watch.py` برای فضای کم درایو سیستم (opt-in) + تأیید بهبود C:
+
+### تکمیل هشدار درایو سیستم
+- `doctor.py` (v0.23.4) فقط دستی اجرا می‌شود؛ اکنون `scripts/watch.py` هم می‌تواند در پایش خودکار
+  (timer/webhook) فضای درایو سیستم محلی را رصد کند:
+  - `--system-drive-min-mb` (پیش‌فرض `0` = خاموش). با مقدار مثبت (مثلاً ۴۰۹۶)، اگر فضای آزاد درایو
+    سیستم از آن کمتر باشد هشدار `system_drive_low` می‌دهد: «<label> has only N MB free (< M MB);
+    pip/npm/Chrome temp files can fail when it fills. The Hub's data volume may still be fine.»
+  - فضای درایو از `shutil.disk_usage` روی خود میزبان خوانده می‌شود (`system_drive_free_mb()`,
+    `system_drive_label()`؛ فقط‌خواندنی و بدون خطا)، پس سالم‌بودن `disk_free_mb` پنل (حجم دیتا) مانع
+    دیده‌شدن پرشدن `C:` نمی‌شود. `health=None` همچنان فقط `unreachable` برمی‌گرداند.
+- تست‌ها: `tests/test_wave4_ops.py` (+۲ تست: opt-in gate/آستانه/مقدار نامعلوم/unreachable و helper
+  دیسک؛ `C:`=2500MB → `system_drive_low`؛ 5943MB → هیچ). کل تست‌های watchی: ۵ pass؛ ruff پاک.
+
+### تأیید زنده و وضعیت
+- `watch.py --once --system-drive-min-mb 4096`: با `C:` ~۵٫۹GB آزاد آلارم درایو نداد (فقط
+  `effort_downgrade` تاریخی ۵ Job)؛ شبیه‌سازی `evaluate` برای 2500MB → `system_drive_low`؛ helper
+  روی میزبان `C:\` و ۵۶۱۷MB.
+- `C:` از ۲٫۵GB به ~۶GB رسیده (آزادسازی سیستم)؛ `doctor` اکنون **۲۵ pass / ۱ warn (RAM) / ۰ fail**
+  و `[PASS] system drive: C:\ 5943 MB free` است.
+- `keep_awake` (PID 7316) تا ~`00:08Z` و `soak` (PID 48588) تا `23:15:40Z` زنده‌اند؛ soak تا
+  `14:04Z`: ۱۱۸ خط CSV، ۰ unreachable.
+
+### تست/انتشار
+- CI روی commit تمیز لینوکس: **۵۵۸ passed، ۱ skipped**، coverage **__COV__٪**؛ Node ۲۷/۲۷؛ نسخه
+  `0.23.5`؛ seal؛ commit/push.
+- CI: `__CI_LINE__`
+- بازنمره‌دهی: **۸٫۴/۱۰** (هشدار خودکار فضای درایو سیستم در watch تکمیل شد؛ `C:` موقتاً بهتر شد
+  ولی هنوز بالقوه فشرده‌پذیر است؛ soak ۲۴h ~۹ ساعت باقی دارد).

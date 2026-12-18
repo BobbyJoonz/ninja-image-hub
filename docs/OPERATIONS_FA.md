@@ -1348,3 +1348,25 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   `check_system_drive` با monkeypatch `disk_usage`؛ درایو ناخوانا → WARN؛ ثبت‌شدن چک در `main()`).
   ۴ passed؛ ruff پاک. کل suite تمیز v0.23.3: ۵۵۱ passed/۲ skipped/coverage ۸۶٫۷۵٪ (۹m۴۹s).
 - CI: **CI روی `5b62b2c`: سبز** — هر سه job (`static`، `full-suite` لینوکس **556 passed, 1 skipped** با coverage **86.12٪**، `browser`) موفق (run `50310107334`، 13:59:58Z).
+
+### به‌روزرسانی v0.23.5 — هشدار `watch.py` برای فضای کم درایو سیستم (opt-in)
+
+- **تکمیل هشدار v0.23.4:** doctor فقط دستی اجرا می‌شود؛ برای پایش خودکار (timer/webhook) اکنون
+  `scripts/watch.py` هم می‌تواند فضای درایو سیستم محلی (C: روی ویندوز، `/` جای دیگر) را ببیند:
+  - پرچم جدید `--system-drive-min-mb` (پیش‌فرض `0` = خاموش). با مقدار مثبت مثلاً `4096`، اگر فضای
+    آزاد درایو سیستم کمتر از آن باشد هشدار `system_drive_low` با متن «<label> has only N MB free
+    (< M MB); pip/npm/Chrome temp files can fail when it fills. The Hub's data volume may still be
+    fine.» تولید می‌شود.
+  - چون `watch.py` روی میزبان Hub اجرا می‌شود، فضای درایو را مستقیم از `shutil.disk_usage` می‌خواند
+    (تابع‌های `system_drive_free_mb()` / `system_drive_label()`، فقط‌خواندنی و بدون خطا)؛ در نتیجه
+    سالم بودن `disk_free_mb` پنل (حجم دیتا) مانع دیده‌شدن پرشدن `C:` نمی‌شود. با `--once`/webhook در
+    timer هم کار می‌کند؛ اگر `health` None باشد همچنان فقط `unreachable` گزارش می‌شود.
+- **تست‌ها:** `tests/test_wave4_ops.py` (+۲ تست: opt-in gate/threshold/unknown/unreachable و helper
+  دیسک). کل `watch`: ۵ تست watchی pass؛ ruff پاک.
+- **تأیید زنده:** `watch.py --once --system-drive-min-mb 4096` با `C:` حدود ۵٫۹GB آزاد اجرا شد و آلارم
+  درایو نداد (فقط `effort_downgrade` تاریخی ۵ Job)؛ شبیه‌سازی `evaluate` با C: 2500MB → `system_drive_low`
+  و با 5943MB → هیچ؛ helper روی میزبان `C:\` و ۵۶۱۷MB برگرداند.
+- **وضعیت:** `C:` از ۲٫۵GB به ~۶GB رسیده (آزادسازی/پاک‌سازی سیستم)؛ doctor حالا `[PASS] system drive:
+  C:\ 5943 MB free` می‌دهد (۲۵ pass/۱ warn RAM) و فقط playbook `keep_awake`/`soak` فعال‌اند.
+  keep_awake (PID 7316) تا ~00:08Z و soak (PID 48588) تا `23:15:40Z` زنده‌اند.
+- CI: `__CI_LINE__`
