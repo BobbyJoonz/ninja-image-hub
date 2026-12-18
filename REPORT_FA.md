@@ -1076,3 +1076,33 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
 - CI: **CI روی `4137f09`: سبز** — هر سه job (`static`، `full-suite` لینوکس **537 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50280015281`، 10:53:37Z).
 - بازنمره‌دهی: **۸٫۲/۱۰** (پایداری سیاست چند‌ورک‌اسپیسه/ساخت حساب بهتر شد و حالت نیمه‌ساخته حذف شد؛
   اما soak ۲۴h کامل نشده و Business تا `13:15Z` در cooldown است).
+
+## v0.22.3 — ثبت شواهد زندهٔ بیدارشدن worker idle و پوشش کامل محلی
+
+### تست زندهٔ idle → wake (2026-12-18 10:57–11:04Z)
+- هر دو worker با idle reaper متوقف بودند (`running_workers=0, idle_workers=2`, `session=unknown`).
+  Job `71bafdf6` در `10:58:04Z` صف شد و در `10:58:06Z` (≈۲ ثانیه) به `running` رفت → **بیدارکردن و
+  dispatch روی worker idle سالم است**.
+- اما نخستین تولید بلافاصله پس از راه‌اندازی سرد مرورگر پس از ۲۴۰s با «no progress signal» تایم‌اوت
+  شد → `unknown`. لاگ worker: مرورگر تازه بالا آمد، `[startup] session ready — state=in`، پرامپت
+  ارسال شد، اما صفحه فقط متن پرامپت را نشان می‌داد و تصویری شناسایی نشد. چون لاگ تصویری نشان نمی‌داد،
+  Job با resolver یک‌بارمصرف به `not_delivered` حل شد (بدون ارسال مجدد؛ `unresolved_unknown` صفر ماند).
+- Job بعدی `9e622686` روی همان worker گرم در **۴۲٫۳s** `completed` شد (۱ تصویر، `thinking high
+  verified=1`)؛ `completed` ۳۵۹→**۳۶۰**؛ `unknown=105` (۱۰۴ تاریخی + ۱ resolveشده)؛ `rate_limited=6`.
+- **تحلیل صادقانه:** بیدارشدن idle درست کار می‌کند؛ تأخیر/گیرکردن تولید در نخستین درخواست پس از
+  راه‌اندازی سرد مرورگر تغییرپذیری provider است، نه باگ dispatch. Hub طبق سیاست نه auto-retry کرد و نه
+  `unknown` را خودکار resolve؛ اپراتور پس از بررسی لاگ (بدون تصویر) `not_delivered` ثبت کرد و ارسال
+  مجدد دستی روی worker گرم موفق شد. تغییر کورکورانهٔ timeout توصیه نمی‌شود؛ در صورت تکرار، warm-up یا
+  پذیرش resolve دستی گزینه‌های امن‌اند.
+
+### تست کامل محلی (درخت تمیز v0.22.2)
+- `python -m pytest -q` روی ویندوز: **۵۳۶ passed، ۲ skipped** در ۸m۲۳s، coverage **۸۶٫۶۷٪** (گیت ۸۳٪)؛
+  CI لینوکس روی `4137f09`: **۵۳۷ passed، ۱ skipped**، coverage **۸۶٫۰۹٪**. README اکنون هر دو را
+  ثبت کرده است.
+
+### وضعیت زنده (11:12Z)
+- `accounts=2`, `accounts_paid=2`, `accounts_cooldown=1` (Business تا `13:15Z`)؛ Personal
+  `online/connected/paid`، Business `stopped` (idle)؛ `selftest`: **۱۶ PASS/۳ WARN/۰ FAIL**؛
+  `audit`: ۱۱ PASS/۱ WARN/۰ FAIL؛ soak تا `11:07Z`: ۸۲ چرخه، ۸۲ reachable، ۰ unreachable،
+  ۴ login_issue گذرا، ۱ gap خواب میزبان ۳۱۰٫۴m، `effective_hours=6.7` (پوشش ۵۶٫۴۲٪).
+- این نسخه فقط مستندات/ثبت شواهد است (بدون تغییر کد)؛ CI پس از push اجرا می‌شود.

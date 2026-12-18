@@ -622,7 +622,7 @@ Guardrails:
 ## Verification
 
 ```bash
-python -m pytest -q --cov=hub --cov-fail-under=83   # local Windows 536 passed, 2 skipped; CI Linux 537 passed, 1 skipped, coverage 86.09%
+python -m pytest -q --cov=hub --cov-fail-under=83   # local Windows 536 passed, 2 skipped (coverage 86.67%); CI Linux 537 passed, 1 skipped, coverage 86.09%
 node --test tests/frontend.test.mjs                 # 27 passed
 node --check frontend/app.js                        # + all modules + preview/demo.js
 node tests/browser_smoke.mjs                        # headless: 8 views, RTL, More sheet + CTA, axe 0, overlap 0

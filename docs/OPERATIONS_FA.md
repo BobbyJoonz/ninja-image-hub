@@ -1068,3 +1068,26 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **تست:** `tests/test_workspaces.py` (+۱ تست: خطای `store_auto_login` → بدون ردیف/پوشه، retry موفق
   sibling را می‌سازد). کل این فایل: **۱۰ passed**؛ `hub/workspaces.py` coverage ۷۶٪→۷۷٪.
 - CI: **CI روی `4137f09`: سبز** — هر سه job (`static`، `full-suite` لینوکس **537 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50280015281`، 10:53:37Z).
+
+### به‌روزرسانی v0.22.3 — ثبت شواهد زندهٔ بیدارشدن worker idle و پوشش کامل محلی
+
+- **تست زندهٔ idle → wake (2026-12-18 10:57–11:04Z):** هر دو worker با idle reaper متوقف بودند
+  (`running_workers=0, idle_workers=2`, `session=unknown`). Job `71bafdf6` در `10:58:04Z` صف شد و
+  در `10:58:06Z` (≈۲ ثانیه) به `running` رفت — یعنی **بیدارکردن و dispatch روی worker idle سالم است** —
+  اما gateway پس از ۲۴۰s با «no progress signal» تایم‌اوت کرد (`unknown`)؛ لاگ worker نشان می‌دهد
+  مرورگر تازه بالا آمده، `[startup] session ready — state=in`، پرامپت ارسال شده و فقط متن پرامپت در
+  tail صفحه مانده و تصویری شناسایی نشده است. چون لاگ تصویری نشان نمی‌داد، Job با resolver یک‌بارمصرف
+  به `not_delivered` حل شد. Job بعدی `9e622686` روی همان worker گرم در **۴۲٫۳s** `completed` شد
+  (۱ تصویر، `thinking high verified=1`).
+- **نتیجه:** بیدارشدن idle درست کار می‌کند؛ اما نخستین تولید بلافاصله پس از راه‌اندازی سرد مرورگر
+  ممکن است از پنجرهٔ ۲۴۰s تولید فراتر برود (تغییرپذیری provider، نه باگ dispatch). Hub طبق سیاست
+  هیچ auto-retry نکرد و `unknown` را برای resolve دستی نگه داشت؛ ارسال مجدد دستی روی worker گرم موفق شد.
+  در صورت تکرار، گزینه‌های امن: warm-up/افزودن زمان انتظار یا پذیرش resolve دستی — تغییر کورکورانهٔ
+  timeout توصیه نمی‌شود چون سیاست «هیچ auto-retry روی outcome نامعلوم» باید حفظ شود.
+- **تست کامل محلی روی درخت تمیز v0.22.2:** `536 passed, 2 skipped` در ۸m۲۳s با coverage **۸۶٫۶۷٪**
+  (گیت ۸۳٪)؛ CI لینوکس: `537 passed, 1 skipped`، coverage **۸۶٫۰۹٪**.
+- وضعیت زنده (11:12Z): `accounts=2`, `accounts_paid=2`, `accounts_cooldown=1` (Business تا 13:15Z)،
+  Personal `online/connected/paid`، Business `stopped` (idle)؛ `completed=360`, `unknown=105`
+  (۱۰۴ تاریخی + ۱ resolveشده `not_delivered`)، `unresolved_unknown=0`, `rate_limited=6`؛
+  `selftest` ۱۶ PASS/۳ WARN/۰ FAIL؛ `audit` ۱۱ PASS/۱ WARN/۰ FAIL؛ soak تا 11:07Z: ۸۲ چرخه،
+  ۸۲ reachable، ۰ unreachable، `effective_hours=6.7` (پوشش ۵۶٫۴۲٪).
