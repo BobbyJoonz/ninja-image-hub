@@ -8,6 +8,7 @@ operator Stop. Fresh never-verified accounts keep the old manual Start/login flo
 """
 
 import json
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -235,6 +236,53 @@ def test_fresh_probe_after_audit_restores_dispatch(monkeypatch, tmp_path):
         assert ctx._dispatch_available() == 1
         assert len(submitted) == 1
         assert _job(client, h, jid)["status"] == "running"
+
+
+def test_wake_after_stop_reprobes_plan_and_identity(monkeypatch, tmp_path):
+    """A stopped/idle-reaped worker must not keep a cached 'connected' session state.
+
+    Regression (2026-12-18 live): the audit woke a stale idle account, but session_states
+    still cached 'connected' from before the reap, so connected -> connected produced no
+    transition, no plan/identity refresh was scheduled, and the account stayed plan_stale
+    until _refresh_plans 6h later. _track_session_states now drops non-running ids.
+    """
+    from hub import scheduler
+
+    module, ctx = _hub(monkeypatch, tmp_path)
+    with TestClient(module.app) as client:
+        h = auth(client)
+        aid = _add(client, h, "Woken stale")
+        # Before the reap the scheduler observed a connected session for this worker.
+        ctx.session_states = {aid: "connected"}
+        # Worker stopped/reaped: no running targets -> cached state must be dropped.
+        scheduler._track_session_states(ctx, [])
+        assert aid not in ctx.session_states
+
+        refreshed = []
+        monkeypatch.setattr(
+            scheduler,
+            "_schedule_identity_refresh",
+            lambda c, account_id: refreshed.append(account_id),
+        )
+        monkeypatch.setattr(ctx, "session_snapshot", lambda acc: {"state": "connected"})
+        ctx.session_probe_active = False
+        scheduler._track_session_states(ctx, [ctx.query_account(aid)])
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not refreshed:
+            time.sleep(0.02)
+        assert refreshed == [aid]
+        assert ctx.session_states.get(aid) == "connected"
+
+        # A tick that still sees the worker running does NOT re-trigger the refresh
+        # (no repeated probes while connected -> connected).
+        refreshed.clear()
+        ctx.session_probe_active = False
+        scheduler._track_session_states(ctx, [ctx.query_account(aid)])
+        deadline = time.monotonic() + 0.5
+        time.sleep(0.1)
+        while time.monotonic() < deadline and refreshed:
+            time.sleep(0.02)
+        assert refreshed == []
 
 
 def test_stale_free_account_removed_after_fresh_probe(monkeypatch, tmp_path):

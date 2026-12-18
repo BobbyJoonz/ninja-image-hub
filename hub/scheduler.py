@@ -147,7 +147,19 @@ def _track_session_states(ctx, targets):
     cache and schedules any identity refresh before this function returns. An unresponsive
     gateway must never delay dispatch, so after a short wait the probe continues on its
     daemon thread and records the transition there.
+
+    Workers that are no longer running must not keep a cached "connected" state: an
+    idle-reaped or operator-stopped account woken later (queued job, stale-plan audit,
+    manual Start) would otherwise go connected -> connected with no transition and never
+    schedule the signed-in plan/identity refresh (2026-12-18 live: stale idle account
+    stayed plan_stale after being woken). Drop non-running ids before the early return.
     """
+    states = getattr(ctx, "session_states", None)
+    target_ids = {target.get("id") for target in (targets or [])}
+    if isinstance(states, dict):
+        for aid in list(states):
+            if aid not in target_ids:
+                states.pop(aid, None)
     if not targets or getattr(ctx, "session_probe_active", False):
         return
     ctx.session_probe_active = True

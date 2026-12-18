@@ -38,6 +38,12 @@ The docs above are the current description. Older versioned documents were remov
   `PLAN_AUDIT_RETRY_SECONDS` (6h); an operator Stop (`suppressed_workers`) is never
   auto-woken. Dispatch stays gated until a fresh signed-in reading is saved, so a stale
   idle account can neither deadlock a queued job nor escape a later Free downgrade.
+- A stopped/idle-reaped worker must NOT keep a cached "connected" session state:
+  `_track_session_states` drops non-running ids from `ctx.session_states` before its
+  early return, so a later wake (idle reap, stale-plan audit, queued job, manual Start)
+  sees None -> connected and schedules the signed-in plan/identity probe. Without this
+  the v0.21.2 wake path deadlocks again: the stale account stays plan_stale until the
+  6h `_refresh_plans` (live 2026-12-18: fixed, probe refreshed to paid 15s after wake).
 - Idle-reaped workers (`idle_stopped`) are NOT revived by the crash supervisor; they wait
   for queued work, the login page or a manual Start. Only real crashes of non-idle
   autostart workers are restarted.
@@ -281,8 +287,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 515 passed, 2 skipped (local Windows)
-# Linux CI: 516 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 516 passed, 2 skipped (local Windows)
+# Linux CI: 517 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js

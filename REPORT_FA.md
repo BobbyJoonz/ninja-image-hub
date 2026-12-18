@@ -779,3 +779,48 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
   مهاجرت/تست دارد؛ اما لینوکس همچنان plaintext ۰۶۰۰، پنل بدون 2FA، و soak ۲۴h هنوز کامل نیست).
 - **باقی‌مانده:** soak تا `2026-12-18T23:15:40Z`؛ لینوکس DPAPI ندارد (مستند)؛ RAM میزبان؛ تک‌اکانت؛
   fallback مودال لاگین و fast-fail→Edit فقط unit/JS.
+
+## v0.21.4 — رفع cache نشست پس از idle reap، تأیید زندهٔ بازیابی پلن کهنه و سقف مصرف تصویر provider
+
+### باگ واقعی که در تأیید زنده پیدا شد
+- در v0.21.2، `_audit_stale_plans`/`_wake_for_queue` اکانت idle را بیدار می‌کردند، اما
+  `_track_session_states` وضعیت `connected` worker متوقف را در `ctx.session_states` نگه می‌داشت؛
+  worker بیدارشده `connected → connected` می‌شد و `_apply_session_states` هیچ transition نمی‌دید →
+  **probe پلن/هویت زمان‌بندی نمی‌شد** و اکانت تا `_refresh_plans` ۶ساعته `plan_stale` می‌ماند
+  (همان deadlock، یک لایه پایین‌تر). فقط در همان پروسهٔ پنل بعد از idle reap رخ می‌داد.
+- **رفع:** `_track_session_states` پیش از early-return همهٔ idهای غیر-running را از
+  `ctx.session_states` حذف می‌کند تا بیدارشدن بعدی `None → connected` باشد و refresh پلن/هویت
+  زمان‌بندی شود. تست جدید `test_wake_after_stop_reprobes_plan_and_identity` (تست‌های
+  `test_plan_audit.py` → ۶ تست).
+
+### تأیید زندهٔ بازیابی پلن کهنه (audit، بدون Job)
+- `idle_worker_shutdown_minutes=1` → worker در **۲٫۱s** idle-reaped شد؛ هر دو timestamp
+  (`checked_at` و `settings_checked_at`) ۴۸h پیر شد → API: `plan_status=unknown`,
+  `plan_stale=True`؛ health: `accounts_paid=0`, `accounts_plan_stale=1`, `no_paid_accounts=True`.
+- scheduler (audit) worker را بیدار کرد: `t=4s online/unverified` → `t=11s connected` →
+  **`t=15s plan=paid, stale=False, identity=verified`**؛ لاگ `GET /login/plan`، `GET /login/settings`
+  و `[startup] session ready — state=in`؛ `no_paid_accounts` خودکار acknowledge شد.
+  تست در `t=64s` worker را دوباره idle-reaped دید (idle=1 هنوز فعال بود)؛ کنترل به ۲۰ برگشت،
+  اسنپ‌شات تازه حفظ شد و worker با Start برگشت؛ نهایی: `online/connected/paid/verified`،
+  `selftest` **۱۵ PASS/۰ WARN/۰ FAIL**، `audit` **۱۱ PASS/۱ WARN/۰ FAIL**.
+
+### رویداد واقعی: سقف مصرف تصویر provider
+- Job آزمایشی زنده (`aa74a9f3`) با پاسخ متنی ChatGPT «There's not enough usage available on your
+  plan to create images right now…» مواجه شد؛ gateway منتظر تصویر ماند و پس از ۲۴۰s آن را
+  `unknown` (timeout) کرد. از آنجا که log نشان می‌داد تصویری تولید نشده، Job با resolver
+  یک‌بارمصرف به **`not_delivered`** حل شد (بدون ارسال مجدد؛ `unknown=103` تاریخی،
+  `unresolved_unknown=0`).
+- این **محدودیت سهمیهٔ provider** است نه باگ کد؛ تا ریست‌شدن سهمیه، Job زندهٔ جدید ارسال نشود.
+  soak ۳ probe خود را قبلاً با موفقیت انجام داده و فقط پایش می‌کند. ارتقای آینده: تشخیص متن
+  usage-limit در gateway predicate به‌جای انتظار ۲۴۰s و `unknown`.
+
+### soak (در حال اجرا) و تست/انتشار
+- soak تا `2026-12-18T09:07Z`: **۵۸ چرخه، ۵۸ reachable، ۰ unreachable**، ۲ `login_issue` گذرا
+  (warm-up پس از restart پنل در 08:06 و 08:51)، ۱ gap خواب میزبان **۳۱۰٫۴m**،
+  `effective_hours=4.68` (~۴۷٫۵٪ پوشش)؛ پایان `23:15:40Z`.
+- `516 passed, 2 skipped` (ویندوز؛ CI لینوکس `517 passed, 1 skipped`)، coverage **87.04٪** (گیت ۸۳٪)؛
+  Node ۲۷/۲۷؛ ruff/mypy پاک؛ seal تازه؛ نسخه `0.21.4`؛ commit/push.
+- CI: `__CI_LINE__`
+- بازنمره‌دهی: **۸٫۱/۱۰** (قابلیت اطمینان/سیاست پلن اندکی بهتر: مسیر stale audit زنده تأیید شد و
+  باگ cache نشست رفع شد؛ اما سقف مصرف تصویر provider اکنون ارسال Job زنده را موقتاً مسدود کرده،
+  soak ۲۴h کامل نشده و تک‌اکانت/RAM میزبان باقی است).

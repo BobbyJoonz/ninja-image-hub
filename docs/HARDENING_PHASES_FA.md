@@ -434,3 +434,22 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   و به‌روزرسانی `test_auto_login_totp.py`/`test_wave3_security.py` برای خواندن از طریق decoder.
 - **تأیید زنده:** فایل زندهٔ `auto-login.json` با `GET /api/accounts/{id}/auto-login` از plaintext به پاکت DPAPI مهاجرت کرد (`v=1`، `dpapi=true`، `password` plaintext دیگر در فایل نیست، ۰ افشای email/password/TOTP). سپس `session.json` حذف و worker ری‌استارت شد: لاگ `Session check returned "out" — triggering auto-login` → `Entering TOTP code`/`Submitted TOTP` (رمزگشایی موفق فایل مهرشده) → `Workspace chooser — selecting personal workspace` → `Login flow finished — chat interface rendered` → `Session saved` → حساب `connected/paid/identity=verified`؛ پس از تأیید، backupهای plaintext حذف شدند؛ `selftest` ۱۵ PASS/۰ WARN/۰ FAIL و `audit_integrity` ۱۱ PASS/۱ WARN/۰ FAIL.
 - CI: **CI روی `33c4124`:** `full-suite` (لینوکس: **516 passed, 1 skipped**، coverage **86.38٪**) و `browser` سبز بودند ولی `static` در mypy (`no-any-return` در `worker_setup`) شکست خورد؛ با `cast` در commit `d46ef04` رفع شد و **CI روی `d46ef04` هر سه job سبز** شد (run `50258712829`).
+
+---
+
+## موج ۸.۴ — cache نشست پس از reap، تأیید زندهٔ audit و سقف مصرف provider (v0.21.4)
+
+- **باگ:** `_track_session_states` وضعیت `connected` workerهای متوقف را در `ctx.session_states`
+  نگه می‌داشت؛ worker بیدارشده `connected→connected` می‌شد و probe پلن/هویت زمان‌بندی نمی‌شد
+  (stale audit بی‌اثر). **رفع:** حذف idهای غیر-running قبل از early-return + تست
+  `test_wake_after_stop_reprobes_plan_and_identity`.
+- **تأیید زنده (بدون Job):** idle reap ۲٫۱s → کهنه‌سازی هر دو timestamp → `unknown/stale/no_paid`;
+  audit worker را بیدار کرد: `t=4s online`، `t=11s connected`، **`t=15s paid/fresh/verified`**؛
+  `no_paid_accounts` خودکار ack؛ `selftest` ۱۵/۰/۰، `audit` ۱۱/۱/۰.
+- **سقف مصرف تصویر provider:** Job آزمایشی `aa74a9f3` پاسخ «not enough usage available on your plan
+  to create images right now» گرفت → پس از ۲۴۰s `unknown` → با resolver به `not_delivered` حل شد
+  (`unresolved_unknown=0`، `unknown=103` تاریخی). محدودیت سهمیهٔ provider، نه باگ کد؛ تا ریست
+  سهمیه Job زندهٔ جدید ارسال نشود. (soak ۳ probe خود را قبلاً با موفقیت تمام کرده است.)
+- **soak تا 09:07Z:** ۵۸ چرخه، ۰ unreachable، ۲ login_issue گذرا (warm-up restart)، ۱ gap خواب
+  میزبان ۳۱۰٫۴m، effective ۴٫۶۸h (۴۷٫۵٪). **هنوز در حال اجرا** تا `23:15:40Z`.
+- CI: `__CI_LINE__`

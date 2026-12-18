@@ -865,3 +865,30 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   خوانندهٔ decode‌کننده به‌روز شدند.
 - **تأیید زنده:** فایل زندهٔ `auto-login.json` با `GET /api/accounts/{id}/auto-login` از plaintext به پاکت DPAPI مهاجرت کرد (`v=1`، `dpapi=true`، `password` plaintext دیگر در فایل نیست، ۰ افشای email/password/TOTP). سپس `session.json` حذف و worker ری‌استارت شد: لاگ `Session check returned "out" — triggering auto-login` → `Entering TOTP code`/`Submitted TOTP` (رمزگشایی موفق فایل مهرشده) → `Workspace chooser — selecting personal workspace` → `Login flow finished — chat interface rendered` → `Session saved` → حساب `connected/paid/identity=verified`؛ پس از تأیید، backupهای plaintext حذف شدند؛ `selftest` ۱۵ PASS/۰ WARN/۰ FAIL و `audit_integrity` ۱۱ PASS/۱ WARN/۰ FAIL.
 - CI: **CI روی `33c4124`:** `full-suite` (لینوکس: **516 passed, 1 skipped**، coverage **86.38٪**) و `browser` سبز بودند ولی `static` در mypy (`no-any-return` در `worker_setup`) شکست خورد؛ با `cast` در commit `d46ef04` رفع شد و **CI روی `d46ef04` هر سه job سبز** شد (run `50258712829`).
+
+### به‌روزرسانی v0.21.4 — رفع cache نشست در بیدارکردن پلن کهنه + سقف مصرف تصویر provider
+
+- **باگ پیدا‌شده در تأیید زندهٔ v0.21.2:** وقتی worker در همان پروسهٔ پنل idle-reaped می‌شد،
+  `ctx.session_states[aid]` روی «connected» می‌ماند؛ workerِ بیدارشده دوباره connected می‌شد
+  (`connected → connected`) و `_apply_session_states` هیچ transition نمی‌دید → probe پلن/هویت
+  زمان‌بندی نمی‌شد و اکانت `plan_stale` می‌ماند تا `_refresh_plans` ۶ساعته. رفع:
+  `_track_session_states` قبل از early-return همهٔ idهای غیر-running را از `ctx.session_states`
+  حذف می‌کند. تست: `test_wake_after_stop_reprobes_plan_and_identity` در `tests/test_plan_audit.py`.
+- **تأیید زندهٔ audit پلن کهنه (بدون Job، چون سهمیهٔ تصویر provider تمام بود):**
+  `idle_worker_shutdown_minutes=1` → worker در ۲٫۱ ثانیه reap شد؛ هر دو timestamp
+  (`checked_at` و `settings_checked_at`) به ۴۸h قبل برده شد → `plan_status=unknown`,
+  `plan_stale=True`, `accounts_paid=0`, `accounts_plan_stale=1`, `no_paid_accounts=True`.
+  سپس scheduler (audit) worker را بیدار کرد: `t=4s online/unverified` → `t=11s connected` →
+  **`t=15s plan=paid, stale=False, identity=verified`**؛ لاگ `GET /login/plan` و `/login/settings`
+  و `[startup] session ready — state=in` را نشان داد؛ `no_paid_accounts` خودکار ack شد. پس از
+  تست، کنترل idle به ۲۰ برگشت و اسنپ‌شات تازه حفظ شد؛ `selftest` ۱۵/۰/۰ و `audit` ۱۱/۱/۰.
+- **سقف مصرف تصویر ChatGPT (رویداد واقعی):** Job آزمایشی زندهٔ ما (`aa74a9f3`) با پاسخ متنی
+  provider «There's not enough usage available on your plan to create images right now…»
+  مواجه شد؛ gateway پس از ۲۴۰s آن را `unknown` (timeout) کرد. چون log نشان می‌داد تصویری تولید
+  نشده، Job با resolver یک‌بارمصرف به **`not_delivered`** حل شد (بدون ارسال مجدد؛
+  `unknown=103` تاریخی، `unresolved_unknown=0`). این یک **محدودیت سهمیهٔ provider** است نه باگ کد؛
+  تا ریست‌شدن سهمیه، Job زندهٔ جدید نفرستید (soak هم بودجهٔ ۳ probe را قبلاً مصرف کرده و فقط پایش
+  می‌کند). اگر متن سقف مصرف به‌عنوان refusal سریع طبقه‌بندی شود، ارتقای بعدی gateway predicate است.
+- **soak تا `09:07Z`:** ۵۸ چرخه، ۵۸ reachable، ۰ unreachable، ۲ `login_issue` گذرا (warm-up پس از
+  restartهای پنل در 08:06 و 08:51)، ۱ gap خواب میزبان ۳۱۰٫۴m، `effective_hours=4.68` (~۴۷٫۵٪ پوشش
+  تا این لحظه). soak همچنان تا `23:15:40Z` ادامه دارد.
