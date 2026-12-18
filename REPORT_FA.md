@@ -1237,8 +1237,8 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
   دست‌نخورده) و seal را از worktree تمیز ساختم.
 
 ### تست/انتشار
-- CI روی commit تمیز لینوکس: **۵۴۴ passed، ۱ skipped**، coverage **__COV__٪**؛ Node ۲۷/۲۷؛ نسخه
+- CI روی commit تمیز لینوکس: **۵۴۴ passed، ۱ skipped**، coverage **86.05٪**؛ Node ۲۷/۲۷؛ نسخه
   `0.22.7`؛ seal؛ commit/push.
-- CI: `__CI_LINE__`
+- CI: **CI روی `62b4e17`: سبز** — هر سه job (`static`، `full-suite` لینوکس **544 passed, 1 skipped** با coverage **86.05٪**، `browser`) موفق (run `50293565465`، 12:19:35Z).
 - بازنمره‌دهی: **۸٫۳/۱۰** (P3/output با خوانایی روی تصاویر شلوغ و سوژهٔ تیره کامل‌تر شد و روی تصویر
   واقعی اثبات شد؛ اما تأیید Job زندهٔ Overlay پس از cooldown، تست Business، و soak ۲۴h باقی است).

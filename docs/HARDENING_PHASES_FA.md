@@ -565,4 +565,4 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   بی‌حاشیه؛ deterministic و fail-safe.
 - **تست‌ها:** `tests/test_text_overlay_busy.py` (+۳ تست)؛ overlay/quality ۴۳ passed؛ روی تصویر واقعی
   `original-1.bin`: diff max ۲۳۸، ۶۳٬۸۲۵ پیکسل، extrema `(17,255)`.
-- **انتشار:** CI لینوکس ۵۴۴ passed/۱ skipped، coverage `__COV__٪`؛ CI: `__CI_LINE__`
+- **انتشار:** CI لینوکس ۵۴۴ passed/۱ skipped، coverage `__COV__٪`؛ CI: **CI روی `62b4e17`: سبز** — هر سه job (`static`، `full-suite` لینوکس **544 passed, 1 skipped** با coverage **86.05٪**، `browser`) موفق (run `50293565465`، 12:19:35Z).

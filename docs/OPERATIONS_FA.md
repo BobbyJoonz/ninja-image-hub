@@ -1186,4 +1186,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **باقی‌مانده:** هر دو اکانت تا `13:15Z` در cooldown provider هستند؛ Job زندهٔ Overlay سفید پس از
   `13:15Z` اجرا و پیکسل‌های آن تأیید می‌شود. WIP session دیگر (session snapshot ورک‌اسپیس‌ها) هنوز
   commit‌نشده است و به آن دست نزدم.
-- CI: `__CI_LINE__`
+- CI: **CI روی `62b4e17`: سبز** — هر سه job (`static`، `full-suite` لینوکس **544 passed, 1 skipped** با coverage **86.05٪**، `browser`) موفق (run `50293565465`، 12:19:35Z).
