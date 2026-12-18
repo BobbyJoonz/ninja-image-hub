@@ -402,5 +402,5 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   `--gap-factor`، ثبت `gap_s=` در `note` و هشدار زنده وقتی فاصلهٔ دیواری از آستانه بگذرد؛
   `summarize` هم `submitted_probes`/`unreachable_cycles`/`online_worker_cycles` را در تحلیل دارد.
 - ۵ تست جدید (`tests/test_soak.py` → ۱۳ تست؛ کل ۵۰۲ passed، ۲ skipped، coverage ۸۶٫۹۱٪).
-- ثبت میان‌دوره در `docs/MEASUREMENTS_FA.md` و `docs/OPERATIONS_FA.md`. **soak ۲۴h هنوز در حال اجراست**
+- CI روی `de14480` سبز شد (هر سه job؛ run `50251046273`). ثبت میان‌دوره در `docs/MEASUREMENTS_FA.md` و `docs/OPERATIONS_FA.md`. **soak ۲۴h هنوز در حال اجراست**
   (پایان `2026-12-18T23:15:40Z`)؛ تحلیل نهایی باید پس از پایان با `--analyze` ثبت شود.

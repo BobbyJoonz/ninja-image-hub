@@ -816,5 +816,7 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **وضعیت soak ۲۴h تا 2026-12-18T07:31Z:** ۳۹ چرخه، ۰ unreachable، ۰ login issue، ۳ probe موفق؛ اما
   **۳۱۰٫۴ دقیقه gap خواب میزبان** (`00:21→05:31Z`) → پوشش مؤثر ۳٫۰۹h از پنجرهٔ ۸٫۲۶h (۳۷٫۴٪).
   پایان برنامه‌ریزی‌شده `2026-12-18T23:15:40Z`؛ بعد از آن `--analyze` نهایی ثبت شود.
+- **CI v0.21.1 روی `de14480` سبز شد** (هر سه job؛ run `50251046273`). `soak.csv` پس از restart پنل هم
+  `reachable=True` ادامه داد (ردیف‌های 07:36/07:41/07:46Z).
 - **UX فاز ۵ (commit `536b3f4` کار هم‌زمان):** RTL واقعی فارسی، More sheet موبایل + CTA شناور Studio،
   دیالوگ‌های Darkroom؛ CI روی آن سبز (`50234494249`)؛ پنل پس از restart همان کد را سرو می‌کند.

@@ -710,6 +710,6 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 ### تست/انتشار
 - `502 passed, 2 skipped`، coverage **86.91٪** (گیت ۸۳٪)؛ Node ۲۷/۲۷؛ ruff پاک؛ doctor ۲۴ pass/۱ warn
   (RAM)؛ seal تازه؛ نسخه `0.21.1`؛ commit/push.
-- CI: `__CI_LINE__`
+- **CI روی `de14480`: سبز** — هر سه job (`static`، `full-suite`، `browser`) موفق (run `50251046273`)؛ CI روی `536b3f4` هم سبز بود (run `50234494249`).
 - بازنمره‌دهی: **۸٫۱ / ۱۰** (بی‌تغییر؛ صداقت/پوشش soak بهتر شد ولی soak ۲۴h کامل نشده و تک‌اکانت و
   RAM میزبان باقی است؛ نمرهٔ SLA ۱۰ اکانتی هنوز ~۶٫۱).
