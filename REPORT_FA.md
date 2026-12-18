@@ -740,10 +740,13 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
   از probe تازه؛ تست stale در `test_plan_policy.py` به‌روز شد.
 - `507 passed, 2 skipped`، coverage **86.93٪** (گیت ۸۳٪)؛ Node ۲۷/۲۷؛ ruff پاک؛ seal تازه؛
   نسخه `0.21.2`؛ commit/push.
-- CI: `__CI_LINE__`
+- CI: **CI روی `6acdb63`: سبز** — هر سه job (`static`، `full-suite`، `browser`) موفق (run `50254380972`).
 - پنل زنده پس از restart روی `0.21.2` (تنها اکانت Plus، plan تازه <۲۴h؛ audit فعلاً no-op)؛
-  `selftest` و `audit_integrity` دوباره تأیید شدند. soak ۲۴h همچنان در حال اجراست
-  (`data/soak/soak.csv`؛ پایان `2026-12-18T23:15:40Z`).
+  `selftest` (۱۵ PASS/۰ WARN/۰ FAIL) و `audit_integrity` (۱۱ PASS/۱ WARN/۰ FAIL) دوباره تأیید شدند.
+  soak ۲۴h همچنان در حال اجراست (`data/soak/soak.csv`؛ پایان `2026-12-18T23:15:40Z`): تا
+  `08:11:37Z` **۴۷ چرخه، ۴۷ reachable، ۰ unreachable، ۱ gap خواب میزبان (۳۱۰٫۴m)**؛ یک ردیف
+  `login_issue=True` در `08:06:32Z` فقط پنجرهٔ warm-up پس از restart پنل بود (worker آنلاین، session
+  هنوز unverified) و ردیف بعدی `08:11:37Z` (نسخه `0.21.2`) دوباره `connected=1/1` بود.
 - بازنمره‌دهی: **۸٫۱/۱۰** (سیاست پلن/قابلیت اطمینان اندکی بهتر: deadlock و فرار از حذف خودکار رفع
   شد؛ اما soak ۲۴h هنوز کامل نیست، تک‌اکانت و RAM میزبان و fallbackهای unit-only باقی‌اند؛ نمرهٔ SLA
   ۱۰ اکانتی ~۶٫۱).

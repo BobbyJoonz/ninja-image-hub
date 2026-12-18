@@ -417,4 +417,4 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   حداکثر هر ۶ ساعت (`PLAN_AUDIT_RETRY_SECONDS`) بیدار می‌کند؛ Stop اپراتور/worker در حال اجرا
   skip؛ dispatch تا خوانش تازه بسته است.
 - **تست‌ها:** `tests/test_plan_audit.py` (۵ تست) + به‌روزرسانی تست stale پلن در `test_plan_policy.py`.
-- CI: `__CI_LINE__`؛ soak ۲۴h در حال اجرا (پایان `2026-12-18T23:15:40Z`).
+- CI: **CI روی `6acdb63`: سبز** — هر سه job (`static`، `full-suite`، `browser`) موفق (run `50254380972`).؛ soak ۲۴h در حال اجرا (پایان `2026-12-18T23:15:40Z`).

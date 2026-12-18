@@ -843,4 +843,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **تست‌ها:** `tests/test_plan_audit.py` (۵ تست: بیدارشدن فقط stale، احترام به Stop، cooldown ۶h،
   skip worker در حال اجرا/archived/fresh، بازیابی dispatch پس از probe تازه، حذف Free پس از probe
   تازه) + به‌روزرسانی تست stale در `test_plan_policy.py`. ترتیب حلقهٔ scheduler در AGENTS ثبت شد.
-- CI این commit: `__CI_LINE__`. پنل پس از restart روی `0.21.2`؛ soak ۲۴h همچنان در حال اجراست.
+- CI این commit: **CI روی `6acdb63`: سبز** — هر سه job (`static`، `full-suite`، `browser`) موفق (run `50254380972`).. پنل پس از restart روی `0.21.2`؛ soak ۲۴h همچنان در حال اجراست.
