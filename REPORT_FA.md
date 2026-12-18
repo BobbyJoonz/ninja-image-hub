@@ -1345,3 +1345,33 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
 - `watch.py --once` در حالت cooldown هر دو اکانت، هشدار `provider_cooldown` را تولید کرد
   («All 2 paid account(s) are in provider cooldown; dispatch waits…») — تأیید زندهٔ v0.21.7.
 - این نسخه فقط ثبت شواهد/مستندات است (بدون تغییر کد)؛ CI پس از push اجرا می‌شود.
+
+## v0.23.2 — تأیید زندهٔ نهایی Overlay روی پوستر سفید (جوهر تیره) و جمع‌بندی P3
+
+### Job زندهٔ `7a927daf` (پوستر سفید خالص)
+- پرامپت با تأکید «Solid pure white background (#FFFFFF) … blank except empty center» + دو متن فارسی،
+  `text_overlay=true`, `quality_rounds=0`, روی «Thomas Plus».
+- `completed` در **۴۷٫۸ ثانیه** (13:26:41Z→13:27:28Z): ۱ تصویر، `thinking_requested/applied=high`,
+  `thinking_verified=1`, `error=None`.
+- **تحلیل پیکسلی تصویر واقعی:** خام `original-1.bin` ۵۳۰٬۳۳۸ بایت با میانگین روشنایی **۲۵۳٫۹** و
+  **۱۰۰٪ پیکسل روشن (>۲۰۰)** → پس‌زمینه واقعاً سفید؛ تصویر نهایی ۲۵۱٬۲۲۱ بایت؛ **diff_max=۲۳۸**،
+  **۶۳٬۸۳۶ پیکسل** تغییر قابل‌مشاهده؛ extrema `(17, 255)`؛ ۳٫۸٪ پیکسل تیره (<۸۰) و ۹۵٫۹٪ روشن (>۲۴۰).
+  بازبینی تصویری: متن «خبر فوری ۱۵» و «۰۲۱-۱۲۳۴۵۶۷۸» با جوهر تیره روی سفید، خوانا و شارپ.
+- این نخستین Job زنده‌ای است که **مسیر جوهر تیره روی پس‌زمینهٔ سفید** را در تولید واقعی trigger کرد؛
+  Job `75480a1b` مسیر جوهر سفید روی پوستر تیره را تأیید کرده بود. تست‌های contrast/busy هم هر دو
+  حالت و تصاویر شلوغ/سوژهٔ تیره را قطعی پوشش می‌دهند.
+
+### جمع‌بندی کامل شواهد P3 (Output Correctness)
+| مسیر | شاهد زنده | شاهد تست |
+|---|---|---|
+| Overlay تیره → جوهر سفید | `75480a1b` (۴۷۷٬۹۲۹ بایت، diff ۲۳۷، متن سفید خوانا) | `test_text_overlay_contrast.py` |
+| Overlay سفید → جوهر تیره | `7a927daf` (۲۵۱٬۲۲۱ بایت، diff ۲۳۸، ۳٫۸٪ پیکسل تیره) | `test_text_overlay_contrast.py` |
+| Overlay روی تصویر شلوغ/سوژهٔ تیره | مسیر کامل روی `original-1.bin` واقعی `4df70721` (diff ۲۳۸ / ۶۳٬۸۲۵ px) | `test_text_overlay_busy.py` |
+| Quality Loop pass | `a74f5947`, `a3c3a0c1` (۱۰/۱۰) | `test_quality_gate.py` |
+| Quality Loop fix → same-chat → review | `8a283464` (attempts=1, refined=true, same_chat) | `test_execution_quality.py` |
+| Overlay + Quality skip | `4df70721`, `75480a1b` (`quality_verdict=skipped`) | `test_quality_gate.py` |
+
+### وضعیت زنده و انتشار
+- `completed=365`؛ `unknown=105` (تاریخی/resolveشده)؛ `rate_limited=7`؛ `accounts_cooldown=0`؛
+  `unresolved_unknown=0`؛ هر دو اکانت `online/connected/paid`.
+- این نسخه فقط ثبت شواهد/مستندات است (بدون تغییر کد)؛ CI پس از push اجرا می‌شود.

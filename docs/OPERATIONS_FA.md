@@ -1279,3 +1279,28 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   cooldown هر دو اکانت، هشدار `provider_cooldown` («All 2 paid account(s) are in provider
   cooldown…») را همان‌طور که طراحی شده تولید کرد (تأیید زندهٔ v0.21.7).
 - CI: **CI روی `2487d3f`: سبز** — هر سه job (`static`، `full-suite` لینوکس **546 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50303587770`، 13:21:21Z).
+
+### به‌روزرسانی v0.23.2 — تأیید زندهٔ نهایی Overlay روی پوستر سفید (جوهر تیره) + جمع‌بندی شواهد P3
+
+- **Job زندهٔ `7a927daf`** (`text_overlay=true`, پرامپت «پس‌زمینهٔ سفید خالص #FFFFFF … متن فارسی خبر فوری ۱۵
+  و شماره ۰۲۱-۱۲۳۴۵۶۷۸») در **۴۷٫۸ ثانیه** `completed` شد:
+  - تصویر خام (`original-1.bin`) **۵۳۰٬۳۳۸ بایت** با میانگین روشنایی **۲۵۳٫۹** و **۱۰۰٪ پیکسل‌های روشن**
+    (>۲۰۰) → پس‌زمینه واقعاً سفید خالص؛ تصویر نهایی PNG **۲۵۱٬۲۲۱ بایت**.
+  - **diff_max=۲۳۸** و **۶۳٬۸۳۶ پیکسل** تغییر قابل‌مشاهده؛ extrema نهایی `(17, 255)`؛ ۳٫۸٪ پیکسل‌های
+    تیره (<۸۰) و ۹۵٫۹٪ روشن (>۲۴۰). بازبینی تصویری: متن فارسی درشت مشکی «خبر فوری ۱۵» و
+    «۰۲۱-۱۲۳۴۵۶۷۸» روی سفید، خوانا و شارپ است.
+  - `thinking_requested/applied=high`, `thinking_verified=1`, `error=None`, `image_count=1`.
+  - این **اولین Job زنده‌ای است که مسیر جوهر تیره روی پس‌زمینهٔ سفید را در تولید واقعی trigger کرد**
+    (قبلاً Job `75480a1b` پوستر تیره ساخت و مسیر جوهر سفید را تأیید کرد).
+- **جمع‌بندی P3 (تأیید زندهٔ هر دو مسیر Overlay + Quality Loop):**
+  | مسیر | شاهد زنده |
+  |---|---|
+  | Overlay روی پس‌زمینهٔ تیره → جوهر سفید | `75480a1b` (۴۷۷٬۹۲۹ بایت، diff ۲۳۷، متن سفید خوانا) |
+  | Overlay روی پس‌زمینهٔ سفید → جوهر تیره | `7a927daf` (۲۵۱٬۲۲۱ بایت، raw ۲۵۳٫۹ luminance، diff ۲۳۸، ۳٫۸٪ پیکسل تیره) |
+  | Overlay روی تصویر انتزاعی چند‌بخشی/شلوغ | تست‌های `test_text_overlay_contrast.py` + `test_text_overlay_busy.py` (۴+۳ تست) |
+  | Quality Loop pass (۱۰/۱۰) | `a74f5947`, `a3c3a0c1` |
+  | Quality Loop fix → اصلاح same-chat → بازبینی | `8a283464` (attempts=1، refined=true، same_chat) |
+  | Overlay + Quality → skip صریح | `4df70721`, `75480a1b` (`quality_verdict=skipped`) |
+- **وضعیت زنده (13:28Z):** `completed=365`, `unknown=105` (تاریخی/resolveشده)، `rate_limited=7`,
+  `accounts_cooldown=0`, هر دو اکانت `online/connected/paid`, `unresolved_unknown=0`.
+- CI: `__CI_LINE__`
