@@ -497,3 +497,22 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   cooldown حین ارسال رعایت شد و هیچ auto-retry نبود.
 - **تست‌ها:** ۳۷ passed/۱ skipped در modules مرتبط؛ CI لینوکس ۵۲۴ passed/۱ skipped، coverage
   `__COV__٪`؛ CI: **CI روی `ae3233c`: سبز** — هر سه job (`static`، `full-suite` لینوکس **524 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50273102345`).
+
+---
+
+## موج ۸.۳ — اکانت چند ورک‌اسپیس: بررسی همه، اضافه‌کردن فقط پولی‌ها (v0.22.0)
+
+- **قاعده:** هر ورک‌اسپیس در chooser ثبت و پلنش از Settings خودش خوانده می‌شود؛ فقط **PAID**ها به‌صورت
+  حساب مستقل (سشن/worker/پورت جدا) اضافه می‌شوند. Free/unknown هرگز اضافه/استفاده نمی‌شود؛ اگر personal
+  Free باشد ردیفش خودکار حذف می‌شود و Business پولی می‌ماند.
+- **پیاده‌سازی:** پچ `ninja:workspace-choose` (ثبت `workspaces.json`، انتخاب target با
+  `CHATGPT_WORKSPACE`، blocker در نبود target)، مرحلهٔ `ninja:workspace-scan` (probe پلن هر ورک‌اسپیس با
+  سوئیچ موقت `_account` و بازگرداندن آن)، `hub/workspaces.py` (طبقه‌بندی + ساخت idempotent حساب‌های
+  پرداختی + کلون اعتبارنامه‌های DPAPI + audit بدون secret)، ستون‌های workspace در DB/API، یکتایی
+  ایمیل/auto-login به ازای ورک‌اسپیس، `workspace_key` (`""` ≡ personal)، sync در `save_detected_plan`
+  و پیش از حذف Free، و `CHATGPT_WORKSPACE` در `worker_env`.
+- **تست‌ها:** `tests/test_workspaces.py` (۹ تست) + ۸ تست قدیمی workspace chooser + کل suite.
+- **تأیید زنده:** هر دو ورک‌اسپیس این اکانت (Plus + Business) لاگین و اضافه شدند؛
+  `accounts=2`, `accounts_paid=2`, `selftest 17/0/0`, `audit 11/1/0`. Business probe فعلاً با پیام مصرف
+  provider (`rate_limited` در ۱۶s) مواجه شد — سهمیهٔ تصویر Personal تا 1:02 PM و Business تا 4:45 PM
+  (وقت مرورگر) بازنشانی می‌شود؛ سشن/پلن/دسترسی سالم است.

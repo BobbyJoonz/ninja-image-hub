@@ -13,6 +13,7 @@ Rules (owner instruction, 2026-12-17):
 """
 
 import shutil
+import sys
 import threading
 import time
 
@@ -68,6 +69,15 @@ def _auto_remove(ctx, acc, meta):
                 ).scalar_one_or_none()
             if running:
                 return False, 0
+            # A login can back several workspaces: before removing this confirmed-Free
+            # row, add sibling rows for any PAID workspace from its login scan so the
+            # paid workspaces stay usable (a Free personal workspace is never used).
+            try:
+                from . import workspaces
+
+                workspaces.sync_workspace_accounts(ctx, aid)
+            except Exception as exc:  # noqa: BLE001 - removal must not depend on it
+                print(f"[plan_policy] workspace sync failed (ignored): {str(exc)[:200]}", file=sys.stderr)
             queued_ids = []
             with ctx.engine.begin() as conn:
                 queued_ids = [

@@ -58,10 +58,19 @@ The docs above are the current description. Older versioned documents were remov
 - Idle-reaped workers (`idle_stopped`) are NOT revived by the crash supervisor; they wait
   for queued work, the login page or a manual Start. Only real crashes of non-idle
   autostart workers are restarted.
-- Multi-workspace accounts land on `auth.openai.com/workspace` after TOTP; auto-login must
-  choose the personal/normal workspace (never a business one) and images must be generated in
-  normal Chat, never the Work section (`ninja:workspace-choose`). `/auth/login` can boot as an
-  empty shell; recover through the home page's Log in modal (`ninja:login-modal-fallback`).
+- Multi-workspace accounts land on `auth.openai.com/workspace` after TOTP. Auto-login must
+  record every chooser entry to `auth/workspaces.json` and pick the account row's target
+  workspace (`CHATGPT_WORKSPACE`: ""/"personal" = personal/normal; a chooser UUID = that
+  exact entry; a missing target fails `workspace_choice_required`, never guesses a
+  business/Free workspace). The `workspace-scan` step then probes each workspace's own
+  Settings plan by temporarily switching `_account` and restoring the selected workspace.
+  Hub (`hub/workspaces.py`) adds one account row per **PAID** workspace (only `PAID_PLANS`;
+  Free/unknown skipped) with cloned DPAPI-sealed auto-login credentials and its own
+  session/worker/port; a Free personal workspace is never used/added (its own row is
+  auto-removed while a paid Business sibling survives). Only paid workspaces dispatch;
+  images are generated in normal Chat, never the Work section (`ninja:workspace-choose` /
+  `ninja:workspace-scan`). `/auth/login` can boot as an empty shell; recover through the
+  home page's Log in modal (`ninja:login-modal-fallback`).
 - Only a confirmed PAID plan may dispatch: Free/Guest accounts (including accounts that
   were previously Plus and are now Free) must never generate. A plan snapshot is trusted
   only from a signed-in probe (`signed_in`; a logged-out guest entitlement is never saved);
@@ -220,6 +229,12 @@ The docs above are the current description. Older versioned documents were remov
   in `hub/workers.py`, which re-exports both for the runtime/tests.
 - Plan policy and owner notifications live in `hub/plan_policy.py` and
   `hub/notices.py`; their UI is `frontend/modules/notices_ui.js` + `#ownerNotice`.
+- Multi-workspace scan/sync lives in `hub/workspaces.py` (parses `workspaces.json` with
+  `plans.parse_settings`; adds only paid workspace rows, idempotent per e-mail+workspace,
+  fail-open; called from `accounts.save_detected_plan` and before Free auto-removal).
+  Account rows carry `workspace_id`/`workspace_name`/`workspace_kind`; e-mail and
+  auto-login uniqueness is scoped per workspace (`accounts.workspace_key`: "" ≡ personal),
+  because workspace siblings share one login e-mail by design. Never log credentials.
 - Credential-at-rest sealing lives in `hub/secure_store.py` (stdlib DPAPI envelope +
   pure encode/decode helpers; deterministic fake-seal tests in `tests/test_secure_store.py`,
   real DPAPI roundtrip tested on Windows). Never log credential values.
@@ -308,8 +323,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 523 passed, 2 skipped (local Windows)
-# Linux CI: 524 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 532 passed, 2 skipped (local Windows)
+# Linux CI: 533 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js

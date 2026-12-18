@@ -966,3 +966,70 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   در `10:02–10:05Z` ۱۶ PASS/۲ WARN/۱ FAIL (همان session) داد؛ اکانت personal `connected/paid`
   است. soak همچنان تا `23:15:40Z` فقط پایش می‌کند (بودجهٔ ۳ probe قبلاً مصرف شده).
 - CI: **CI روی `ae3233c`: سبز** — هر سه job (`static`، `full-suite` لینوکس **524 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50273102345`).
+
+## ورک‌اسپیس‌های چندگانه — همهٔ ورک‌اسپیس‌ها بررسی، فقط پولی‌ها اضافه/استفاده می‌شوند (v0.22.0)
+
+**قاعدهٔ کاربر (2026-12-18):** وقتی یک اکانت چند ورک‌اسپیس دارد، سشن/پلن هر ورک‌اسپیس بررسی شود؛ اگر
+یکی Plus و یکی Business بود هر دو اضافه و قابل استفاده شوند؛ اگر ورک‌اسپیس عادی (personal) Free بود
+از آن استفاده نشود؛ در کل فقط ورک‌اسپیس‌های **پولی** اضافه/استفاده می‌شوند.
+
+### شواهد زنده (2026-12-18، همین اکانت)
+- صفحهٔ «Choose a workspace» در `auth.openai.com/workspace` دو دکمهٔ
+  `button[name="workspace_id"]` نشان داد: «Không gian làm việc của GDC» با مقدار
+  `ae73f19f-cea6-4860-89b8-5cd3a7469143` و «H Personal account HCY» با مقدار `7dc061e0-…`.
+- عوض‌کردن کوکی `_account` به هر مقدار، همان ورک‌اسپیس را فعال می‌کند: Settings → Account برای GDC
+  **Plan … Business** و برای HCY **Plan … Plus** نشان داد. `/backend-api/accounts/check` در هر دو
+  حالت `default: guest/Free` برمی‌گرداند؛ پس پلن هر ورک‌اسپیس فقط از Settings خودِ آن ورک‌اسپیس
+  خوانده می‌شود.
+- پس از re-login اکانت، auto-login ورک‌اسپیس‌ها را ثبت و هر دو Settings را probe کرد؛ Hub ورک‌اسپیس
+  پرداختی دوم را به‌عنوان حساب جداگانه ساخت:
+  - `Thomas Plus` — target `personal`، پلن `Plus/paid`، سشن `_account=personal`، online/connected.
+  - `Thomas Plus · Không gian làm việc của GDC` — target `ae73f19f-…`، پلن `Business/paid`،
+    سشن `_account=ae73f19f-…`، online/connected.
+  - `health`: `accounts=2`, `accounts_paid=2`, `accounts_free_plan=0`, `accounts_plan_stale=0`؛
+    `selftest` در لحظهٔ افزودن هر دو: `17 passed, 0 warnings, 0 failures`؛ `audit_integrity`: `11 passed, 1 warning, 0 failures`.
+    پس از تست مصرف Business، سشن Business پس از چند ری‌استارت پنل `unverified` metrics شد؛ یک Stop→Start آن را دوباره
+    `online + connected` کرد و `selftest` فعلی `17 passed, 2 warnings, 0 failures` است (هشدارها فقط cooldown provider Business؛
+    Personal در 10:01:45Z از cooldown خارج شد و Job زندهٔ `74a4da6b` با ۱ تصویر `completed` شد؛ Business تا 13:15Z cooling است).
+
+### پیاده‌سازی
+- **پچ auto-login (`ninja:workspace-choose` + `ninja:workspace-scan`):**
+  - انتخاب‌گر، ورودی‌ها (`id` = UUID، نام از title/text، kind personal/business) را در
+    `data/accounts/<id>/gateway/auth/workspaces.json` ثبت می‌کند.
+  - `CHATGPT_WORKSPACE` (از ستون `workspace_id` حساب) انتخاب می‌کند: خالی/`personal` = ورک‌اسپیس
+    شخصی/عادی؛ UUID = همان دکمهٔ دقیق. اگر target در chooser نباشد، به‌جای ورود به ورک‌اسپیس اشتباه/Free
+    با `workspace_choice_required` شکست می‌خورد.
+  - پس از chat-ready و پیش از saveSession، مرحلهٔ `workspace-scan` برای هر ورک‌اسپیس کوکی `_account` را
+    موقتاً عوض می‌کند، Settings → Account را می‌خواند و در پایان کوکی ورک‌اسپیس انتخاب‌شده را برمی‌گرداند؛
+    متن خام Settings در `workspaces.json` ذخیره می‌شود. پچ upgrade-aware است و workerهای دارای پچ قدیمی
+    را هنگام Start به‌روز می‌کند (workerهای تازه از vendor + همهٔ پچ‌ها ساخته می‌شوند).
+- **`hub/workspaces.py`:** `classify_entry` پلن هر ورک‌اسپیس را با `plans.parse_settings` می‌خواند؛
+  فقط `PAID_PLANS` مجاز است. `sync_workspace_accounts` پس از ذخیرهٔ پلن (`accounts.save_detected_plan`) و
+  پیش از حذف خودکار Free (`plan_policy`) صدا زده می‌شود: برای هر ورک‌اسپیس پرداختی که حسابی با همان
+  ایمیل+ورک‌اسپیس ندارد، ردیف حساب جدید با target، نام/نوع ورک‌اسپیس، پورت/worker مستقل،
+  `autostart` هم‌سان و **کلون اعتبارنامه‌های DPAPI-sealed** می‌سازد (بدون log). audit:
+  `account.workspace_added` (فقط id/نام/پلن). ورک‌اسپیس Free/unknown هرگز اضافه نمی‌شود؛ اگر personal
+  Free باشد ردیف خودش طبق سیاست Free حذف می‌شود و حساب Business پرداختی می‌ماند.
+- **DB/API:** ستون‌های `workspace_id`, `workspace_name`, `workspace_kind` (migration افزایشی)؛
+  `safe_account` آن‌ها را برمی‌گرداند؛ `AccountBody` فیلد اختیاری `workspace_id` دارد؛
+  `worker_env` متغیر `CHATGPT_WORKSPACE` را می‌دهد. یکتایی ایمیل/email_label/auto-login به ازای
+  ورک‌اسپیس است (`accounts.workspace_key`: `""` ≡ `personal`) تا دو ورک‌اسپیس یک لاگین بتوانند همان
+  ایمیل را داشته باشند؛ نام حساب‌ها همچنان یکتاست.
+- **تست‌ها:** `tests/test_workspaces.py` (۹ تست: طبقه‌بندی Plus/Business/Free/قابل‌تجزیه‌نبودن، افزودن
+  فقط Business پولی وقتی personal Free است + حذف Free و باقی‌ماندن Business، هر دو پولی، idempotent،
+  کلون اعتبارنامه، بدون admission ی auto-login، یکتایی per-workspace، `CHATGPT_WORKSPACE`، فایل
+  corrupt، انتخاب target در chooser و اسکن/بازگرداندن کوکی در JS).
+
+### محدودیت‌های صادقانه
+- اسکن ورک‌اسپیس‌ها فقط در **auto-login تازه** (وقتی chooser دیده می‌شود) انجام می‌شود؛ سشن ذخیره‌شده
+  قدیمی بدون `workspaces.json` تا لاگین بعدی گسترش پیدا نمی‌کند. برای بازتولید اسکن: worker را Stop،
+  `gateway/auth/session.json` را بردارید (پشتیبان بگیرید) و Start کنید.
+- ورود دستی از `/accounts/<id>/login` اسکن را اجرا نمی‌کند؛ فقط ورک‌اسپیس انتخاب‌شده را باز می‌کند.
+- در لحظهٔ ثبت این سند، هر دو ورک‌اسپیس از نظر سشن/پلن سالم‌اند اما **محدودیت مصرف تصویر خود ChatGPT**
+  فعال است: پیام «There's not enough usage available on your plan to create images right now…»
+  (Business: available after 4:45 PM؛ personal: after 1:02 PM — به وقت مرورگر). Job آزمایشی Business
+  (`5ec081eb…`) با fast-fail به `rate_limited` در ۱۶s رسید (بدون retry) و Personal قبلاً پیام مشابه داشت.
+  این محدودیت سمت provider است، نه خطای سشن/پلن؛ پس از بازنشانی سهمیه، ارسال به هر دو ورک‌اسپیس باید
+  کار کند. تا آن زمان dispatch برای هر حساب طبق cooldown/plan gate رفتار می‌کند.
+- نام ورک‌اسپیس personal از title دکمه (مثلاً `HCY`) گرفته می‌شود؛ برچسب کامل‌تر در نام حساب Business
+  می‌آید. ورک‌اسپیس‌های غیرpersonal با UUID دقیق انتخاب می‌شوند (نه حدس متنی).

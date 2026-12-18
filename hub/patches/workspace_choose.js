@@ -1,16 +1,64 @@
 // ninja:workspace-choose — accounts that belong to more than one ChatGPT workspace land
 // on auth.openai.com/workspace ("Choose a workspace") after TOTP instead of the chat.
-// Auto-login selects the personal/normal workspace (never a business workspace) before
-// the chat-ready step. Idempotent; fail-open when no chooser is shown. A chooser that
-// shows only business-looking entries is never guessed: it throws with the dedicated
-// workspace_choice_required blocker so the operator can pick the workspace in /login.
+// The chooser lists each workspace as a button[name="workspace_id"] with a value UUID
+// (live 2026-12-18: "Không gian làm việc của GDC" = ae73f19f-… Business plan, and
+// "H Personal account HCY" = 7dc061e0-… Plus plan). Every entry is recorded to
+// gateway/auth/workspaces.json together with its own Settings -> Account plan scan
+// (the personal entitlement endpoint reports only guest/Free).
+//
+// CHATGPT_WORKSPACE selects the target: "" / "personal" picks the personal/normal
+// workspace (never a business one by guess); a workspace UUID picks that exact chooser
+// entry. A target that is not offered fails with workspace_choice_required instead of
+// logging into the wrong (possibly Free) workspace. The workspace plan scan switches the
+// _account cookie per workspace, reads Settings, and restores the selected workspace so
+// the saved session stays bound to the account's target workspace. Idempotent; fail-open.
 async function ninjaChoosePersonalWorkspace(page) {
-  const PERSONAL = /(?:^|[\s(])personal(?:\s+account)?\b|tài khoản (?:cá nhân|riêng)|حساب شخصی|حساب شخصي|cuenta personal|compte personnel|persönliches konto|личный (?:аккаунт|кабинет)|個人アカウント|个人(?:账户|帐户)|개인 계정|บัญชีส่วนตัว|kişisel hesap|osobní účet|konto osobiste|persoonlijk account|privátní účet/i;
+  const PERSONAL = /(?:^|[\s(])personal(?:\s+account)?\b|tài khoản (?:cá nhân|riêng)|حساب شخصی|حساب شخصي|cuenta personal|compte personnel|persönliches konto|личный|личный аккаунт|compte personnel|hesap|个人账户|个人帐号|個人アカウント|개인 계정|บัญชีส่วนตัว|akun pribadi/i;
   const BUSINESS = /workspace|không gian làm việc|business|team|organization|organisation|enterprise|company|công ty|doanh nghiệp|فضای کاری|سازمان|تیم|شرکت|espace de travail|arbeitsbereich|espacio de trabajo|unternehmen|предприят|рабоч|компан|организац|公司|团队|企業|組織|회사|팀|องค์กร|บริษัท|şirket|kurumsal/i;
   const CHROME = /^(terms of use|privacy policy|sign in|log in|try again|continue|cookie)/i;
+  const target = String((typeof process !== "undefined" && process.env.CHATGPT_WORKSPACE) || "").trim();
+  const wantPersonal = !target || target === "personal";
+  const cleanText = (value) =>
+    String(value || "").replace(/\s+/g, " ").trim().slice(0, 160);
+
+  function loadFs() {
+    try {
+      if (typeof __dirname === "undefined") return null;
+      if (typeof __filename === "undefined" || !String(__filename).replace(/\\/g, "/").endsWith("auto-login.js")) return null;
+      const fs = require("fs");
+      const path = require("path");
+      return { fs, file: path.join(__dirname, "..", "auth", "workspaces.json") };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveWorkspaces(entries, selectedId) {
+    const io = loadFs();
+    if (!io) return;
+    try {
+      let existing = {};
+      try {
+        existing = JSON.parse(io.fs.readFileSync(io.file, "utf8")) || {};
+      } catch (e) {
+        existing = {};
+      }
+      const payload = {
+        captured_at: new Date().toISOString(),
+        entries: Array.isArray(entries) ? entries : [],
+        selected: selectedId || existing.selected || null,
+      };
+      if (Array.isArray(existing.plans)) payload.plans = existing.plans;
+      io.fs.mkdirSync(require("path").dirname(io.file), { recursive: true });
+      io.fs.writeFileSync(io.file, JSON.stringify(payload, null, 2));
+    } catch (e) {
+      console.log("[auto-login] workspaces.json write failed:", String((e && e.message) || e).slice(0, 120));
+    }
+  }
+
   let sawChooser = false;
   for (let i = 0; i < 40; i++) {
-    const url = page.url() || '';
+    const url = page.url() || "";
     const onChooser = /auth\.openai\.com\/workspace/i.test(url);
     if (!onChooser) {
       // A composer means the chat interface is already up (no chooser on this login).
@@ -33,39 +81,219 @@ async function ninjaChoosePersonalWorkspace(page) {
     for (let j = 0; j < Math.min(count, 40); j++) {
       const el = items.nth(j);
       if (!(await el.isVisible().catch(() => false))) continue;
-      const text = (await el.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
-      if (text && text.length <= 120 && !CHROME.test(text)) visible.push({ index: j, text });
+      const text = cleanText(await el.innerText().catch(() => ""));
+      let value = "";
+      try {
+        value = String((await el.getAttribute("value")) || "").trim();
+      } catch (e) {
+        value = "";
+      }
+      let title = "";
+      try {
+        title = cleanText(
+          await el.evaluate((node) => {
+            const withTitle = node.querySelector && node.querySelector("[title]");
+            return withTitle ? withTitle.getAttribute("title") : "";
+          })
+        );
+      } catch (e) {
+        title = "";
+      }
+      if (!text && !title) continue;
+      visible.push({ index: j, text: text || title, title, value });
     }
-    const personal = visible.find((b) => PERSONAL.test(b.text));
+    const entries = visible
+      .filter((b) => b.value)
+      .map((b) => ({
+        id: b.value,
+        name: b.title || b.text,
+        kind:
+          PERSONAL.test(b.text + " " + b.title) && !BUSINESS.test(b.text + " " + b.title)
+            ? "personal"
+            : BUSINESS.test(b.text + " " + b.title)
+              ? "business"
+              : b.text.toLowerCase().includes("personal")
+                ? "personal"
+                : "business",
+      }));
+    if (entries.length) saveWorkspaces(entries, null);
+
+    if (!wantPersonal && entries.length) {
+      const pick = entries.find((e) => e.id === target);
+      if (!pick) {
+        const err = new Error(
+          `requested workspace ${target.slice(0, 40)} is not offered by the chooser`
+        );
+        err.loginBlockerHint = "workspace_choice_required";
+        throw err;
+      }
+      console.log(
+        "[auto-login] Workspace chooser — selecting target workspace:",
+        pick.name.slice(0, 60)
+      );
+      const match = visible.find((b) => b.value === pick.id);
+      await items.nth(match.index).click();
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
+      await page.waitForTimeout(1200);
+      saveWorkspaces(entries, pick.id);
+      return true;
+    }
+
+    const personal = visible.find((b) => PERSONAL.test(b.text + " " + b.title));
     if (personal) {
       console.log(
-        '[auto-login] Workspace chooser — selecting personal workspace:',
+        "[auto-login] Workspace chooser — selecting personal workspace:",
         personal.text.slice(0, 60)
       );
       await items.nth(personal.index).click();
-      await page.waitForLoadState('domcontentloaded').catch(() => {});
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
       await page.waitForTimeout(1200);
+      const chosen = entries.find((e) => e.id === personal.value) || entries.find((e) => e.kind === "personal");
+      saveWorkspaces(entries, chosen ? chosen.id : null);
       return true;
     }
-    const normal = visible.filter((b) => !BUSINESS.test(b.text));
+    const normal = visible.filter(
+      (b) => !BUSINESS.test(b.text + " " + b.title) && !CHROME.test(b.text)
+    );
     if (visible.length >= 2 && normal.length === 1) {
       console.log(
-        '[auto-login] Workspace chooser — selecting non-business workspace:',
+        "[auto-login] Workspace chooser — selecting non-business workspace:",
         normal[0].text.slice(0, 60)
       );
       await items.nth(normal[0].index).click();
-      await page.waitForLoadState('domcontentloaded').catch(() => {});
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
       await page.waitForTimeout(1200);
+      const chosen = entries.find((e) => e.id === normal[0].value);
+      saveWorkspaces(entries, chosen ? chosen.id : null);
       return true;
     }
     await page.waitForTimeout(500);
   }
   if (sawChooser) {
     const err = new Error(
-      'workspace chooser is showing but no personal workspace entry was found'
+      wantPersonal
+        ? "workspace chooser is showing but no personal workspace entry was found"
+        : `workspace chooser is showing but target workspace ${target.slice(0, 40)} was not found`
     );
-    err.loginBlockerHint = 'workspace_choice_required';
+    err.loginBlockerHint = "workspace_choice_required";
     throw err;
   }
   return false;
+}
+
+// ninja:workspace-scan — probe the plan of every recorded workspace through ChatGPT's
+// own Settings -> Account page. Switching _account (the same cookie the workspace
+// chooser sets) is temporary; the selected workspace's cookie is restored before the
+// session is saved. Runs right after chat-ready, before saveSession, when no job can be
+// dispatched yet. Raw Settings text is stored for Hub-side parsing (plans.parse_settings).
+async function ninjaScanWorkspacePlans(page) {
+  let fs;
+  let path;
+  let file;
+  try {
+    if (typeof __dirname === "undefined") return false;
+    if (typeof __filename === "undefined" || !String(__filename).replace(/\\/g, "/").endsWith("auto-login.js")) return false;
+    fs = require("fs");
+    path = require("path");
+    file = path.join(__dirname, "..", "auth", "workspaces.json");
+  } catch (e) {
+    return false;
+  }
+  let data = null;
+  try {
+    data = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (e) {
+    return false;
+  }
+  const entries = Array.isArray(data.entries) ? data.entries : [];
+  if (!entries.length) return false;
+  let context = null;
+  try {
+    context = page.context ? page.context() : null;
+  } catch (e) {
+    context = null;
+  }
+  if (!context) return false;
+  let original = null;
+  try {
+    const cookies = await context.cookies("https://chatgpt.com");
+    original = cookies.find((c) => c.name === "_account") || null;
+  } catch (e) {
+    original = null;
+  }
+  const plans = [];
+  for (const entry of entries) {
+    if (!entry || !entry.id) continue;
+    let temp = null;
+    try {
+      await context.addCookies([{ name: "_account", value: String(entry.id), url: "https://chatgpt.com" }]);
+      temp = await context.newPage();
+      await temp.goto("https://chatgpt.com/settings/account", {
+        waitUntil: "domcontentloaded",
+        timeout: 45000,
+      });
+      await temp.waitForTimeout(4500);
+      const payload = await temp.evaluate(() => {
+        const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
+        const match = document.cookie.match(/(?:^|;\s*)_account=([^;]+)/);
+        return {
+          workspaceId: match ? decodeURIComponent(match[1]) : null,
+          url: location.href,
+          title: document.title,
+          text: document.body ? clean(document.body.innerText).slice(0, 6000) : "",
+        };
+      });
+      plans.push(Object.assign({ id: entry.id, name: entry.name, kind: entry.kind }, payload));
+      console.log(
+        "[auto-login] Workspace plan probed:",
+        entry.kind,
+        String(entry.name || "").slice(0, 50),
+        "->",
+        (payload.text.match(/Plan[\s\S]{0,140}/) || [""])[0].replace(/\s+/g, " ").slice(0, 90)
+      );
+    } catch (e) {
+      plans.push({
+        id: entry.id,
+        name: entry.name,
+        kind: entry.kind,
+        error: String((e && e.message) || e).slice(0, 160),
+      });
+    } finally {
+      if (temp && !temp.isClosed()) {
+        try {
+          await temp.close();
+        } catch (e) {}
+      }
+    }
+  }
+  try {
+    if (original) {
+      const restored = {
+        name: "_account",
+        value: original.value,
+        domain: original.domain,
+        path: original.path,
+        httpOnly: !!original.httpOnly,
+        secure: !!original.secure,
+        sameSite: original.sameSite || "Lax",
+      };
+      if (original.expires && original.expires > 0) restored.expires = original.expires;
+      await context.addCookies([restored]);
+    } else if (typeof context.clearCookies === "function") {
+      await context.clearCookies({ name: "_account" });
+    }
+  } catch (e) {
+    console.log(
+      "[auto-login] workspace _account cookie restore failed:",
+      String((e && e.message) || e).slice(0, 120)
+    );
+  }
+  try {
+    data.plans = plans;
+    data.scanned_at = new Date().toISOString();
+    fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  } catch (e) {
+    console.log("[auto-login] workspaces.json plan write failed:", String((e && e.message) || e).slice(0, 120));
+  }
+  return true;
 }

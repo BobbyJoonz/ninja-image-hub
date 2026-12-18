@@ -5,6 +5,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import threading
 import uuid
 from urllib.parse import urlsplit
@@ -284,6 +285,13 @@ def _expected_identity_email(ctx, acc):
     return email
 
 
+def workspace_key(value):
+    """Normalise a workspace target: legacy "" and "personal" are the personal workspace."""
+    raw = value.get("workspace_id") if isinstance(value, dict) else value
+    text = str(raw or "").strip()
+    return "personal" if text in ("", "personal") else text
+
+
 def _claimed_emails(ctx, acc):
     """Every e-mail address this account already claims (auto-login and e-mail label)."""
     emails = set()
@@ -301,11 +309,17 @@ def _accounts_snapshot(ctx):
         return [dict(r) for r in c.execute(select(ctx.accounts)).mappings()]
 
 
-def _ensure_unique_account_fields(ctx, name, email_label, exclude_id=None):
-    """Reject duplicate names/e-mail labels (including archived accounts) with 409."""
+def _ensure_unique_account_fields(ctx, name, email_label, exclude_id=None, workspace_id=""):
+    """Reject duplicate names and duplicate e-mails *in the same workspace* with 409.
+
+    One ChatGPT login can legitimately back several workspace rows (personal Plus and a
+    Business workspace): those rows share the same e-mail label, so e-mail uniqueness is
+    scoped by workspace target; names stay globally unique.
+    """
     name_key = name.strip().casefold()
     label = email_label.strip()
     label_key = label.casefold()
+    scope = workspace_key(workspace_id)
     for other in _accounts_snapshot(ctx):
         if exclude_id and other["id"] == exclude_id:
             continue
@@ -314,7 +328,7 @@ def _ensure_unique_account_fields(ctx, name, email_label, exclude_id=None):
                 409,
                 f"Duplicate account name: {name.strip()!r} is already used by another account.",
             )
-        if not label_key:
+        if not label_key or workspace_key(other) != scope:
             continue
         if (other.get("email_label") or "").strip().casefold() == label_key:
             raise HTTPException(
@@ -327,19 +341,25 @@ def _ensure_unique_account_fields(ctx, name, email_label, exclude_id=None):
                 f"Duplicate e-mail: {label!r} is already used by another account.",
             )
 
-
 def _ensure_unique_auto_login_email(ctx, account_id, email):
-    """A second account must not save auto-login for an e-mail another account claims."""
+    """A second account must not claim the same e-mail in the same workspace.
+
+    Workspace siblings of one login (e.g. Personal Plus + Business) share the e-mail on
+    purpose; each worker logs into its own workspace target with the same credentials.
+    """
     wanted = email.strip().casefold()
+    target = ctx.query_account(account_id) or {}
+    scope = workspace_key(target)
     for other in _accounts_snapshot(ctx):
         if other["id"] == account_id:
+            continue
+        if workspace_key(other) != scope:
             continue
         if wanted in _claimed_emails(ctx, other):
             raise HTTPException(
                 409,
                 f"Duplicate auto-login e-mail: {email.strip()!r} is already used by another account.",
             )
-
 
 def _identity_state(acc, identity):
     """Compare the browser's identity with what this account is supposed to be.
@@ -410,6 +430,23 @@ def save_detected_plan(ctx, account_id, plan):
                 else (account or {}).get("identity_state") or "unknown",
             )
         )
+    # A multi-workspace login writes auth/workspaces.json with every workspace's plan
+    # (captured by auto-login). Add/refresh sibling account rows for the PAID workspaces
+    # and skip free/unknown ones. Fail-open: plan persistence must never depend on it.
+    try:
+        from . import workspaces
+
+        workspaces.sync_workspace_accounts(ctx, account_id)
+    except Exception as exc:  # noqa: BLE001 - optional sibling sync
+        print(f"[workspaces] sync failed (ignored): {str(exc)[:200]}", file=sys.stderr)
+
+
+def store_auto_login(ctx, account_id, creds):
+    """Write the (already validated) auto-login credentials for a cloned workspace row."""
+    folder = ctx.DATA / "accounts" / account_id
+    folder.mkdir(parents=True, exist_ok=True)
+    _restrict_file_permissions(folder, directory=True)
+    _write_auto_login_file(folder / AUTO_LOGIN_FILENAME, creds)
 
 
 def confirm_identity(ctx, account_id):
@@ -448,12 +485,18 @@ def add_account(ctx, body: AccountBody):
         raise HTTPException(422, "Account name required.")
     email_label = body.email_label.strip()
     project_url = _clean_project_url(body.project_url)
-    _ensure_unique_account_fields(ctx, name, email_label)
+    workspace_id = (body.workspace_id or "").strip()
+    _ensure_unique_account_fields(
+        ctx, name, email_label, workspace_id=workspace_id
+    )
     aid = str(uuid.uuid4())
     acc = {
         "id": aid,
         "name": name,
         "email_label": email_label,
+        "workspace_id": workspace_id,
+        "workspace_name": "",
+        "workspace_kind": "personal" if workspace_id in ("", "personal") else "business",
         "port": ctx.allocate_port(),
         "api_secret": secrets.token_urlsafe(38),
         "autostart": int(body.autostart),
@@ -489,7 +532,7 @@ def edit_account(ctx, account_id: str, body: AccountUpdate):
     email_label = body.email_label.strip()
     project_url = _clean_project_url(body.project_url)
     _ensure_unique_account_fields(
-        ctx, name, email_label, exclude_id=account_id
+        ctx, name, email_label, exclude_id=account_id, workspace_id=acc.get("workspace_id") or ""
     )
     with ctx.engine.begin() as c:
         c.execute(

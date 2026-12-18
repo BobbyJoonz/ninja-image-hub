@@ -939,3 +939,80 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 - بازنمره‌دهی: **۸٫۲/۱۰** (بازیابی پس از cooldown زنده تأیید شد، هشدار بیرونی cooldown اضافه شد و
   مسیر rate-limit دیگر `unknown` نمی‌سازد؛ اما soak ۲۴h کامل نشده، اکانت businessِ WIP هنوز
   session unverified است، سهمیهٔ provider بیرونی است و RAM/fallbackهای unit-only باقی‌اند).
+
+## v0.22.0 — اکانت چند ورک‌اسپیس: بررسی هر دو ورک‌اسپیس، افزودن فقط پولی‌ها (Plus + Business) و re-login اکانت
+
+### درخواست و یافته‌ها
+کاربر خواست از این به بعد هنگام افزودن اکانتی که چند ورک‌اسپیس دارد، سشن/پلن **همهٔ ورک‌اسپیس‌ها**
+بررسی شود؛ اگر یکی Plus و یکی Business بود هر دو اضافه و برای عکس‌سازی استفاده شوند؛ اگر ورک‌اسپیس عادی
+Free بود استفاده نشود؛ در کل فقط **حالت‌های پولی**. همچنین همین اکانت مجدد لاگین شود تا هر دو ورک‌اسپیسش
+روی سرور در دسترس باشند.
+
+شواهد زنده (2026-12-18): chooser دو ورک‌اسپیس داشت:
+- «Không gian làm việc của GDC» (`workspace_id=ae73f19f-cea6-4860-89b8-5cd3a7469143`) — Settings → Account
+  برای آن `Plan … Business` نشان داد (پولی).
+- «H Personal account HCY» (`workspace_id=7dc061e0-1121-44c6-80c5-ff75c1d3dd48`) — Settings `Plan … Plus`
+  (پولی).
+- `/backend-api/accounts/check` در هر دو حالت `default: guest/Free` برمی‌گرداند؛ پس پلن هر ورک‌اسپیس از
+  Settings خودِ آن ورک‌اسپیس خوانده شد (تغییر موقت کوکی `_account`).
+
+### پیاده‌سازی
+- **DB/API:** ستون‌های `workspace_id` / `workspace_name` / `workspace_kind` روی `accounts` (migration
+  افزایشی)؛ `safe_account` آن‌ها را برمی‌گرداند؛ `AccountBody.workspace_id` اختیاری؛
+  `worker_env` متغیر `CHATGPT_WORKSPACE` را می‌دهد.
+- **پچ auto-login (`ninja:workspace-choose` + `ninja:workspace-scan`):**
+  - ورودی‌های chooser (`button[name="workspace_id"]` با UUID و نام) در `gateway/auth/workspaces.json`
+    ثبت می‌شوند. انتخاب target: `""`/`personal` → ورک‌اسپیس شخصی/عادی؛ UUID → همان ورک‌اسپیس دقیق؛
+    target ناموجود → `workspace_choice_required` (هرگز حدس business/Free).
+  - پس از chat-ready و پیش از saveSession: برای هر ورک‌اسپیس `_account` موقتاً عوض می‌شود،
+    Settings → Account خوانده می‌شود و در پایان کوکی ورک‌اسپیس انتخاب‌شده برمی‌گردد. پچ upgrade-aware
+    است و workerهای دارای پچ قدیمی را هنگام Start به‌روز می‌کند.
+- **`hub/workspaces.py`:** `classify_entry` هر ورک‌اسپیس را با `plans.parse_settings` می‌سنجد و فقط
+  `PAID_PLANS` را می‌پذیرد. `sync_workspace_accounts` (از `accounts.save_detected_plan` و پیش از حذف
+  خودکار Free در `plan_policy`) برای هر ورک‌اسپیس پرداختی بدون حساب موجود (همان ایمیل + ورک‌اسپیس) یک
+  حساب جدید با target/نام/نوع، پورت و worker مستقل، autostart هم‌سان و **کلون اعتبارنامه‌های
+  DPAPI-sealed** می‌سازد؛ audit `account.workspace_added` بدون secret. idempotent و fail-open. Free/unknown
+  هرگز اضافه نمی‌شود؛ اگر personal Free باشد ردیف خودش حذف و Business پولی باقی می‌ماند.
+- **یکتایی:** ایمیل/email_label/auto-login به ازای ورک‌اسپیس یکتاست (`workspace_key`: `""` ≡ `personal`)
+  تا دو ورک‌اسپیس یک لاگین بتوانند همان ایمیل را داشته باشند؛ نام حساب‌ها همچنان یکتاست.
+- **تست‌ها:** `tests/test_workspaces.py` (۹ تست) + ۸ تست موجود chooser؛ کل suite `532 passed, 2 skipped`،
+  coverage `86.80%` (گیت ۸۳٪)؛ Node ۲۷/۲۷؛ ruff/compile پاک.
+
+### اجرای زنده روی همین سرور (2026-12-18)
+- سشن قبلی Personal کنار گذاشته شد و worker با کد جدید auto-login کرد: chooser ثبت شد، personal انتخاب
+  شد، scan پلن Business (GDC) و Plus (HCY) را خواند؛ `save_detected_plan` پلن `plus/paid` را ذخیره و sync
+  حساب دوم را ساخت.
+- حساب دوم `Thomas Plus · Không gian làm việc của GDC` با target `ae73f19f-…` به‌طور خودکار لاگین کرد:
+  chooser این‌بار GDC Business را انتخاب کرد، scan تکرار شد، پلن `business/paid` ذخیره شد و سشن
+  `_account=ae73f19f-…` ذخیره شد.
+- **وضعیت نهایی:**
+  - `Thomas Plus`: `workspace_id=personal`, `workspace_kind=personal`, پلن `Plus/paid`, سشن
+    `_account=personal`, online/connected, identity verified.
+  - `Thomas Plus · Không gian làm việc của GDC`: `workspace_id=ae73f19f-…`, `workspace_kind=business`,
+    پلن `Business/paid`, سشن `_account=ae73f19f-…`, online/connected, identity verified.
+  - `health`: `accounts=2`, `accounts_paid=2`, `accounts_free_plan=0`, `accounts_plan_stale=0`,
+    `unresolved_unknown=0`, `running_workers=2`.
+  - `selftest` در لحظهٔ افزودن هر دو **17 PASS / 0 WARN / 0 FAIL** بود؛ پس از تست مصرف Business و Stop→Start،
+    اکنون **17 PASS / 2 WARN / 0 FAIL** (هشدارها فقط cooldown provider Business تا 13:15Z)؛
+    `audit_integrity`: **11 PASS / 1 WARN / 0 FAIL** (فقط ۵۶۳ Job تاریخچهٔ اکانت‌های حذف‌شدهٔ قبلی).
+- **عکس‌سازی:** تلاش برای یک Job واقعی روی ورک‌اسپیس Business (`5ec081eb…`) در ۱۶ ثانیه با fast-fail
+  provider به `rate_limited` رسید: پیام ChatGPT «There's not enough usage available on your plan to
+  create images right now, but more will be available after 4:45 PM» (سهمیهٔ تصویر Business)؛ Personal
+  هم پیام مشابه با «after 1:02 PM» داشت. یعنی **سشن/پلن/دسترسی هر دو ورک‌اسپیس سالم است**، اما سهمیهٔ
+  تصویر فعلی هر دو ورک‌اسپیس سمت ChatGPT تمام شده بود. پس از بازنشانی سهمیهٔ Personal در 10:01:45Z،
+  Job زندهٔ `74a4da6b` روی Plus با ۱ تصویر `completed` شد (10:06:17Z) — تولید تصویر روی حساب Plus دوباره کار می‌کند.
+  Business تا `2026-12-18T13:15:00Z` (4:45 PM به وقت مرورگر) در cooldown provider است. Hub هیچ retry خودکاری
+  انجام نداد و cooldown/plan gate را اعمال کرد. پس از تست limit و چند ری‌استارت پنل، Business یک‌بار session
+  `unverified` نشان داد؛ Stop→Start سشن را `online + connected` کرد. `selftest` فعلی: **17 passed, 2 warnings,
+  0 failures** (هشدارها فقط cooldown Business).
+
+### باقی‌ماندهٔ صادقانه
+- سهمیهٔ تصویر provider تا 1:02 PM (Personal) / 4:45 PM (Business) به وقت مرورگر؛ باید پس از آن دوباره
+  تست شود.
+- اسکن ورک‌اسپیس فقط در auto-login تازه انجام می‌شود (سشن ذخیره‌شدهٔ قدیمی بدون `workspaces.json` تا
+  لاگین بعدی گسترش نمی‌یابد)؛ ورود دستی remote login اسکن را اجرا نمی‌کند.
+- live فقط روی یک لاگین با دو ورک‌اسپیس تست شد؛ حساب با personal-only/فقط business/بیش از دو ورک‌اسپیس
+  فقط با تست‌های واحد پوشش داده شد.
+- نمره: **۸٫۱ → ۸٫۲ / ۱۰** (سیاست پلن/چند‌ورک‌اسپیس ۸٫۷→۸٫۹؛ ظرفیت ۵٫۳→۵٫۶ چون هر دو ورک‌اسپیس پولی
+  اضافه شدند هرچند سهمیهٔ فعلی provider محدود است؛ بقیه بدون تغییر؛ SLA ۱۰ اکانتی هنوز ~۶٫۱).
+- CI این commit: `در انتظار نتیجهٔ CI؛ commit مستندسازی بعدی آن را ثبت می‌کند`

@@ -1216,6 +1216,7 @@ def _patch_refine_text_reply_fastfail(worker):
 
 
 WORKSPACE_CHOOSE_MARKER = "ninja:workspace-choose"
+WORKSPACE_SCAN_MARKER = "ninja:workspace-scan"
 WORKSPACE_CHOOSE_JS = _asset("workspace_choose.js")
 WORKSPACE_CHOICE_BLOCKER = "workspace_choice_required"
 LOGIN_MODAL_MARKER = "ninja:login-modal-fallback"
@@ -1313,17 +1314,19 @@ def _patch_login_modal_fallback(worker):
 
 
 def _patch_workspace_choose(worker):
-    """Select the personal workspace when OpenAI shows the "Choose a workspace" screen.
+    """Select the account's target workspace at login and scan every workspace's plan.
 
-    Multi-workspace accounts (personal + business) are redirected to
-    ``auth.openai.com/workspace`` after TOTP instead of the chat, so auto-login waited
-    for a composer that never rendered and failed at chat-ready with blocker "unknown".
-    Live evidence (2026-12-17, Thomas Plus): buttons "Không gian làm việc của GDC"
-    (business workspace) and "Personal account". This patch inserts a helper and a
-    ``workspace-choose`` step that clicks the personal/normal entry (never a business
-    one) and lets chat-ready proceed. A chooser with only business-like entries fails
-    with the typed ``workspace_choice_required`` blocker (hint + classifier rule +
-    metrics label via LOGIN_BLOCKERS). Idempotent; fail-open on anchor drift.
+    Multi-workspace accounts land on ``auth.openai.com/workspace`` after TOTP. Entries are
+    buttons ``button[name="workspace_id"]`` with a workspace UUID value (live 2026-12-18:
+    "Không gian làm việc của GDC" Business plan and "H Personal account HCY" Plus plan).
+    The injected helper records every entry to ``auth/workspaces.json``; the
+    ``CHATGPT_WORKSPACE`` env (from the account row's ``workspace_id``) selects the target
+    ("personal"/"" = personal/normal workspace; a UUID = that exact entry; a missing target
+    fails with ``workspace_choice_required`` instead of logging into the wrong/Free
+    workspace). After chat-ready and before ``saveSession``, ``workspace-scan`` probes each
+    workspace's Settings -> Account plan by temporarily switching the ``_account`` cookie
+    and restoring the selected workspace; Hub parses that scan and adds only paid
+    workspaces. Fail-open/idempotent; older helper-only installs are upgraded in place.
     """
     auto = pathlib.Path(worker) / "src" / "auto-login.js"
     diag = pathlib.Path(worker) / "src" / "login-diagnostics.js"
@@ -1332,25 +1335,62 @@ def _patch_workspace_choose(worker):
     content = auto.read_text(encoding="utf-8")
     diag_content = diag.read_text(encoding="utf-8")
     initial, initial_diag = content, diag_content
-
-    if WORKSPACE_CHOOSE_MARKER not in content:
-        anchor = "async function autoLogin(context) {"
-        step_anchor = "    // Step 6: Wait for ChatGPT to be ready (composer editor visible).\n"
-        if content.count(anchor) != 1 or content.count(step_anchor) != 1:
-            return False
-        content = content.replace(
-            anchor, WORKSPACE_CHOOSE_JS.rstrip() + "\n\n" + anchor, 1
-        )
-        step = (
-            '    // ninja:workspace-choose — multi-workspace accounts land on "Choose a\n'
-            "    // workspace\" after TOTP; pick the personal workspace before chat-ready.\n"
-            "    await step(page, 'workspace-choose', async () => {\n"
-            "      const picked = await ninjaChoosePersonalWorkspace(page);\n"
-            "      if (picked) console.log('[auto-login] Workspace selected — continuing to chat');\n"
-            "    });\n\n"
-        )
-        content = content.replace(step_anchor, step + step_anchor, 1)
-    if WORKSPACE_CHOOSE_MARKER not in content:
+    current_helper = (
+        WORKSPACE_CHOOSE_MARKER in content
+        and WORKSPACE_SCAN_MARKER in content
+        and "CHATGPT_WORKSPACE" in content
+        and "ninjaScanWorkspacePlans" in content
+        and "step(page, 'workspace-choose'" in content
+        and "step(page, 'workspace-scan'" in content
+    )
+    if not current_helper:
+        if WORKSPACE_CHOOSE_MARKER in content:
+            # Upgrade an older helper (before multi-workspace scan) in place.
+            upgraded, count = re.subn(
+                r"// ninja:workspace-choose[\s\S]*?\n\}\n",
+                lambda _match: WORKSPACE_CHOOSE_JS.rstrip() + "\n",
+                content,
+                count=1,
+            )
+            if count != 1:
+                return False
+            content = upgraded
+        else:
+            anchor = "async function autoLogin(context) {"
+            step_anchor = "    // Step 6: Wait for ChatGPT to be ready (composer editor visible).\n"
+            if content.count(anchor) != 1 or content.count(step_anchor) != 1:
+                return False
+            content = content.replace(
+                anchor, WORKSPACE_CHOOSE_JS.rstrip() + "\n\n" + anchor, 1
+            )
+            step = (
+                '    // ninja:workspace-choose — multi-workspace accounts land on "Choose a\n'
+                '    // workspace" after TOTP; pick the target workspace before chat-ready.\n'
+                "    await step(page, 'workspace-choose', async () => {\n"
+                "      const picked = await ninjaChoosePersonalWorkspace(page);\n"
+                "      if (picked) console.log('[auto-login] Workspace selected — continuing to chat');\n"
+                "    });\n\n"
+            )
+            content = content.replace(step_anchor, step + step_anchor, 1)
+        if "step(page, 'workspace-scan'" not in content:
+            scan_anchor = "    // Step 7: Save session\n"
+            if content.count(scan_anchor) != 1:
+                return False
+            scan_step = (
+                "    // ninja:workspace-scan — after login, probe each recorded workspace's\n"
+                "    // Settings -> Account plan (switching _account temporarily, then restoring\n"
+                "    // the selected workspace) so Hub can add only the paid workspaces.\n"
+                "    await step(page, 'workspace-scan', async () => {\n"
+                "      await ninjaScanWorkspacePlans(page);\n"
+                "    });\n\n"
+            )
+            content = content.replace(scan_anchor, scan_step + scan_anchor, 1)
+    if (
+        WORKSPACE_CHOOSE_MARKER not in content
+        or WORKSPACE_SCAN_MARKER not in content
+        or "step(page, 'workspace-scan'" not in content
+        or "step(page, 'workspace-choose'" not in content
+    ):
         return False
 
     old_blockers = "  'login_form_changed',\n  'unknown',\n];"
@@ -1376,12 +1416,11 @@ def _patch_workspace_choose(worker):
             "  },\n"
             "  {\n"
             "    // Workspace chooser, not a broken login form: password+TOTP succeeded and\n"
-            "    // OpenAI asks which workspace to open. Auto-login picks the personal one;\n"
+            "    // OpenAI asks which workspace to open. Auto-login picks the target workspace;\n"
             "    // this rule keeps the failure named when that selection cannot be made.\n"
             "    blocker: 'workspace_choice_required',\n"
             "    re: /choose a workspace|chọn không gian làm việc|انتخاب فضای کاری|auth\\.openai\\.com\\/workspace/i,\n"
-            "  },\n"
-            "];"
+            "  },\n];"
         )
         diag_content = diag_content.replace(rule_anchor, rule, 1)
     if "blocker: '" + WORKSPACE_CHOICE_BLOCKER + "'" not in diag_content:
@@ -1391,7 +1430,6 @@ def _patch_workspace_choose(worker):
     if diag_content != initial_diag:
         diag.write_text(diag_content, encoding="utf-8")
     return content != initial or diag_content != initial_diag
-
 
 PASSWORD_FALLBACK_MARKER = "ninja:password-fallback"
 

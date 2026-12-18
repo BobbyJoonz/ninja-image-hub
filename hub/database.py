@@ -78,6 +78,11 @@ def initialize_database(ctx):
         Column("id", String(36), primary_key=True),
         Column("name", String(80), nullable=False),
         Column("email_label", String(160), nullable=False, default=""),
+        # Target ChatGPT workspace this account row is bound to ("personal" or the
+        # auth.openai.com/workspace button value UUID). Empty = legacy personal.
+        Column("workspace_id", String(64), nullable=False, default=""),
+        Column("workspace_name", String(160), nullable=False, default=""),
+        Column("workspace_kind", String(16), nullable=False, default=""),
         Column("port", Integer, nullable=False, unique=True),
         Column("api_secret", String(100), nullable=False),
         Column("autostart", Integer, nullable=False, default=1),
@@ -210,6 +215,9 @@ def initialize_database(ctx):
         for table_name, additions in {
             "accounts": {
                 "archived_at": "VARCHAR(40)",
+                "workspace_id": "VARCHAR(64) DEFAULT '' NOT NULL",
+                "workspace_name": "VARCHAR(160) DEFAULT '' NOT NULL",
+                "workspace_kind": "VARCHAR(16) DEFAULT '' NOT NULL",
                 "plan_label": "VARCHAR(16) DEFAULT 'unknown' NOT NULL",
                 "plan_checked_at": "VARCHAR(40)",
                 "parallel_limit": "INTEGER DEFAULT 2 NOT NULL",

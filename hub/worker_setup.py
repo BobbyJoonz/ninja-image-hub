@@ -159,6 +159,9 @@ def worker_env(ctx: SetupContext, acc: Mapping[str, Any]) -> dict[str, str]:
             "CHATGPT_EMAIL": (auto or {}).get("email", ""),
             "CHATGPT_PASSWORD": (auto or {}).get("password", ""),
             "CHATGPT_TOTP_SECRET": (auto or {}).get("totp_secret", ""),
+            # Target workspace for the login chooser: "" / "personal" selects the
+            # personal workspace; a workspace UUID selects that entry.
+            "CHATGPT_WORKSPACE": str(acc.get("workspace_id") or ""),
             "CHATGPT_PROJECT_URL": str(acc.get("project_url") or ""),
             "DEBUG_SNAPSHOTS": "0",
             "STALL_SNAPSHOTS": "0",

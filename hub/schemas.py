@@ -13,6 +13,9 @@ class AccountBody(BaseModel):
     email_label: str = Field(default="", max_length=160)
     autostart: bool = False
     project_url: str = Field(default="", max_length=500)
+    # Optional target workspace for a manually scoped row: "" (default personal),
+    # "personal", or an auth.openai.com/workspace value (workspace UUID).
+    workspace_id: str = Field(default="", max_length=64, pattern=r"^[A-Za-z0-9_-]*$")
 
 
 class AccountUpdate(BaseModel):

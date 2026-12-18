@@ -265,12 +265,18 @@ Hub در هر Start، یک وصلهٔ کوچک و محافظت‌شده روی g
 پروژه‌های متن‌باز مشابه: **noVNC** (کلاینت VNC وب)، **KasmVNC** (سرور VNC مدرن)، **Selkies** (استریم WebRTC دسکتاپ)، **Steel Browser** و **browserless** (API مرورگر با CDP)، و خود **Playwright/Puppeteer** که screencast را از CDP می‌گیرند. VNC نیاز به x11vnc + websockify + شبیه‌سازی نمایشگر دارد و برای هر اکانت یک پورت اضافه می‌کند؛ ما همان CDP را داخل gateway که از قبل Chrome را کنترل می‌کند استفاده کردیم: بدون پورت تازه، بدون سرور VNC، و با همان احراز هویت پنل.
 
 
-### ورک‌اسپیس چندگانه و لاگین خودکار (v0.19.0)
+### ورک‌اسپیس چندگانه و لاگین خودکار (v0.19.0؛ به‌روزرسانی v0.22.0)
 
 - اگر اکانت بیش از یک workspace داشته باشد، بعد از TOTP صفحهٔ **«Choose a workspace»** (`auth.openai.com/workspace`)
-  می‌آید. auto-login گزینهٔ **Personal account** (ورک‌اسپیس عادی/شخصی — نه Business) را خودکار انتخاب می‌کند.
-  اگر فقط گزینه‌های business-like دیده شوند، auto-login حدس نمی‌زند و با `workspace_choice_required` متوقف
-  می‌شود؛ در این حالت از `/accounts/<id>/login` ورک‌اسپیس Personal را دستی انتخاب کنید.
+  می‌آید. هر ورودی `button[name="workspace_id"]` با یک UUID است و در `auth/workspaces.json` ثبت می‌شود.
+  **از v0.22.0:** هر ردیف حساب یک target ورک‌اسپیس دارد (`CHATGPT_WORKSPACE`): `""/personal` یعنی
+  ورک‌اسپیس عادی، و UUID یعنی همان ورک‌اسپیس خاص (مثلاً Business). اگر target پیدا نشود، auto-login به‌جای
+  ورود اشتباه با `workspace_choice_required` متوقف می‌شود. پس از ورود، مرحلهٔ `workspace-scan` پلن هر
+  ورک‌اسپیس را از Settings → Account همان ورک‌اسپیس می‌خواند (سوئیچ موقت `_account` و بازگرداندن آن) و Hub
+  برای هر ورک‌اسپیس **پولی** یک حساب جدا (سشن/worker/پورت مستقل) می‌سازد؛ ورک‌اسپیس Free/نامشخص اضافه
+  نمی‌شود. اگر ورک‌اسپیس عادی Free و Business پولی باشد، فقط حساب Business می‌ماند (حساب Free خودکار حذف
+  می‌شود). در لاگین دستی از `/accounts/<id>/login` اسکن انجام نمی‌شود؛ برای گسترش خودکار، auto-login (ایمیل/رمز/TOTP)
+  را تنظیم و worker را Start کنید.
 - اگر صفحهٔ مستقیم `/auth/login` خالی/سفید باز شد (دیده‌شده در 2026-12-17)، auto-login از صفحهٔ اصلی →
   دکمهٔ «Log in» → مودال ایمیل («Email address») → دکمهٔ «Continue» استفاده می‌کند.
 - بعد از ورود، پلن از Settings → Account خوانده می‌شود؛ ورک‌اسپیس عادی Plus باید `Plan … Plus` نشان دهد.
@@ -368,3 +374,12 @@ data/accounts/<ID>/gateway/auth/session.json
 - [ ] در Accounts وضعیت سشن `connected` است (یا حداقل یک‌بار Job موفق داشته‌ای).
 - [ ] در Image Studio اکانت درست انتخاب شده، `n` از `max_batch_images` بیشتر نیست.
 - [ ] برای چند اکانت: `max_running_accounts` و `global_max_inflight` را مطابق ظرفیت سرور تنظیم کرده‌ای (به `docs/OPERATIONS_FA.md` نگاه کن).
+
+### تأیید زندهٔ v0.22.0 — دو ورک‌اسپیس همین اکانت (2026-12-18)
+- chooser: «Không gian làm việc của GDC» (`ae73f19f-…`، Settings: **Business**) و «H Personal account HCY»
+  (`7dc061e0-…`، Settings: **Plus**). auto-login تازه برای هر دو ورک‌اسپیس لاگین کرد و سشن‌ها جدا ذخیره شدند:
+  `Thomas Plus` (`_account=personal`) و `Thomas Plus · Không gian làm việc của GDC` (`_account=ae73f19f-…`).
+- `selftest`: ۱۷ PASS / ۰ WARN / ۰ FAIL؛ `audit_integrity`: ۱۱ PASS / ۱ WARN (تاریخچه) / ۰ FAIL.
+- **محدودیت مصرف تصویر ChatGPT فعلاً روی هر دو ورک‌اسپیس فعال است** (Personal: available after 1:02 PM؛
+  Business: after 4:45 PM به وقت مرورگر). Job آزمایشی Business با fast-fail `rate_limited` شد (بدون retry).
+  لاگین/سشن/پلن/دسترسی هر دو سالم است؛ عکس‌سازی پس از بازنشانی سهمیه انجام می‌شود.
