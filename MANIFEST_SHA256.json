@@ -201,7 +201,7 @@
   "hub/worker_setup.py": "0abb6d88361bc8a54b1bf99620c43b697ca7511f4b8e5e5055cee86c162af565",
   "hub/workers.py": "03855ec13cff7d14efe7b055def4e5beef8ee6ef59eb9a26a8b17bb9af0e8faa",
   "hub/workspaces.py": "620d508bb6a13b89ee43f6707f711c4776af137fd7949733a478d81ee2c66489",
-  "package.json": "8f0f17255fe5ddce65efa92897bdb02f5b229c4e591a815956e48e97f76454df",
+  "package.json": "29ed4c5f8de67bb628155cd22db3481ecda91256239400b7788f0dc8629728bd",
   "preview/build.py": "48088425270c0231f30c1cac0380b0a53c1e000de9990cf563d779d47c18af6f",
   "preview/demo.js": "75c6304bdf3c86c24965cd363145558863475eda5abb6ef0529b8eb792bc508d",
   "preview/dist/demo.js": "75c6304bdf3c86c24965cd363145558863475eda5abb6ef0529b8eb792bc508d",
