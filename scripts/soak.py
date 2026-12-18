@@ -8,9 +8,16 @@ unreachable.
     python scripts/soak.py --password "$ADMIN_PASSWORD" --hours 48
     python scripts/soak.py --password ... --cycles 2 --interval 1   # smoke the monitor
     python scripts/soak.py --password ... --hours 48 --submit --yes --jobs 3
+    python scripts/soak.py --analyze data/soak/soak.csv --interval 300
 
 The script is deliberately quota-safe: --submit requires --yes and --jobs, and no more than
 that many jobs are ever submitted.
+
+``--analyze`` reads an existing CSV without touching the panel. Host sleep/suspend produces
+a wall-clock gap that must not be reported as continuous monitoring: analyze_rows reports
+``window_hours``, each gap, ``effective_hours`` and ``cycle_coverage_percent`` so a 24h wall
+window with a 5h sleep gap is honestly ~19h of coverage, not 24h. A live gap is recorded in
+the next row's ``note`` as ``gap_s=<seconds>``.
 """
 
 import argparse
@@ -109,6 +116,102 @@ def summarize(rows):
     }
 
 
+def _parse_ts(value):
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def read_rows(path):
+    path = Path(path)
+    if not path.is_file():
+        return []
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def analyze_rows(rows, interval_seconds=300.0, gap_factor=2.5):
+    """Coverage analysis of a soak CSV: wall window, host-sleep gaps, effective hours.
+
+    A gap is a spacing longer than ``gap_factor * interval_seconds`` (min 60s). Rows are
+    matched in timestamp order; rows without a parseable timestamp still count in the
+    cycle/availability totals but are skipped for gap arithmetic.
+    """
+    rows = list(rows or [])
+    result = summarize(rows)
+    result["submitted_probes"] = sum(
+        1 for row in rows if "submitted" in str(row.get("note") or "")
+    )
+    result["unreachable_cycles"] = len(rows) - result.get("reachable", 0)
+    result["online_worker_cycles"] = sum(
+        1 for row in rows if int(row.get("workers") or 0) > 0
+    )
+    result["probe_cycles"] = sum(
+        1 for row in rows if "submitted" in str(row.get("note") or "")
+    )
+    parsed = []
+    for row in rows:
+        stamp = _parse_ts(row.get("ts_utc"))
+        if stamp is not None:
+            parsed.append((stamp, row))
+    parsed.sort(key=lambda pair: pair[0])
+    if not parsed:
+        return result
+    first, last = parsed[0][0], parsed[-1][0]
+    window = max(0.0, (last - first).total_seconds())
+    threshold = max(float(interval_seconds) * gap_factor, 60.0)
+    gaps = []
+    for (a, row_a), (b, row_b) in zip(parsed, parsed[1:]):
+        delta = (b - a).total_seconds()
+        if delta > threshold:
+            gaps.append(
+                {
+                    "from": row_a.get("ts_utc"),
+                    "to": row_b.get("ts_utc"),
+                    "gap_seconds": round(delta, 1),
+                    "gap_minutes": round(delta / 60.0, 1),
+                }
+            )
+    gap_total = sum(gap["gap_seconds"] for gap in gaps)
+    effective = max(0.0, window - gap_total)
+    expected = int(window // interval_seconds) + 1 if interval_seconds > 0 else len(parsed)
+    result.update(
+        {
+            "first_cycle": parsed[0][1].get("ts_utc"),
+            "last_cycle": parsed[-1][1].get("ts_utc"),
+            "window_seconds": round(window, 1),
+            "window_hours": round(window / 3600.0, 2),
+            "interval_seconds": interval_seconds,
+            "expected_cycles": expected,
+            "cycle_coverage_percent": round(100.0 * len(parsed) / expected, 2)
+            if expected
+            else None,
+            "gaps": gaps,
+            "gap_count": len(gaps),
+            "gap_seconds": round(gap_total, 1),
+            "gap_minutes": round(gap_total / 60.0, 1),
+            "effective_seconds": round(effective, 1),
+            "effective_hours": round(effective / 3600.0, 2),
+            "effective_coverage_percent": round(100.0 * effective / window, 2)
+            if window > 0
+            else None,
+            "max_gap_minutes": max((gap["gap_minutes"] for gap in gaps), default=0.0),
+        }
+    )
+    return result
+
+
+def _gap_note(row, gap_seconds):
+    """Append a host-sleep gap marker to a row's note (keeps other notes)."""
+    marker = f"gap_s={int(round(gap_seconds))}"
+    note = str(row.get("note") or "")
+    row["note"] = f"{note} | {marker}" if note else marker
+
+
 def write_rows(path, rows, append=False):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -166,7 +269,33 @@ def main(argv=None):
         "--jobs", type=int, default=0, help="maximum number of probe jobs to submit in total"
     )
     parser.add_argument("--prompt", default="soak probe: a plain red square")
+    parser.add_argument(
+        "--analyze",
+        metavar="CSV",
+        default="",
+        help="read an existing soak CSV and print window/gap/coverage analysis (no panel access)",
+    )
+    parser.add_argument(
+        "--gap-factor",
+        type=float,
+        default=2.5,
+        help="a spacing above interval*gap-factor (min 60s) counts as a host-sleep gap",
+    )
     args = parser.parse_args(argv)
+
+    if args.analyze:
+        rows = read_rows(args.analyze)
+        print(
+            json.dumps(
+                analyze_rows(
+                    rows,
+                    interval_seconds=args.interval,
+                    gap_factor=args.gap_factor,
+                ),
+                indent=2,
+            )
+        )
+        return 0
 
     if args.submit and (not args.yes or args.jobs <= 0):
         sys.exit("--submit requires --yes and a positive --jobs budget (real quota).")
@@ -179,6 +308,7 @@ def main(argv=None):
     rows = []
     submitted = 0
     errors = 0
+    last_wall = time.time()
     # Resume a soak that was restarted (service reboot, crash) without duplicating the CSV
     # header. Every row is fsynced, so a partial line is not expected.
     first_cycle = not out.exists() or out.stat().st_size == 0
@@ -186,6 +316,9 @@ def main(argv=None):
         panel.login()
         while True:
             ts = datetime.now(timezone.utc).isoformat()
+            wall = time.time()
+            gap_seconds = wall - last_wall if args.cycles or rows else 0.0
+            gap_threshold = max(float(args.interval) * args.gap_factor, 60.0)
             try:
                 health = panel.health()
                 accounts = panel.get_json("/api/accounts")
@@ -208,6 +341,17 @@ def main(argv=None):
                         f"[soak] WARNING: panel unreachable {errors} cycles: {str(exc)[:120]}",
                         file=sys.stderr,
                     )
+            if gap_seconds > gap_threshold:
+                # Host suspend/sleep: time.sleep() does not account for wall-clock jumps.
+                # Record it so the CSV proves effective coverage instead of implying
+                # uninterrupted monitoring.
+                _gap_note(row, gap_seconds)
+                print(
+                    f"[soak] WARNING: host sleep gap {int(gap_seconds)}s before {ts} "
+                    "(effective coverage is lower than wall time)",
+                    file=sys.stderr,
+                )
+            last_wall = wall
             rows.append(row)
             write_rows(out, [row], append=not first_cycle)
             first_cycle = False

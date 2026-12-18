@@ -87,3 +87,27 @@ python scripts/soak.py --password ... --cycles 2 --interval 2 --out D:\\AAA\\tmp
 - `login_issue_cycles=2`: در لحظهٔ ثبت، نشست هیچ‌کدام از دو workerِ online در گِیج `connected` نبود (Main نشستش منقضی است و auto-login ذخیره‌شده ندارد؛ Deen در حال بازیابی خودکار بود). این یک یافتهٔ محیطی/اپراتوری است، نه ظرفیت.
 - **soak بلندمدت ۲۴–۴۸ ساعته و ۱۰ اکانت واقعی هنوز اجرا نشده است.** ابزار `scripts/soak.py` و `deploy/ninja-soak.service` آماده‌اند؛ عدد بالا فقط smoke ابزار است و نباید به‌عنوان ظرفیت provider نقل شود.
 - یادآوری میزبان توسعه: درایو `C:` پر است و تست‌ها با `TEMP/TMP` روی `D:` اجرا شدند؛ RAM آزاد در زمان تست ~۰٫۳–۲٫۲GB بود.
+
+## ثبت soak ۲۴ ساعته — v0.21.0/0.21.1 (در حال اجرا؛ 2026-12-18)
+
+اجرای detached با بودجهٔ ۳ Job واقعی (بدون submit اضافه) روی تنها اکانت Plus فعال:
+
+```bash
+python scripts/soak.py --password ... --hours 24 --interval 300 --submit --yes --jobs 3 \
+  --out data/soak/soak.csv --summary data/soak/summary.json
+python scripts/soak.py --analyze data/soak/soak.csv --interval 300   # analysis (no panel/password)
+```
+
+**میان‌دوره تا `2026-12-18T07:31:25Z`** (شروع `2026-12-17T23:15:40Z`؛ پایان برنامه‌ریزی‌شده
+`2026-12-18T23:15:40Z`):
+
+- ۳۹ چرخه؛ **۱۰۰٪ reachable** (۰ unreachable)؛ ۰ `login_issue`؛ ۰ `disk_low`؛ `max_unknown=0`؛
+  `max_effort_below=5`؛ ۳ probe Job (`f6ea173f`، `85a3e54e`، `f0535257`) همگی `completed` با ۱ تصویر.
+- ۸ چرخه worker آنلاین/متصل و ۳۱ چرخه on-demand idle (idle reaper ۲۰ دقیقه‌ای) — رفتار مورد انتظار.
+- **gap خواب میزبان: ۳۱۰٫۴ دقیقه** از `00:21:01Z` تا `05:31:23Z` (سوسپند/خواب دستگاه). پنجرهٔ دیواری
+  ۸٫۲۶ ساعت بود ولی پوشش مؤثر فقط **۳٫۰۹ ساعت (۳۷٫۳۹٪)** و cycle coverage **۳۹٪** (۳۹ از ۱۰۰ چرخهٔ
+  مورد انتظار). این gap در CSV قدیمی فقط از اختلاف timestampها قابل کشف بود؛ از v0.21.1 اجرای زنده
+  `gap_s=` را در `note` ثبت و `--analyze` gap/effective_hours را گزارش می‌کند.
+- **این اعداد ظرفیت provider نیستند** و پنجرهٔ ۲۴h هنوز کامل نشده؛ پس از `23:15:40Z` تحلیل نهایی با
+  `--analyze` ثبت شود. اگر دستگاه در طول شب چند بار بخوابد، «۲۴h دیواری» با پوشش مؤثر کمتر باید گزارش
+  شود (یا برای soak واقعی، سوسپند میزبان غیرفعال شود).

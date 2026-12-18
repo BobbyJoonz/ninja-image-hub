@@ -682,3 +682,34 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 قابلیت اطمینان ۸٫۰→۸٫۲ (صفحه‌بندی unknown + بک‌لاگ ۰ + CI green)، سیاست پلن ۸٫۵→۸٫۷ (مسیر probe پلن در CI تست شد)،
 لاگین خودکار ۷٫۵→۷٫۷، ظرفیت/مقیاس ۵٫۰→۵٫۳ (۳ probe موفق + soak در حال اجرا؛ هنوز ۱ اکانت)، خروجی ۷٫۵→۷٫۶،
 امنیت ۷٫۲ (بی‌تغییر)، UX ۸٫۰ (بی‌تغییر)، مستندات ۹٫۰. نمرهٔ «SLA تولید ۱۰ اکانتی» هنوز ~۶٫۱ است (تک‌اکانت، RAM میزبان، soak ناتمام).
+
+## v0.21.1 — صداقت soak: رصد gap خواب میزبان، میان‌دورهٔ ۲۴h و UX فاز ۵ (کار هم‌زمان)
+
+### UX فاز ۵ (commit `536b3f4` — session هم‌زمان)
+- RTL واقعی فارسی (`html[dir="rtl"]`، آینه‌کردن sidebar/کارت‌ها/جدول‌ها)، More sheet موبایل با شش
+  آیتم + CTA شناور Studio، دیالوگ‌های Darkroom و سوآپ‌های مستندات/تصاویر؛ تست‌های جدید
+  (`test_ux_backend` + `test_wave3_frontend` + Node) → **۴۹۷ passed، ۲ skipped**، Node ۲۷/۲۷؛
+  CI روی `536b3f4` سبز (run `50234494249`). پنل پس از restart کد HEAD (از جمله `login_page.py`/
+  `live_page.py`) را بارگذاری کرد. (این گزارش فقط ثبت می‌کند؛ تغییرات UX کار session دیگری است.)
+
+### میان‌دورهٔ soak ۲۴h (وضعیت تا `2026-12-18T07:31:25Z`؛ هنوز در حال اجرا)
+- شروع `2026-12-17T23:15:40Z`؛ پایان برنامه‌ریزی‌شده `2026-12-18T23:15:40Z`.
+- **۳۹ چرخه، ۰ unreachable، ۰ login_issue، ۰ disk_low، `max_unknown=0`، `max_effort_below=5`؛**
+  سه probe Job (`f6ea173f`، `85a3e54e`، `f0535257`) همگی `completed` با ۱ تصویر (بودجهٔ ۳ تمام شد).
+- ۸ چرخه worker آنلاین/متصل، ۳۱ چرخه idle طبق on-demand.
+- **gap خواب میزبان: ۳۱۰٫۴ دقیقه (۵h۱۰m)** از `00:21:01Z` تا `05:31:23Z`؛ پنجرهٔ دیواری ۸٫۲۶h،
+  پوشش مؤثر **۳٫۰۹h (۳۷٫۳۹٪)**، cycle coverage **۳۹٪** (۳۹ از ۱۰۰ چرخهٔ مورد انتظار).
+- **رفع شکاف observability:** `soak.py` حالا gap زنده را با `gap_s=` در `note` و هشدار stderr ثبت
+  می‌کند و `--analyze CSV --interval 300` (بدون پنل/رمز) `window_hours`، `gaps`، `gap_minutes`،
+  `effective_hours`، `effective_coverage_percent`، `submitted_probes` و… را گزارش می‌دهد
+  (`analyze_rows`/`read_rows` خالص + `--gap-factor`). ۵ تست جدید در `tests/test_soak.py`.
+- دستور تحلیل: `python scripts/soak.py --analyze data/soak/soak.csv --interval 300`.
+- **نتیجهٔ صادقانه:** پنجرهٔ ۲۴ ساعته با خواب میزبان پیوسته نیست؛ برای ادعای ۲۴h پوشش مؤثر ملاک
+  است یا باید سوسپند میزبان در طول soak غیرفعال شود. تحلیل نهایی پس از `23:15:40Z` ثبت می‌شود.
+
+### تست/انتشار
+- `502 passed, 2 skipped`، coverage **86.91٪** (گیت ۸۳٪)؛ Node ۲۷/۲۷؛ ruff پاک؛ doctor ۲۴ pass/۱ warn
+  (RAM)؛ seal تازه؛ نسخه `0.21.1`؛ commit/push.
+- CI: `__CI_LINE__`
+- بازنمره‌دهی: **۸٫۱ / ۱۰** (بی‌تغییر؛ صداقت/پوشش soak بهتر شد ولی soak ۲۴h کامل نشده و تک‌اکانت و
+  RAM میزبان باقی است؛ نمرهٔ SLA ۱۰ اکانتی هنوز ~۶٫۱).

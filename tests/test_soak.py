@@ -148,3 +148,101 @@ def test_submit_requires_explicit_budget():
         assert "requires --yes" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected SystemExit")
+
+def _row(ts, **extra):
+    row = {field: "" for field in soak.FIELDS}
+    row.update({"ts_utc": ts, "reachable": True, "version": "0.21.1", "accounts": 1,
+                "workers": 0, "sessions_connected": 0, "unknown": 0, "disk_low": False,
+                "login_issue": False, "effort_below_24h": 0, "note": ""})
+    row.update(extra)
+    return row
+
+
+def test_analyze_detects_host_sleep_gap_and_effective_coverage():
+    rows = [
+        _row("2026-12-17T23:15:40+00:00"),
+        _row("2026-12-17T23:20:40+00:00"),
+        _row("2026-12-17T23:25:40+00:00"),
+        _row("2026-12-18T04:35:40+00:00"),  # 310-minute host sleep gap
+        _row("2026-12-18T04:40:40+00:00"),
+    ]
+    result = soak.analyze_rows(rows, interval_seconds=300)
+    assert result["cycles"] == 5 and result["reachable"] == 5
+    assert result["gap_count"] == 1
+    gap = result["gaps"][0]
+    assert gap["from"] == "2026-12-17T23:25:40+00:00"
+    assert gap["to"] == "2026-12-18T04:35:40+00:00"
+    assert gap["gap_minutes"] == 310.0
+    assert result["window_hours"] == 5.42
+    assert result["gap_minutes"] == 310.0
+    assert result["max_gap_minutes"] == 310.0
+    # Effective monitoring is only the part not spent suspended (0.25h = 900s).
+    assert result["effective_seconds"] == 900.0
+    assert result["effective_hours"] == 0.25
+    assert result["effective_coverage_percent"] == 4.62
+    assert result["expected_cycles"] == 66
+    assert result["cycle_coverage_percent"] == 7.58
+
+
+def test_analyze_counts_unreachable_probes_and_online_cycles():
+    rows = [
+        _row("2026-12-18T00:00:00+00:00", workers="1", sessions_connected="1",
+             note="submitted abcd1234", login_issue=False),
+        soak.unreachable_row("down", "2026-12-18T00:05:00+00:00"),
+        _row("2026-12-18T00:10:00+00:00", login_issue=True),
+    ]
+    result = soak.analyze_rows(rows, interval_seconds=300)
+    assert result["cycles"] == 3
+    assert result["reachable"] == 2
+    assert result["availability_percent"] == 66.67
+    assert result["unreachable_cycles"] == 1
+    assert result["submitted_probes"] == 1
+    assert result["probe_cycles"] == 1
+    assert result["online_worker_cycles"] == 1
+    assert result["login_issue_cycles"] == 1
+    assert result["gap_count"] == 0
+    assert result["effective_hours"] == round(600 / 3600.0, 2)
+
+
+def test_analyze_empty_and_unparseable_rows():
+    empty = soak.analyze_rows([], interval_seconds=300)
+    assert empty["cycles"] == 0 and "gap_count" not in empty
+    rows = [_row("bad-ts"), _row("2026-12-18T00:00:00+00:00")]
+    result = soak.analyze_rows(rows, interval_seconds=300)
+    assert result["cycles"] == 2
+    assert result["gap_count"] == 0
+    assert result["window_hours"] == 0.0
+
+
+def test_cli_analyze_reads_csv_without_panel_or_password(tmp_path, monkeypatch, capsys):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("--analyze must not access the panel or ask for a password")
+
+    monkeypatch.setattr(soak, "Panel", forbidden)
+    out = tmp_path / "soak.csv"
+    soak.write_rows(
+        out,
+        [
+            _row("2026-12-18T00:00:00+00:00"),
+            _row("2026-12-18T01:00:00+00:00"),  # 60-minute gap
+        ],
+    )
+    rc = soak.main(["--analyze", str(out), "--interval", "300"])
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["cycles"] == 2 and data["gap_count"] == 1
+    assert data["max_gap_minutes"] == 60.0
+
+
+def test_cli_live_gap_is_written_to_note_and_warns(tmp_path, monkeypatch, capsys):
+    ticks = iter([1000.0, 1000.0, 5000.0, 5000.0])
+    monkeypatch.setattr(soak, "Panel", _FakePanel)
+    monkeypatch.setattr(soak.time, "time", lambda: next(ticks))
+    out = tmp_path / "soak.csv"
+    assert soak.main(
+        ["--password", "x", "--cycles", "2", "--interval", "0", "--out", str(out)]
+    ) == 0
+    rows = list(csv.DictReader(out.open(encoding="utf-8")))
+    assert "gap_s=" not in (rows[0]["note"] or "")
+    assert "gap_s=4000" in rows[1]["note"]
+    assert "host sleep gap 4000s" in capsys.readouterr().err

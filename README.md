@@ -10,7 +10,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Node.js](https://img.shields.io/badge/node-22%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/wal.html)
-[![Tests](https://img.shields.io/badge/tests-497%20passed%20%C2%B7%202%20skipped-2ea043)](#verification)
+[![Tests](https://img.shields.io/badge/tests-502%20passed%20%C2%B7%202%20skipped-2ea043)](#verification)
 [![Accounts](https://img.shields.io/badge/accounts-1%20to%2016-8957e5)](#multi-account-model)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20windows-6e7681)](#quick-start)
@@ -471,7 +471,7 @@ All of these are **live** unless marked *restart*. Every change requires admin s
 | `python scripts/watch.py` | `--once`, `--interval`, `--webhook` | Alerts on unresolved unknown jobs, low disk, queue stalls and an unreachable panel; de-duplicated via a state file; JSON webhook payload |
 | `python scripts/resolve_unknown.py` | `--match`, `--older-than-hours`, `--resolution`, `--yes` | Lists unresolved `unknown` jobs across **all pages** (`/api/jobs?status=unknown&offset=...`, not only the newest 200) and records an operator verdict through the one-shot resolve endpoint; read-only unless `--yes`; never re-submits upstream; resolving releases the job's reference workspace |
 | `python scripts/capacity_report.py` | `--submit --yes`, `--accounts`, `--out` | Read-only capacity snapshot by default; with `--submit` measures real wall time, queue wait, generation p50/p95 and sustained images/hour against a real panel; `--out` saves the JSON evidence |
-| `python scripts/soak.py` | `--hours`, `--interval`, `--submit --yes --jobs` | 48h monitor: health/session/queue CSV every interval; optional quota-capped real probe jobs; never auto-retries |
+| `python scripts/soak.py` | `--hours`, `--interval`, `--submit --yes --jobs`, `--analyze CSV`, `--gap-factor` | 48h monitor: health/session/queue CSV every interval; optional quota-capped real probe jobs; never auto-retries; live host-sleep gaps noted as `gap_s=`; `--analyze CSV` (no panel/password) reports wall window, gaps, effective hours/coverage and probes |
 | `python scripts/serve_preview.py` | `--host`, `--port` | Serves `preview/dist` with correct MIME types (the sample-data preview) |
 | `python scripts/audit_gallery.py` | — | **Read-only** report of missing/unindexed files; never deletes anything |
 | `python scripts/seal_manifest.py` | `--check` | Regenerates or verifies `MANIFEST_SHA256.json`; text is hashed after CRLF→LF normalisation so a Linux clone and a Windows checkout agree |
@@ -621,7 +621,7 @@ Guardrails:
 ## Verification
 
 ```bash
-python -m pytest -q --cov=hub --cov-fail-under=83   # 497 passed, 2 skipped, coverage 87.03%
+python -m pytest -q --cov=hub --cov-fail-under=83   # 502 passed, 2 skipped, coverage 86.91%
 node --test tests/frontend.test.mjs                 # 27 passed
 node --check frontend/app.js                        # + all modules + preview/demo.js
 node tests/browser_smoke.mjs                        # headless: 8 views, RTL, More sheet + CTA, axe 0, overlap 0
@@ -629,6 +629,7 @@ pip-audit -r requirements.lock                      # no known vulnerabilities
 python scripts/doctor.py                            # exit 0 = ready
 python scripts/selftest.py --password ...           # live: paid+fresh plan, connected session, notices
 python scripts/audit_integrity.py                   # read-only DB/file integrity audit
+python scripts/soak.py --analyze data/soak/soak.csv --interval 300  # soak gaps/effective coverage
 ```
 
 CI runs static checks, the full suite with a **coverage gate**, a dependency audit, and a

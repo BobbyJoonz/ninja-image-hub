@@ -189,6 +189,9 @@ The docs above are the current description. Older versioned documents were remov
   handshake in a new script. Capacity claims come only from `scripts/capacity_report.py`
   runs recorded in `docs/MEASUREMENTS_FA.md`; soak/session evidence comes from
   `scripts/soak.py`. Never describe arithmetic from software limits as measured capacity.
+  Never report soak wall time as continuous coverage: a suspended host leaves a gap;
+  `soak.py --analyze CSV --interval ...` reports host-sleep gaps (`gap_s=` is also
+  noted live) and `effective_hours`/coverage, which are the only honest soak numbers.
 - Styles are `frontend/styles/base.css` + `features.css` + `command.css` (Mission Control /
   Studio Pro layer) + `craft.css` (tokens, contrast/density/motion, onboarding/tour, help,
   preferences) + `darkroom.css` (the Night Darkroom direction: warm ground, safelight
@@ -260,7 +263,7 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 497 passed, 2 skipped (skips: symlink test and POSIX file-mode test on Windows)
+python -m pytest -q          # 502 passed, 2 skipped (skips: symlink test and POSIX file-mode test on Windows)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js
 python scripts/doctor.py     # exit 0 = ready

@@ -390,3 +390,17 @@ supervisor دیگر `idle_stopped` را revive نمی‌کند. رگرسیون�
 anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر دو رفع و با تست قفل شدند. soak ۲۴h هنوز کامل نشده و
 فقط سه probe واقعی تا این لحظه اجرا شده؛ bک‌لاگ unknown تاریخی تسویه شد ولی تاریخچهٔ ۵۶۳ Job اکانت‌های
 حذف‌شده طبق سیاست حفظ می‌شود. RAM میزبان همچنان هشدار doctor است.
+
+---
+
+## موج ۸.۱ — صداقت soak: gap خواب میزبان و گزارش پوشش مؤثر (v0.21.1)
+
+- مشاهده در میان‌دورهٔ soak ۲۴h: پنجرهٔ دیواری ۸٫۲۶h بود اما **۳۱۰٫۴ دقیقه gap خواب میزبان**
+  (`00:21:01Z→05:31:23Z`) وجود داشت؛ پوشش مؤثر ۳٫۰۹h (۳۷٫۴٪) و cycle coverage ۳۹٪. CSV قبلی این gap را
+  فقط با اختلاف timestamp نشان می‌داد.
+- `soak.py`: افزودن `analyze_rows`/`read_rows`، حالت `--analyze CSV` (بدون پنل/رمز)،
+  `--gap-factor`، ثبت `gap_s=` در `note` و هشدار زنده وقتی فاصلهٔ دیواری از آستانه بگذرد؛
+  `summarize` هم `submitted_probes`/`unreachable_cycles`/`online_worker_cycles` را در تحلیل دارد.
+- ۵ تست جدید (`tests/test_soak.py` → ۱۳ تست؛ کل ۵۰۲ passed، ۲ skipped، coverage ۸۶٫۹۱٪).
+- ثبت میان‌دوره در `docs/MEASUREMENTS_FA.md` و `docs/OPERATIONS_FA.md`. **soak ۲۴h هنوز در حال اجراست**
+  (پایان `2026-12-18T23:15:40Z`)؛ تحلیل نهایی باید پس از پایان با `--analyze` ثبت شود.

@@ -803,3 +803,18 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **تست/انتشار:** `495 passed, 2 skipped`، coverage **86.94٪** (گیت ۸۳٪)؛ تست‌های جدید: ۵ (pin) +
   ۳ (CI seed) + ۵ (بک‌لاگ/صفحه‌بندی) = ۱۳؛ نسخه `0.21.0`؛ seal؛ push؛ پنل با کد جدید و vendor pin‌شده.
   CI روی `1becc65` سبز شد (هر سه job: `static`، `full-suite`، `browser`؛ run `50183969145`). soak در حال اجراست؛ ۴ چرخهٔ اول `reachable=True` ثبت شد.
+
+### به‌روزرسانی v0.21.1 — صداقت soak: gap خواب میزبان و `--analyze`
+
+- اجرای زندهٔ `soak.py` اکنون اگر فاصلهٔ دیواری دو چرخه از `interval × gap-factor` (پیش‌فرض ۲٫۵،
+  حداقل ۶۰s) بیشتر شود، به `note` ردیف `gap_s=<ثانیه>` اضافه می‌کند و در stderr هشدار
+  «host sleep gap … effective coverage is lower than wall time» می‌دهد.
+- `python scripts/soak.py --analyze <csv> --interval 300` (بدون پنل/رمز) گزارش می‌دهد:
+  `window_hours`، `expected_cycles`، `cycle_coverage_percent`، `gaps`، `gap_minutes`،
+  `effective_hours`، `effective_coverage_percent`، `submitted_probes`، `online_worker_cycles`،
+  `unreachable_cycles`، `login_issue_cycles`.
+- **وضعیت soak ۲۴h تا 2026-12-18T07:31Z:** ۳۹ چرخه، ۰ unreachable، ۰ login issue، ۳ probe موفق؛ اما
+  **۳۱۰٫۴ دقیقه gap خواب میزبان** (`00:21→05:31Z`) → پوشش مؤثر ۳٫۰۹h از پنجرهٔ ۸٫۲۶h (۳۷٫۴٪).
+  پایان برنامه‌ریزی‌شده `2026-12-18T23:15:40Z`؛ بعد از آن `--analyze` نهایی ثبت شود.
+- **UX فاز ۵ (commit `536b3f4` کار هم‌زمان):** RTL واقعی فارسی، More sheet موبایل + CTA شناور Studio،
+  دیالوگ‌های Darkroom؛ CI روی آن سبز (`50234494249`)؛ پنل پس از restart همان کد را سرو می‌کند.
