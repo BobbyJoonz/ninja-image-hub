@@ -1347,4 +1347,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **تست‌ها:** `tests/test_doctor_system_drive.py` (۴ تست: آستانه‌ها/ورودی بد → None؛ WARN و OK در
   `check_system_drive` با monkeypatch `disk_usage`؛ درایو ناخوانا → WARN؛ ثبت‌شدن چک در `main()`).
   ۴ passed؛ ruff پاک. کل suite تمیز v0.23.3: ۵۵۱ passed/۲ skipped/coverage ۸۶٫۷۵٪ (۹m۴۹s).
-- CI: `__CI_LINE__`
+- CI: **CI روی `5b62b2c`: سبز** — هر سه job (`static`، `full-suite` لینوکس **556 passed, 1 skipped** با coverage **86.12٪**، `browser`) موفق (run `50310107334`، 13:59:58Z).
