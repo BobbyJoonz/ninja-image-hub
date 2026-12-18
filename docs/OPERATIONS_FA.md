@@ -844,3 +844,24 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   skip worker در حال اجرا/archived/fresh، بازیابی dispatch پس از probe تازه، حذف Free پس از probe
   تازه) + به‌روزرسانی تست stale در `test_plan_policy.py`. ترتیب حلقهٔ scheduler در AGENTS ثبت شد.
 - CI این commit: **CI روی `6acdb63`: سبز** — هر سه job (`static`، `full-suite`، `browser`) موفق (run `50254380972`).. پنل پس از restart روی `0.21.2`؛ soak ۲۴h همچنان در حال اجراست.
+
+### به‌روزرسانی v0.21.3 — رمزنگاری اعتبارنامهٔ auto-login در حالت سکون (DPAPI روی ویندوز)
+
+- `data/accounts/<id>/auto-login.json` پیش‌تر فقط با مجوز ۰۶۰۰/ACL محافظت می‌شد و متن ساده بود.
+  از v0.21.3 روی ویندوز محتوای اعتبارنامه با **DPAPI (current-user)** مهر می‌شود:
+  `{"v": 1, "dpapi": "<base64>"}`؛ بدون پروفایل همان کاربر ویندوز (کپی data/بکاپ روی ماشین/کاربر
+  دیگر) قابل خواندن نیست. `hub/secure_store.py` تنها پیاده‌سازی encode/decode است و هر دو خواننده
+  (`accounts.read_auto_login` و `worker_setup._read_auto_login`) از آن استفاده می‌کنند.
+- فایل‌های plaintext قدیمی هنگام اولین خواندن به‌صورت خودکار به پاکت DPAPI مهاجرت می‌کنند (بهترین
+  تلاش؛ اگر نوشتن ممکن نباشد خواندن ادامه دارد). `set_auto_login` اتمیک می‌نویسد و مجوز tmp/نهایی
+  را حفظ می‌کند.
+- **محدودیت صادقانه:** روی لینوکس DPAPI وجود ندارد؛ فایل همان JSON متن ساده با ۰۶۰۰ می‌ماند
+  (مستند است). بکاپ‌های ویندوزی حاوی پاکت DPAPI روی کاربر/ماشین دیگر قابل بازیابی نیستند؛ در آن
+  صورت اعتبارنامه را دوباره وارد کنید. API هرگز password/totp را برنمی‌گرداند (`configured`/
+  `has_totp` فقط) و worker فقط `CHATGPT_EMAIL/PASSWORD/TOTP_SECRET` را می‌بیند.
+- تست‌ها: `tests/test_secure_store.py` (۸ تست: roundtrip پاکت و نبود plaintext، سازگاری legacy و
+  پاکت‌های خراب، fallback بدون DPAPI، ذخیره/خواندن API + `worker_env` + یکتایی ایمیل با پاکت،
+  مهاجرت خودکار، فایل خراب، fallback لینوکس ۰۶۰۰، DPAPI واقعی ویندوز). تست‌های TOTP و ACL به
+  خوانندهٔ decode‌کننده به‌روز شدند.
+- **تأیید زنده:** فایل زندهٔ `auto-login.json` با `GET /api/accounts/{id}/auto-login` از plaintext به پاکت DPAPI مهاجرت کرد (`v=1`، `dpapi=true`، `password` plaintext دیگر در فایل نیست، ۰ افشای email/password/TOTP). سپس `session.json` حذف و worker ری‌استارت شد: لاگ `Session check returned "out" — triggering auto-login` → `Entering TOTP code`/`Submitted TOTP` (رمزگشایی موفق فایل مهرشده) → `Workspace chooser — selecting personal workspace` → `Login flow finished — chat interface rendered` → `Session saved` → حساب `connected/paid/identity=verified`؛ پس از تأیید، backupهای plaintext حذف شدند؛ `selftest` ۱۵ PASS/۰ WARN/۰ FAIL و `audit_integrity` ۱۱ PASS/۱ WARN/۰ FAIL.
+- CI: `__CI_LINE__`

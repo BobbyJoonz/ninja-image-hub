@@ -418,3 +418,19 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   skip؛ dispatch تا خوانش تازه بسته است.
 - **تست‌ها:** `tests/test_plan_audit.py` (۵ تست) + به‌روزرسانی تست stale پلن در `test_plan_policy.py`.
 - CI: **CI روی `6acdb63`: سبز** — هر سه job (`static`، `full-suite`، `browser`) موفق (run `50254380972`).؛ soak ۲۴h در حال اجرا (پایان `2026-12-18T23:15:40Z`).
+
+---
+
+## موج ۸.۳ — اعتبارنامهٔ auto-login در حالت سکون با DPAPI (v0.21.3)
+
+- **شکاف P6:** `auto-login.json` فقط ۰۶۰۰/ACL بود و متن ساده (رمز و TOTP) در فایل دیسک ذخیره می‌شد.
+- **رفع:** `hub/secure_store.py` (stdlib، بدون وابستگی): روی ویندوز پاکت DPAPI در محدودهٔ کاربر جاری
+  `{"v":1,"dpapi":"<base64>"}`؛ فایل‌های plaintext قدیمی در اولین خواندن مهاجرت می‌کنند؛ هر دو خواننده
+  (`accounts.read_auto_login` و `worker_setup._read_auto_login`) از یک decoder استفاده می‌کنند؛
+  `worker_env` فقط `CHATGPT_*` را می‌دهد؛ API هیچ‌وقت secret برنمی‌گرداند.
+- **محدودیت:** لینوکس DPAPI ندارد → plaintext ۰۶۰۰ (مستند)؛ بکاپ ویندوزی روی کاربر/ماشین دیگر
+  قابل decryption نیست (اعتبارنامه دوباره وارد شود).
+- **تست‌ها:** `tests/test_secure_store.py` (۸ تست؛ fake-seal روی همهٔ پلتفرم‌ها + DPAPI واقعی ویندوز)
+  و به‌روزرسانی `test_auto_login_totp.py`/`test_wave3_security.py` برای خواندن از طریق decoder.
+- **تأیید زنده:** فایل زندهٔ `auto-login.json` با `GET /api/accounts/{id}/auto-login` از plaintext به پاکت DPAPI مهاجرت کرد (`v=1`، `dpapi=true`، `password` plaintext دیگر در فایل نیست، ۰ افشای email/password/TOTP). سپس `session.json` حذف و worker ری‌استارت شد: لاگ `Session check returned "out" — triggering auto-login` → `Entering TOTP code`/`Submitted TOTP` (رمزگشایی موفق فایل مهرشده) → `Workspace chooser — selecting personal workspace` → `Login flow finished — chat interface rendered` → `Session saved` → حساب `connected/paid/identity=verified`؛ پس از تأیید، backupهای plaintext حذف شدند؛ `selftest` ۱۵ PASS/۰ WARN/۰ FAIL و `audit_integrity` ۱۱ PASS/۱ WARN/۰ FAIL.
+- CI: `__CI_LINE__`

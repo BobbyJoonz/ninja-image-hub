@@ -750,3 +750,32 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 - بازنمره‌دهی: **۸٫۱/۱۰** (سیاست پلن/قابلیت اطمینان اندکی بهتر: deadlock و فرار از حذف خودکار رفع
   شد؛ اما soak ۲۴h هنوز کامل نیست، تک‌اکانت و RAM میزبان و fallbackهای unit-only باقی‌اند؛ نمرهٔ SLA
   ۱۰ اکانتی ~۶٫۱).
+
+## v0.21.3 — رمزنگاری اعتبارنامهٔ auto-login در حالت سکون با Windows DPAPI
+
+### شکاف امنیتی باقی‌مانده (P6)
+- `data/accounts/<id>/auto-login.json` (ایمیل/رمز/TOTP برای auto-login دروازه) فقط با مجوز
+  ۰۶۰۰/ACL محافظت می‌شد و محتوا **متن ساده** بود؛ کپی پوشهٔ داده یا بکاپ روی ماشین/کاربر دیگر
+  اعتبارنامه را لو می‌داد.
+
+### رفع (v0.21.3)
+- ماژول `hub/secure_store.py` (stdlib): روی ویندوز اعتبارنامه با **DPAPI در محدودهٔ کاربر جاری**
+  مهر می‌شود: `{"v": 1, "dpapi": "<base64>"}`؛ بدون پروفایل همان کاربر قابل خواندن نیست. روی
+  غیرویندوز (لینوکس) DPAPI موجود نیست → همان JSON متن سادهٔ ۰۶۰۰ (محدودیت مستند).
+- `accounts.set_auto_login` اتمیک پاکت را می‌نویسد (tmp/نهایی با همان ACL/۰۶۰۰)؛
+  `accounts.read_auto_login` فایل‌های plaintext قدیمی را می‌خواند و در اولین خواندن به پاکت مهاجرت
+  می‌دهد؛ `worker_setup._read_auto_login` هم از همان decoder استفاده می‌کند (دو decoder جدا نداریم).
+  API همچنان فقط `configured`/`has_totp` (و email برای ادمین) برمی‌گرداند؛ `worker_env` فقط
+  `CHATGPT_EMAIL/PASSWORD/TOTP_SECRET` را به worker می‌دهد و APP_SECRET/DB/AGENT_API_KEY را نه.
+- **تست‌ها:** `tests/test_secure_store.py` (۸ تست: پاکت/نبود plaintext، legacy و پاکت خراب، fallback
+  بدون DPAPI، API + `worker_env` + یکتایی ایمیل روی پاکت، مهاجرت خودکار، فایل خراب، fallback لینوکس
+  ۰۶۰۰، DPAPI واقعی ویندوز)؛ helperهای `test_auto_login_totp.py` و `test_wave3_security.py` به
+  `read_auto_login` به‌روز شدند.
+- **تأیید زنده:** فایل زندهٔ `auto-login.json` با `GET /api/accounts/{id}/auto-login` از plaintext به پاکت DPAPI مهاجرت کرد (`v=1`، `dpapi=true`، `password` plaintext دیگر در فایل نیست، ۰ افشای email/password/TOTP). سپس `session.json` حذف و worker ری‌استارت شد: لاگ `Session check returned "out" — triggering auto-login` → `Entering TOTP code`/`Submitted TOTP` (رمزگشایی موفق فایل مهرشده) → `Workspace chooser — selecting personal workspace` → `Login flow finished — chat interface rendered` → `Session saved` → حساب `connected/paid/identity=verified`؛ پس از تأیید، backupهای plaintext حذف شدند؛ `selftest` ۱۵ PASS/۰ WARN/۰ FAIL و `audit_integrity` ۱۱ PASS/۱ WARN/۰ FAIL.
+- **تست/انتشار:** `515 passed, 2 skipped (ویندوز؛ CI لینوکس 516 passed، 1 skipped چون تست DPAPI فقط ویندوزی skip می‌شود)`؛ coverage **87.00٪** (گیت ۸۳٪)؛ Node ۲۷/۲۷؛ ruff پاک؛ seal تازه؛
+  نسخه `0.21.3`؛ commit/push.
+- CI: `__CI_LINE__`
+- **بازنمره‌دهی:** **۸٫۱/۱۰** (امنیت ۷٫۲→۷٫۷: رمز/TOTP در حالت سکون روی ویندوز مهر شد و مسیر
+  مهاجرت/تست دارد؛ اما لینوکس همچنان plaintext ۰۶۰۰، پنل بدون 2FA، و soak ۲۴h هنوز کامل نیست).
+- **باقی‌مانده:** soak تا `2026-12-18T23:15:40Z`؛ لینوکس DPAPI ندارد (مستند)؛ RAM میزبان؛ تک‌اکانت؛
+  fallback مودال لاگین و fast-fail→Edit فقط unit/JS.

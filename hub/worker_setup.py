@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
+from . import secure_store
 from .gateway_patches import apply_worker_patches
 
 
@@ -114,19 +115,14 @@ WORKER_ENV_ALLOWLIST = frozenset(
 
 
 def _read_auto_login(ctx: SetupContext, account_id: str) -> dict[str, Any] | None:
-    """Per-account credentials for the gateway's own re-login, if the operator stored them."""
-    import json
+    """Per-account credentials for the gateway's own re-login, if the operator stored them.
 
-    path = ctx.DATA / "accounts" / account_id / "auto-login.json"
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict) or not data.get("email") or not data.get("password"):
-        return None
-    return data
+    Reads the same plaintext/DPAPI-sealed file as ``accounts.read_auto_login`` (no
+    migration here: reads during worker start must not race the panel's atomic writes).
+    """
+    return secure_store.read_credential_file(
+        ctx.DATA / "accounts" / account_id / "auto-login.json"
+    )
 
 
 def worker_env(ctx: SetupContext, acc: Mapping[str, Any]) -> dict[str, str]:

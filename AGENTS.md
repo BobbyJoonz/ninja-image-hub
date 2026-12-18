@@ -170,7 +170,16 @@ The docs above are the current description. Older versioned documents were remov
 - `GET /api/health` stays unauthenticated and limited to counters/booleans: no paths, prompts, labels, keys or cookies.
 - The worker environment comes from `WORKER_ENV_ALLOWLIST` via `worker_env()` only. Never pass `dict(os.environ)` to the gateway or its browser children.
 - Password and agent-key comparisons use UTF-8 bytes; non-ASCII input must yield 401/403, never HTTP 500.
-- Optional auto-login credentials live per account in `data/accounts/<id>/auto-login.json` (mode 0600), are passed to the worker only as `CHATGPT_EMAIL/PASSWORD/TOTP_SECRET`, are never returned by the API (status exposes `configured`/`has_totp` only) and are audited without secrets. Never log them or move them into the database.
+- Optional auto-login credentials live per account in `data/accounts/<id>/auto-login.json`
+  (mode 0600 / owner ACL), are passed to the worker only as `CHATGPT_EMAIL/PASSWORD/TOTP_SECRET`,
+  are never returned by the API (status exposes `configured`/`has_totp` only) and are audited
+  without secrets. Never log them or move them into the database. On Windows the file is
+  **DPAPI-sealed** (current-user scope, `{"v":1,"dpapi":"…"}` via `hub/secure_store.py`),
+  so a copied data dir/backup without the Windows user profile is unreadable; legacy
+  plaintext files are read and migrated on read. Non-Windows hosts keep plaintext 0600
+  JSON (documented host limitation). Both `accounts.read_auto_login` and
+  `worker_setup._read_auto_login` decode through `secure_store`; never write a second
+  decoder.
 - Keep SQLite `journal_mode=WAL`, `busy_timeout=15000`, `synchronous=NORMAL` and a 15 s connect timeout.
 - Control mutations persist to `control_settings`, are validated server-side and audited without secrets. `.env` is not a live control plane.
 
@@ -184,6 +193,9 @@ The docs above are the current description. Older versioned documents were remov
   in `hub/workers.py`, which re-exports both for the runtime/tests.
 - Plan policy and owner notifications live in `hub/plan_policy.py` and
   `hub/notices.py`; their UI is `frontend/modules/notices_ui.js` + `#ownerNotice`.
+- Credential-at-rest sealing lives in `hub/secure_store.py` (stdlib DPAPI envelope +
+  pure encode/decode helpers; deterministic fake-seal tests in `tests/test_secure_store.py`,
+  real DPAPI roundtrip tested on Windows). Never log credential values.
 - A job's single execution lives in `hub/execution.py`; the scheduler keeps dispatch,
   health, wake/reap and supervision. Failure classification lives in `hub/gateway_errors.py`.
 - Shared test scaffolding lives in `tests/conftest.py` + `tests/helpers.py` (`build_hub`,
@@ -269,7 +281,9 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 507 passed, 2 skipped (skips: symlink test and POSIX file-mode test on Windows)
+python -m pytest -q          # 515 passed, 2 skipped (local Windows)
+# Linux CI: 516 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+# local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js
 python scripts/doctor.py     # exit 0 = ready

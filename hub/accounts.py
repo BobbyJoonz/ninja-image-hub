@@ -10,6 +10,7 @@ import uuid
 from urllib.parse import urlsplit
 from fastapi import HTTPException
 from sqlalchemy import func, select, update
+from . import secure_store
 from .schemas import AccountBody, AccountUpdate, AutoLoginBody, ConfirmRemove
 
 
@@ -60,8 +61,28 @@ def _restrict_file_permissions(path, directory: bool = False) -> None:
         pass
 
 
+def _write_auto_login_file(path, payload):
+    """Atomically store credentials; DPAPI-sealed on Windows, plaintext JSON elsewhere.
+
+    The account folder already exists and is owner-restricted by account creation /
+    set_auto_login; this writes the restricted temporary file and replaces the target.
+    """
+    folder = path.parent
+    temporary = folder / (AUTO_LOGIN_FILENAME + ".tmp")
+    encoded = secure_store.encode_credentials(payload)
+    temporary.write_text(json.dumps(encoded), encoding="utf-8")
+    _restrict_file_permissions(temporary)
+    os.replace(temporary, path)
+    _restrict_file_permissions(path)
+
+
 def read_auto_login(ctx, account_id):
-    """Stored auto-login credentials for a worker, or None. Never log the result."""
+    """Stored auto-login credentials for a worker, or None. Never log the result.
+
+    On Windows the file is a DPAPI envelope; legacy plaintext files are migrated to the
+    sealed format on read (best-effort; a read-only data dir still works). The returned
+    dict is the plaintext credential payload and must only be handed to ``worker_env``.
+    """
     path = _auto_login_path(ctx, account_id)
     if not path.is_file():
         return None
@@ -69,9 +90,18 @@ def read_auto_login(ctx, account_id):
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(data, dict) or not data.get("email") or not data.get("password"):
+    creds = secure_store.decode_credentials(data)
+    if not isinstance(creds, dict) or not creds.get("email") or not creds.get("password"):
         return None
-    return data
+    if not secure_store.is_protected(data):
+        encoded = secure_store.encode_credentials(creds)
+        if secure_store.is_protected(encoded):
+            try:
+                # Legacy plaintext file: upgrade in place once protection is available.
+                _write_auto_login_file(path, creds)
+            except OSError:
+                pass
+    return creds
 
 
 def auto_login_status(ctx, account_id):
@@ -139,17 +169,13 @@ def set_auto_login(ctx, account_id, body: AutoLoginBody):
     folder.mkdir(parents=True, exist_ok=True)
     _restrict_file_permissions(folder, directory=True)
     path = _auto_login_path(ctx, account_id)
-    temporary = folder / (AUTO_LOGIN_FILENAME + ".tmp")
     payload = {
         "email": email,
         "password": password,
         "totp_secret": stored_totp,
         "updated_at": ctx.now(),
     }
-    temporary.write_text(json.dumps(payload), encoding="utf-8")
-    _restrict_file_permissions(temporary)
-    os.replace(temporary, path)
-    _restrict_file_permissions(path)
+    _write_auto_login_file(path, payload)
     ctx.record_audit(
         "account.auto_login", {"account_id": account_id, "has_totp": bool(stored_totp)}
     )

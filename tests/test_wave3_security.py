@@ -61,8 +61,10 @@ def _save_auto_login(client, headers, account_id, password="s3cret-pass"):
 
 
 def _stored(ctx, account_id):
-    path = ctx.DATA / "accounts" / account_id / "auto-login.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    """Decoded stored credentials (DPAPI-sealed on Windows, legacy plaintext otherwise)."""
+    from hub import accounts
+
+    return accounts.read_auto_login(ctx, account_id) or {}
 
 
 # --------------------------------------------------------------------------- Windows ACL
