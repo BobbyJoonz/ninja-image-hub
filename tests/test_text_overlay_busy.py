@@ -7,7 +7,6 @@ outline. Existing flat light/dark tests live in tests/test_text_overlay_contrast
 """
 import io
 
-import numpy as np
 from PIL import Image, ImageChops
 
 from hub import text_overlay
@@ -45,11 +44,10 @@ def test_dark_subject_inside_light_band_still_gets_readable_ink():
     out = Image.open(io.BytesIO(composed)).convert("L")
     region = out.crop((220, 140, 680, 330))
     # Bright ink pixels appear in the dark region.
-    bright = np.asarray(region) > 200
-    assert int(bright.sum()) > 50
+    assert sum(region.histogram()[201:]) > 50
     # Outside the dark rectangle nothing was painted (background stays white).
     outside = out.crop((0, 0, 900, 120))
-    assert np.asarray(outside).min() > 240
+    assert outside.getextrema()[0] > 240
 
 
 def test_busy_striped_background_gets_stroke_and_remains_visible():
