@@ -119,17 +119,36 @@ def health(ctx):
                 ctx.accounts.c.plan_label,
                 ctx.accounts.c.plan_meta,
                 ctx.accounts.c.plan_checked_at,
+                ctx.accounts.c.cooldown_until,
             ).where(ctx.accounts.c.archived_at.is_(None))
         ).all()
+        _now = datetime.now(timezone.utc)
+
+        def _cooling_until(value):
+            if not value:
+                return None
+            try:
+                parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                return None
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed if parsed > _now else None
+
+        accounts_cooldown = sum(
+            1
+            for _label, _meta, _checked, cooldown in usable_plan_rows
+            if _cooling_until(cooldown) is not None
+        )
         accounts_paid = sum(
             1
-            for label, meta, _checked in usable_plan_rows
+            for label, meta, _checked, _cooldown in usable_plan_rows
             if plans.account_plan_status({"plan_meta": meta, "plan_label": label})
             == "paid"
         )
         accounts_plan_stale = sum(
             1
-            for label, meta, checked in usable_plan_rows
+            for label, meta, checked, _cooldown in usable_plan_rows
             if plans.account_plan_stale(
                 {"plan_meta": meta, "plan_label": label, "plan_checked_at": checked}
             )
@@ -205,6 +224,9 @@ def health(ctx):
         # dispatched and get removed automatically; the owner is notified when this is 0.
         "accounts_paid": accounts_paid,
         "accounts_plan_stale": accounts_plan_stale,
+        # Non-archived accounts currently in a provider cooldown (rate_limited after a
+        # 429/usage-limit reply). Counter only; dispatch waits until cooldown expiry.
+        "accounts_cooldown": accounts_cooldown,
         "no_paid_accounts": accounts_paid == 0,
         "notices_unread": notices_unread,
         "accounts_identity_blocked": identity_blocked,

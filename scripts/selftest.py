@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from scripts._panel import Panel, PanelError, password_from, write_json
@@ -81,6 +82,20 @@ def evaluate(health, accounts, notices=None, gallery_ok=None):
         add("PASS", "accounts", f"{len(active)} active account(s)")
 
     usable = []
+    cooling = []
+    now = datetime.now(timezone.utc)
+
+    def _cooldown_until(value):
+        if not value:
+            return None
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed if parsed > now else None
+
     for account in active:
         label = account.get("name") or str(account.get("id") or "?")[:8]
         plan_status = account.get("plan_status")
@@ -122,6 +137,15 @@ def evaluate(health, accounts, notices=None, gallery_ok=None):
                 f"account:{label}:runtime",
                 "worker stopped (on-demand: wakes on the next queued job or login)",
             )
+        cooldown = _cooldown_until(account.get("cooldown_until"))
+        if cooldown is not None:
+            cooling.append(label)
+            add(
+                "WARN",
+                f"account:{label}:cooldown",
+                f"provider cooldown until {cooldown.isoformat(timespec='seconds')} "
+                "(dispatch waits; no automatic retry)",
+            )
         if (
             plan_status == "paid"
             and not plan_stale
@@ -132,6 +156,22 @@ def evaluate(health, accounts, notices=None, gallery_ok=None):
     if active:
         if usable:
             add("PASS", "usable_accounts", f"{len(usable)} usable paid account(s): {', '.join(usable[:5])}")
+            cooling_usable = [label for label in cooling if label in usable]
+            if cooling_usable and len(cooling_usable) >= len(usable):
+                add(
+                    "WARN",
+                    "provider_cooldown",
+                    f"all {len(usable)} usable account(s) are in provider cooldown; "
+                    "dispatch waits until cooldown expiry (no automatic retry)",
+                )
+            elif cooling_usable:
+                add(
+                    "WARN",
+                    "provider_cooldown",
+                    f"{len(cooling_usable)} of {len(usable)} usable account(s) in provider cooldown",
+                )
+            else:
+                add("PASS", "provider_cooldown", "no usable account in provider cooldown")
         else:
             add("FAIL", "usable_accounts", "no usable paid/fresh/non-blocked account")
     if health.get("no_paid_accounts"):

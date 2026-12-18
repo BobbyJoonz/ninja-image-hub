@@ -921,3 +921,26 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   نگاشت 429/rate_limit). `unknown=104` تاریخی، `unresolved_unknown=0`.
 - soak همچنان تا `23:15:40Z` ادامه دارد؛ Job probe جدیدی ارسال نمی‌شود (بودجهٔ ۳ probe مصرف شده و
   سهمیهٔ تصویر provider محدود است).
+
+### به‌روزرسانی v0.21.6 — نمایان‌کردن cooldown provider در health و selftest
+
+- **شکاف دیده‌شده در 2026-12-18:** پس از fast-fail سقف مصرف، هر دو اکانت paid در cooldown بودند
+  (personal تا `10:01:45Z`، business تا `13:15:00Z`) ولی `health` فقط `accounts_paid=2` می‌گفت و
+  `selftest` هم WARNی نداشت (در آن لحظه ۱۷ PASS/۰ WARN) — اپراتور ممکن بود پنل را «آماده» ببیند در
+  حالی که تا پایان cooldown هیچ dispatchی ممکن نبود.
+- **رفع:** (۱) `/api/health` شمارندهٔ `accounts_cooldown` را اضافه کرد (اکانت‌های non-archived با
+  `cooldown_until` در آینده؛ فقط عدد، بدون timestamp/نام). (۲) `scripts/selftest.py` برای هر اکانت
+  در cooldown یک WARN (`account:<name>:cooldown: provider cooldown until ...`) و اگر همهٔ اکانت‌های
+  قابل‌استفاده در cooldown باشند WARN `provider_cooldown` («all N usable account(s) are in provider
+  cooldown; dispatch waits until cooldown expiry (no automatic retry)») می‌دهد؛ FAIL نیست چون
+  محدودیت موقت provider است و پلن/هویت دست‌نخورده‌اند. cooldown هیچ‌وقت باعث حذف خودکار یا
+  auto-retry نمی‌شود.
+- **تأیید زنده پس از restart پنل:** `health` → `accounts_paid=2`, `accounts_cooldown=2`؛
+  `selftest`: **۱۷ PASS / ۳ WARN / ۰ FAIL** (۲ WARN اکانتی + WARN «all 2 usable accounts in provider
+  cooldown»؛ cooldownهای `10:01:45Z` و `13:15:00Z`). اجرای اول بلافاصله بعد از restart یک FAIL
+  گذرای `session=unverified` داشت و پس از warm-up پاک شد. `audit`: ۱۱ PASS/۱ WARN/۰ FAIL؛ `doctor`:
+  ۲۴ pass/۱ warn (RAM). اکانت‌ها: ۲ (Thomas Plus personal/Plus و Business workspace/Business — از
+  قابلیت multi-workspace session هم‌زمان که هنوز commit نشده است).
+- **تست‌ها:** `tests/test_selftest.py` (+۲ تست: WARN cooldown برای یک/همه اکانت‌ها و PASS برای
+  cooldown منقضی؛ شمارندهٔ health فقط non-archived future و بدون افشای timestamp/نام).
+- CI: `__CI_LINE__`

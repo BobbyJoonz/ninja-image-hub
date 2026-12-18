@@ -871,3 +871,40 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 - بازنمره‌دهی: **۸٫۱/۱۰** (طبقه‌بندی شکست/قابلیت اطمینان بهتر: سقف provider دیگر `unknown`
   نمی‌سازد و refusal رگرسیون‌شده برگشت و زنده تأیید شد؛ اما سهمیهٔ تصویر provider هنوز ارسال Job
   زنده را بسته، soak ۲۴h کامل نشده و تک‌اکانت/RAM میزبان و fallbackهای unit-only باقی‌اند).
+
+## v0.21.6 — نمایان‌کردن cooldown provider در health و selftest
+
+### شکاف
+- پس از fast-fail سقف مصرف (v0.21.5)، هر دو اکانت paid در cooldown بودند (`10:01:45Z` و `13:15:00Z`)
+  اما `health` فقط `accounts_paid=2` نشان می‌داد و `selftest` هم WARNی نداشت؛ اپراتور ممکن بود پنل را
+  «آماده» ببیند در حالی که تا پایان cooldown هیچ dispatchی ممکن نبود.
+
+### رفع (v0.21.6)
+- `/api/health`: شمارندهٔ `accounts_cooldown` (اکانت‌های non-archived با `cooldown_until` در آینده؛
+  فقط عدد، بدون timestamp/نام/path).
+- `scripts/selftest.py`: WARN برای هر اکانت در cooldown (`account:<name>:cooldown: provider cooldown
+  until ...`) و WARN `provider_cooldown` وقتی همهٔ اکانت‌های قابل‌استفاده در cooldown هستند؛ FAIL
+  نیست (محدودیت موقت provider؛ پلن/هویت دست‌نخورده؛ هیچ auto-retry/حذف خودکاری رخ نمی‌دهد).
+- تست‌ها: `tests/test_selftest.py` (+۲: WARN یک/همه اکانت‌ها و PASS برای cooldown منقضی؛ شمارندهٔ
+  health فقط non-archived future و بدون افشای timestamp/نام).
+
+### تأیید زنده (پس از restart پنل)
+- health: `accounts=2`, `accounts_paid=2`, **`accounts_cooldown=2`**, `accounts_plan_stale=0`,
+  `unresolved_unknown=0`؛ اکانت‌ها: Thomas Plus (personal/Plus، cooldown تا `10:01:45Z`) و
+  Thomas Plus · Business workspace (Business، cooldown تا `13:15:00Z` — از قابلیت multi-workspace
+  session هم‌زمان که هنوز commit نشده است).
+- `selftest`: **۱۷ PASS / ۳ WARN / ۰ FAIL** (۲ WARN اکانتی + «all 2 usable account(s) are in provider
+  cooldown; dispatch waits until cooldown expiry (no automatic retry)»). اجرای اول بلافاصله پس از
+  restart یک FAIL گذرای `session=unverified` داشت و بعد از warm-up پاک شد.
+- `audit_integrity`: ۱۱ PASS/۱ WARN/۰ FAIL؛ `doctor`: ۲۴ pass/۱ warn (RAM ~۲٫۷GB آزاد).
+- soak (PID 48588) تا `23:15:40Z` ادامه دارد؛ ردیف `09:52:13Z`: `accounts=2`, `workers=2`,
+  `connected=2/2`, `unreachable=0`, `unknown=0`؛ سهمیهٔ تصویر provider همچنان محدود است.
+
+### تست/انتشار
+- تست‌های هدفمند: `tests/test_selftest.py` ۱۲/۱۲؛ ruff پاک؛ mypy strict پاک.
+- CI روی commit تمیز لینوکس: **۵۲۳ passed، ۱ skipped**، coverage **__COV__٪** (اجرای کامل محلی در
+  working tree مشترک با WIP session هم‌زمان انجام نشد؛ CI ملاک است). Node ۲۷/۲۷؛ نسخه `0.21.6`؛ seal؛
+  commit/push.
+- CI: `__CI_LINE__`
+- بازنمره‌دهی: **۸٫۱/۱۰** (قابلیت مشاهده/اعتماد عملیاتی بهتر شد: cooldown دیگر پنهان نمی‌ماند؛ اما
+  سهمیهٔ provider ارسال Job زنده را بسته، soak کامل نشده و WIP هم‌زمان/تک‌اکانت‌های وابسته باقی‌اند).

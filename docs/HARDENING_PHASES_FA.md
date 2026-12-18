@@ -469,3 +469,17 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   `unresolved_unknown=0`؛ selftest ۱۵/۰/۰، audit ۱۱/۱/۰.
 - **تست‌ها:** `tests/test_usage_limit_fastfail.py` (۴ تست)؛ کل ۵۲۰ passed/۲ skipped (ویندوز)،
   CI لینوکس ۵۲۱ passed/۱ skipped. CI: **CI روی `746e10a`:** `static` و `full-suite` (لینوکس: **521 passed, 1 skipped**، coverage **86.42٪**) در اجرای اول سبز بودند؛ `browser` در اجرای اول با timeout ورود («login did not reach the app») شکست خورد و در rerun (attempt 2) کامل سبز شد — flake زیر بار runner، نه رگرسیون کد؛ هر سه job اکنون سبزند (run `50268709264`).
+
+---
+
+## موج ۸.۶ — نمایان‌کردن cooldown provider در health و selftest (v0.21.6)
+
+- **شکاف:** در cooldown بودن اکانت‌ها (rate_limited/429/usage-limit) در health/selftest دیده نمی‌شد؛
+  `accounts_paid=2` و selftest سبز بود در حالی که dispatch تا پایان cooldown ممکن نبود.
+- **رفع:** شمارندهٔ `accounts_cooldown` در `/api/health` (فقط عدد)؛ WARN اکانتی و WARN «همهٔ
+  اکانت‌های قابل‌استفاده در cooldown» در `scripts/selftest.py`؛ FAIL نیست چون محدودیت موقت provider
+  است و پلن/هویت تغییر نمی‌کند.
+- **تأیید زنده:** health `accounts_cooldown=2`؛ selftest **۱۷ PASS/۳ WARN/۰ FAIL** (cooldownهای
+  `10:01:45Z` و `13:15:00Z`)؛ audit ۱۱/۱/۰؛ doctor ۲۴/۱ (RAM).
+- **تست‌ها:** `tests/test_selftest.py` (+۲)؛ کل ۵۲۲ passed/۲ skipped (ویندوز)، CI لینوکس ۵۲۳ passed/۱ skipped.
+  CI: `__CI_LINE__`

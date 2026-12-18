@@ -44,6 +44,13 @@ The docs above are the current description. Older versioned documents were remov
   sees None -> connected and schedules the signed-in plan/identity probe. Without this
   the v0.21.2 wake path deadlocks again: the stale account stays plan_stale until the
   6h `_refresh_plans` (live 2026-12-18: fixed, probe refreshed to paid 15s after wake).
+- A provider cooldown (`cooldown_until` after a rate_limited/429 or usage-limit reply) must be
+  visible without leaking details: `/api/health` exposes the counter `accounts_cooldown`
+  (non-archived accounts with a future cooldown; counters/booleans only) and
+  `scripts/selftest.py` WARNs per cooling account and when all usable accounts are cooling.
+  Cooldown never changes plan status, never triggers auto-removal and never auto-retries;
+  dispatch simply waits until expiry (live 2026-12-18: two paid accounts were cooling while
+  `accounts_paid=2`; selftest now reports the cooldown WARNs instead of a misleading clean run).
 - Idle-reaped workers (`idle_stopped`) are NOT revived by the crash supervisor; they wait
   for queued work, the login page or a manual Start. Only real crashes of non-idle
   autostart workers are restarted.
@@ -183,7 +190,7 @@ The docs above are the current description. Older versioned documents were remov
 ## Security
 
 - Admin routers require the session cookie; every mutation additionally requires CSRF; `/v1/*` uses the Bearer agent key.
-- `GET /api/health` stays unauthenticated and limited to counters/booleans: no paths, prompts, labels, keys or cookies.
+- `GET /api/health` stays unauthenticated and limited to counters/booleans: no paths, prompts, labels, keys or cookies (cooldowns appear only as the `accounts_cooldown` count, never as timestamps or names).
 - The worker environment comes from `WORKER_ENV_ALLOWLIST` via `worker_env()` only. Never pass `dict(os.environ)` to the gateway or its browser children.
 - Password and agent-key comparisons use UTF-8 bytes; non-ASCII input must yield 401/403, never HTTP 500.
 - Optional auto-login credentials live per account in `data/accounts/<id>/auto-login.json`
@@ -297,8 +304,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 520 passed, 2 skipped (local Windows)
-# Linux CI: 521 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 522 passed, 2 skipped (local Windows)
+# Linux CI: 523 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js

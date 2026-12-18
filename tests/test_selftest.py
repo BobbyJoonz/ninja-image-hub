@@ -1,6 +1,7 @@
 """Tests for the strict live self-test (scripts/selftest.py)."""
 
 import json
+from datetime import datetime, timedelta, timezone
 
 from scripts import selftest
 from scripts._panel import PanelError
@@ -184,3 +185,56 @@ def test_cli_unreachable_panel_returns_one(monkeypatch, capsys):
     monkeypatch.setattr(selftest, "run", boom)
     assert selftest.main(["--password", "x"]) == 1
     assert "[FAIL] panel" in capsys.readouterr().err
+
+def test_provider_cooldown_warns_but_does_not_fail():
+    future = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+    past = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    # One of two usable accounts cooling -> WARN only, overall ok.
+    accs = [_account(cooldown_until=future), _account(id="acc-2", name="Plus Two")]
+    result = selftest.summarize(
+        selftest.evaluate(_health(), accs, {"items": []}, True)
+    )
+    names = dict(_levels(result))
+    assert result["ok"] is True
+    assert names["account:Plus One:cooldown"] == "WARN"
+    assert names["provider_cooldown"] == "WARN"
+    assert "account:Plus Two:cooldown" not in names
+    assert any("1 of 2" in c["detail"] for c in result["checks"] if c["name"] == "provider_cooldown")
+
+    # All usable accounts cooling -> still WARN with the "all" wording.
+    accs = [_account(cooldown_until=future), _account(id="acc-2", name="Plus Two", cooldown_until=future)]
+    result = selftest.summarize(selftest.evaluate(_health(), accs, {"items": []}, True))
+    assert result["ok"] is True
+    assert any("all 2" in c["detail"] for c in result["checks"] if c["name"] == "provider_cooldown")
+
+    # Expired cooldown is not a warning.
+    result = selftest.summarize(selftest.evaluate(_health(), [_account(cooldown_until=past)], {"items": []}, True))
+    names = dict(_levels(result))
+    assert names["provider_cooldown"] == "PASS"
+    assert "account:Plus One:cooldown" not in names
+    assert result["warnings"] == 0
+
+
+def test_health_exposes_accounts_cooldown_counter_only(monkeypatch, tmp_path):
+    from starlette.testclient import TestClient
+
+    from helpers import auth, build_hub
+
+    module, ctx = build_hub(monkeypatch, tmp_path, runtime_installed=False)
+    with TestClient(module.app) as client:
+        h = auth(client)
+        a = client.post("/api/accounts", json={"name": "Cool A", "autostart": False}, headers=h).json()["id"]
+        b = client.post("/api/accounts", json={"name": "Cool B", "autostart": False}, headers=h).json()["id"]
+        c = client.post("/api/accounts", json={"name": "Cool C", "autostart": False}, headers=h).json()["id"]
+        future = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+        past = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+        with ctx.engine.begin() as conn:
+            conn.execute(ctx.accounts.update().where(ctx.accounts.c.id == a).values(cooldown_until=future))
+            conn.execute(ctx.accounts.update().where(ctx.accounts.c.id == b).values(cooldown_until=past))
+            conn.execute(ctx.accounts.update().where(ctx.accounts.c.id == c).values(cooldown_until=future, archived_at=ctx.now()))
+        health = client.get("/api/health").json()
+        assert health["ok"] is True
+        assert health["accounts_cooldown"] == 1  # only non-archived future cooldown
+        raw = json.dumps(health)
+        assert "cooldown_until" not in raw and future not in raw  # counters only, no timestamps
+        assert "Cool A" not in raw
