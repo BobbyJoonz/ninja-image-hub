@@ -1303,4 +1303,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   | Overlay + Quality → skip صریح | `4df70721`, `75480a1b` (`quality_verdict=skipped`) |
 - **وضعیت زنده (13:28Z):** `completed=365`, `unknown=105` (تاریخی/resolveشده)، `rate_limited=7`,
   `accounts_cooldown=0`, هر دو اکانت `online/connected/paid`, `unresolved_unknown=0`.
-- CI: `__CI_LINE__`
+- CI: **CI روی `9c79f40`: سبز** — هر سه job (`static`، `full-suite` لینوکس **546 passed, 1 skipped** با coverage **86.05٪**، `browser`) موفق (run `50305198714`، 13:30:59Z).
