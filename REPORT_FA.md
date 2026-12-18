@@ -1413,3 +1413,30 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
 - بازنمره‌دهی: **۸٫۴/۱۰** (قابلیت اطمینان soak/observability بهتر شد: ابزار پیشگیری از خواب میزبان با
   تست و استفادهٔ عملی؛ اما soak ۲۴h هنوز ~۹٫۵ ساعت باقی دارد و gap قبلی جبران‌ناپذیر است؛ مسیرهای
   fast-fail متن→Edit و modal همچنان فقط unit/Node تست شده‌اند).
+
+## v0.23.4 — هشدار doctor برای فضای کم درایو سیستم (`C:`) و ثبت تست کامل محلی
+
+### شکاف واقعی
+- درایو سیستم (`C:`) در این میزبان فقط ~۲٫۵GB آزاد داشت (در حالی که `D:` دیتا ~۲۹GB آزاد بود) و
+  `doctor` هیچ هشداری برای `C:` نمی‌داد؛ حادثهٔ ۲۰۲۶-۱۲-۱۷ (vendor/outage) با پر شدن `C:` شروع شده بود و
+  pip/npm/vendor/Chrome temp همچنان روی درایو سیستم می‌نویسند.
+
+### رفع (v0.23.4)
+- `scripts/doctor.py`: `system_drive_warning(free_mb, warn_mb=4096)` (تابع خالص) + `check_system_drive()`
+  که فضای آزاد درایو سیستم (`%SystemDrive%` ویندوز، `/` جای دیگر) را می‌خواند و زیر ۴۰۹۶MB **WARN**
+  می‌دهد (هرگز FAIL؛ خطای خواندن درایو هم WARN). در `main()` بعد از `check_ports()` ثبت شد.
+- **تأیید زنده:** اجرای `python scripts/doctor.py` اکنون
+  `[WARN] system drive: C:\ 2533 MB free … (< 4096 MB)` را نشان می‌دهد → **۲۵ pass / ۲ warn / ۰ fail**
+  (RAM budget + system drive).
+- **تست‌ها:** `tests/test_doctor_system_drive.py` (۴ تست: آستانه‌ها/ورودی بد؛ WARN و OK با monkeypatch
+  `disk_usage`؛ درایو ناخوانا → WARN؛ ثبت‌شدن چک در `main()`). ۴ passed؛ ruff پاک.
+- **اجرای کامل محلی روی درخت تمیز v0.23.3:** **۵۵۱ passed، ۲ skipped** در ۹m۴۹s، coverage **۸۶٫۷۵٪**
+  (گیت ۸۳٪)؛ CI لینوکس: ۵۵۲ passed/۱ skipped، coverage ۸۶٫۱۴٪.
+- `keep_awake` (PID 7316) و `soak` (PID 48588) زنده‌اند؛ هشدار C: نیز ثبت شد.
+
+### تست/انتشار
+- CI روی commit تمیز لینوکس: **۵۵۶ passed، ۱ skipped**، coverage **__COV__٪**؛ Node ۲۷/۲۷؛ نسخه
+  `0.23.4`؛ seal؛ commit/push.
+- CI: `__CI_LINE__`
+- بازنمره‌دهی: **۸٫۴/۱۰** (پایداری عملیاتی/observability: هشدار فضای درایو سیستم که مستقیماً ریشهٔ
+  حادثهٔ قبلی بود؛ اما soak ۲۴h هنوز ~۹ ساعت باقی دارد و C: همچنان فشرده است).

@@ -278,6 +278,47 @@ def _free_port(start):
     return None
 
 
+def system_drive_warning(free_mb, warn_mb=4096):
+    """Warn when the OS system drive is nearly full.
+
+    The Hub's data lives on its own volume, but pip/npm/.env/Chrome profiles and the
+    gateway vendor install use the system drive: the 2026-12-17 outage started with a
+    full C:. Warn (never fail) below ``warn_mb`` (4 GB) free; a host whose data dir is
+    the system drive is already covered by the Panel's ``min_free_disk_mb`` gate.
+    """
+    try:
+        free_mb = int(free_mb)
+    except (TypeError, ValueError):
+        return None
+    if free_mb >= int(warn_mb):
+        return None
+    return (
+        f"system drive has only {free_mb} MB free (< {int(warn_mb)} MB); "
+        "pip/npm/vendor/Chrome temp files can fail when it fills"
+    )
+
+
+def check_system_drive():
+    """Report free space on the OS system drive (C: on Windows, / elsewhere)."""
+    drive = os.getenv("SystemDrive", "") if os.name == "nt" else ""
+    target = (drive + os.sep) if drive else os.sep
+    try:
+        free_mb = shutil.disk_usage(target).free // (1024 * 1024)
+    except OSError as exc:
+        record("warn", "system drive", f"cannot read free space for {target}: {exc}")
+        return
+    warning = system_drive_warning(free_mb)
+    if warning:
+        record(
+            "warn",
+            "system drive",
+            f"{target} {free_mb} MB free — {warning}",
+            "free the system drive (clear caches/old backups); keep the Hub's data dir on another volume",
+        )
+    else:
+        record("ok", "system drive", f"{target} {free_mb} MB free")
+
+
 def check_memory(data=None):
     try:
         import psutil
@@ -611,6 +652,7 @@ def main():
     check_worker_patches(data)
     check_linux_host()
     check_ports()
+    check_system_drive()
 
     failures = [r for r in RESULTS if r["level"] == "fail"]
     warnings = [r for r in RESULTS if r["level"] == "warn"]

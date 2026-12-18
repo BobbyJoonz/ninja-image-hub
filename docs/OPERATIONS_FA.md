@@ -1329,3 +1329,22 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **وضعیت فعلی:** `C:` فقط ~۲٫۷GB آزاد و `D:` ~۲۸٫۵GB؛ `RAM` آزاد ~۱GB؛ هر دو اکانت online/connected
   و `accounts_cooldown=0`؛ soak تا 13:34Z: ۱۱۰ چرخه، ۰ unreachable، `effective_hours=9.05`
   (پوشش ۶۳٫۶٪). CI: **CI روی `cb88866`: سبز** — هر سه job (`static`، `full-suite` لینوکس **552 passed, 1 skipped** با coverage **86.14٪**، `browser`) موفق (run `50306987022`، 13:41:41Z).
+
+### به‌روزرسانی v0.23.4 — هشدار doctor برای فضای کم درایو سیستم (`C:`)
+
+- **شکاف واقعی (13:45Z):** درایو `C:` فقط ~۲٫۵GB آزاد داشت در حالی که `D:` (دیتا) ~۲۹GB آزاد بود و
+  `doctor` هیچ هشداری برای `C:` نمی‌داد؛ حادثهٔ ۲۰۲۶-۱۲-۱۷ (از دست رفتن vendor/outage) با پر شدن `C:`
+  شروع شده بود و pip/npm/Chrome temp/vendor همچنان از درایو سیستم استفاده می‌کنند.
+- **رفع:** `scripts/doctor.py`:
+  - `system_drive_warning(free_mb, warn_mb=4096)` (تابع خالص؛ < ۴۰۹۶MB → پیام، ≥ ۴۰۹۶ → None).
+  - `check_system_drive()` فضای آزاد درایو سیستم (`%SystemDrive%` روی ویندوز، `/` جای دیگر) را
+    می‌خواند و در صورت کمبود **WARN** می‌دهد (هرگز FAIL؛ چون دیتای Hub ممکن است روی درایو دیگری باشد و
+    گیت `min_free_disk_mb` پنل همان را پوشش می‌دهد). خطا در خواندن درایو هم WARN است.
+  - در `main()` بعد از `check_ports()` ثبت شد. اگر `SystemDrive` خالی باشد روی `/` fallback می‌کند.
+- **تأیید زنده:** `python scripts/doctor.py` روی همین میزبان اکنون
+  `[WARN] system drive: C:\ 2533 MB free … (< 4096 MB)` را نشان می‌دهد: **۲۵ pass / ۲ warn / ۰ fail**
+  (warnها: RAM budget و system drive).
+- **تست‌ها:** `tests/test_doctor_system_drive.py` (۴ تست: آستانه‌ها/ورودی بد → None؛ WARN و OK در
+  `check_system_drive` با monkeypatch `disk_usage`؛ درایو ناخوانا → WARN؛ ثبت‌شدن چک در `main()`).
+  ۴ passed؛ ruff پاک. کل suite تمیز v0.23.3: ۵۵۱ passed/۲ skipped/coverage ۸۶٫۷۵٪ (۹m۴۹s).
+- CI: `__CI_LINE__`

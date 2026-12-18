@@ -217,7 +217,11 @@ The docs above are the current description. Older versioned documents were remov
   stable for operator tools.
 - `scripts/doctor.py` must warn when an installed worker workspace lacks the
   `ninja:fast-prompt-insert` marker or when a running gateway's `RENDER_WAIT_SEC` differs from
-  the `render_wait_sec` setting; warnings must not fail the doctor (exit 0).
+  the `render_wait_sec` setting; warnings must not fail the doctor (exit 0). It also warns when
+  the OS system drive (C: on Windows, / elsewhere) has < 4096 MB free: the Hub's data can live on
+  another volume while pip/npm/vendor/Chrome temp files still fill the system drive (the
+  2026-12-17 outage started with a full C:). This is a WARN, never a FAIL; `system_drive_warning`
+  is a pure helper in `tests/test_doctor_system_drive.py`.
 - Tests allocate worker ports from `GATEWAY_PORT_BASE` (default 41000; tests use 43000) so a
   live panel's workers cannot collide with a test run.
 
@@ -366,8 +370,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 551 passed, 2 skipped (local Windows)
-# Linux CI: 552 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 555 passed, 2 skipped (local Windows)
+# Linux CI: 556 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js
