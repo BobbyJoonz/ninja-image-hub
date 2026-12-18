@@ -1106,3 +1106,4 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
   `audit`: ۱۱ PASS/۱ WARN/۰ FAIL؛ soak تا `11:07Z`: ۸۲ چرخه، ۸۲ reachable، ۰ unreachable،
   ۴ login_issue گذرا، ۱ gap خواب میزبان ۳۱۰٫۴m، `effective_hours=6.7` (پوشش ۵۶٫۴۲٪).
 - این نسخه فقط مستندات/ثبت شواهد است (بدون تغییر کد)؛ CI پس از push اجرا می‌شود.
+- CI روی `24de64e`: **سبز** — `static`، `full-suite` (لینوکس **537 passed, 1 skipped**، coverage **86.14٪**) و `browser` موفق (run `50283687705`، 11:16:21Z).

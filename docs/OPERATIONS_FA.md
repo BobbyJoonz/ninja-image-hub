@@ -1091,3 +1091,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   (۱۰۴ تاریخی + ۱ resolveشده `not_delivered`)، `unresolved_unknown=0`, `rate_limited=6`؛
   `selftest` ۱۶ PASS/۳ WARN/۰ FAIL؛ `audit` ۱۱ PASS/۱ WARN/۰ FAIL؛ soak تا 11:07Z: ۸۲ چرخه،
   ۸۲ reachable، ۰ unreachable، `effective_hours=6.7` (پوشش ۵۶٫۴۲٪).
+- CI روی `24de64e`: **سبز** — `static`، `full-suite` (لینوکس **537 passed, 1 skipped**، coverage **86.14٪**) و `browser` موفق (run `50283687705`، 11:16:21Z).
