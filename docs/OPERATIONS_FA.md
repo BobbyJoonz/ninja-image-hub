@@ -1304,3 +1304,28 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **وضعیت زنده (13:28Z):** `completed=365`, `unknown=105` (تاریخی/resolveشده)، `rate_limited=7`,
   `accounts_cooldown=0`, هر دو اکانت `online/connected/paid`, `unresolved_unknown=0`.
 - CI: **CI روی `9c79f40`: سبز** — هر سه job (`static`، `full-suite` لینوکس **546 passed, 1 skipped** با coverage **86.05٪**، `browser`) موفق (run `50305198714`، 13:30:59Z).
+
+### به‌روزرسانی v0.23.3 — جلوگیری از خواب میزبان در soak طولانی (`scripts/keep_awake.py`)
+
+- **مشکل واقعی soak ۲۴h:** میزبان ویندوزی روی AC با timeout یک‌ساعتهٔ idle می‌خوابد و پروسهٔ busy
+  soak/worker آن را «فعالیت کاربر» حساب نمی‌کند؛ در همین soak ۲۴h یک gap **۳۱۰ دقیقه‌ای** (00:21Z→05:31Z)
+  ثبت شد و پوشش مؤثر را پایین آورد. `powercfg /requests` هم بدون دسترسی admin قابل بررسی نیست.
+- **ابزار جدید `scripts/keep_awake.py`:**
+  - بدون نیاز به admin، `SetThreadExecutionState(ES_SYSTEM_REQUIRED|ES_CONTINUOUS)` (flags
+    `0x80000001`) را برای `--hours` نگه می‌دارد و در خروج عادی یا Ctrl+C فقط `ES_CONTINUOUS` را
+    برمی‌گرداند (هیچ تنظیم power scheme را تغییر نمی‌دهد؛ AWAYMODE درخواست نمی‌شود).
+  - `--tick` برای heartbeat در `--log` (هر ۶۰ ثانیه یک خط `awake remaining_min=…`) و `--dry-run`
+    برای نمایش flags بدون خوابیدن.
+  - روی لینوکس/مک فقط راهنمای جایگزین چاپ می‌کند (`systemd-inhibit --what=sleep:idle -- …` /
+    `caffeinate -i`) و هیچ‌وقت نمی‌خوابد. `soak.py --analyze` همچنان تنها منبع حقیقت برای gap/effective
+    coverage است.
+- **استفاده در این soak:** پس از 13:37Z پروسهٔ `keep_awake` با `--hours 10.5 --tick 60
+  --log data/soak/keep_awake.log` راه‌اندازی شد (PID 7316) تا تا ~00:08Z (بعد از پایان soak در
+  `23:15:40Z`) میزبان بیدار بماند. هر زمان می‌توان با بستن پروسه یا `taskkill /PID 7316 /F` متوقفش کرد.
+- **تست‌ها:** `tests/test_keep_awake.py` (۶ تست: flags صحیح و بدون AWAYMODE؛ نگه‌داشتن/آزادکردن درخواست
+  + heartbeat log؛ پاک‌کردن درخواست هنگام KeyboardInterrupt؛ چاپ راهنمای غیرویندوز بدون sleep؛ dry-run؛
+  رد hours غیرمثبت). اجرا: **۶ passed**؛ ruff پاک. (یک باگ در حین تست پیدا و رفع شد: `run()` به‌جای
+  `sleep` تزریقی از `time.sleep` سراسری استفاده می‌کرد و تست را ۳۰ دقیقه معطل کرد.)
+- **وضعیت فعلی:** `C:` فقط ~۲٫۷GB آزاد و `D:` ~۲۸٫۵GB؛ `RAM` آزاد ~۱GB؛ هر دو اکانت online/connected
+  و `accounts_cooldown=0`؛ soak تا 13:34Z: ۱۱۰ چرخه، ۰ unreachable، `effective_hours=9.05`
+  (پوشش ۶۳٫۶٪). CI: `__CI_LINE__`

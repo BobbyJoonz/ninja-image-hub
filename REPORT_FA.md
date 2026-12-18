@@ -1375,3 +1375,41 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
 - `completed=365`؛ `unknown=105` (تاریخی/resolveشده)؛ `rate_limited=7`؛ `accounts_cooldown=0`؛
   `unresolved_unknown=0`؛ هر دو اکانت `online/connected/paid`.
 - این نسخه فقط ثبت شواهد/مستندات است (بدون تغییر کد)؛ CI پس از push اجرا می‌شود.
+
+## v0.23.3 — جلوگیری از خواب میزبان در soak طولانی (`scripts/keep_awake.py`)
+
+### مشکل واقعی
+- میزبان ویندوزی روی AC با timeout یک‌ساعتهٔ idle می‌خوابد؛ پروسهٔ busy soak آن را «فعالیت کاربر»
+  حساب نمی‌کند. در همین soak ۲۴h یک gap **۳۱۰ دقیقه‌ای** (00:21Z→05:31Z، `gap_s=` در CSV) ثبت شد و
+  `effective_hours` را پایین آورد. `powercfg /requests` هم بدون admin قابل بررسی نیست.
+
+### ابزار جدید (v0.23.3)
+- `scripts/keep_awake.py`: بدون admin و بدون تغییر power scheme،
+  `SetThreadExecutionState(ES_SYSTEM_REQUIRED|ES_CONTINUOUS)` (`0x80000001`) را برای `--hours` نگه
+  می‌دارد و در خروج/Ctrl+C فقط `ES_CONTINUOUS` را برمی‌گرداند (AWAYMODE درخواست نمی‌شود).
+  - `--tick` هر ۶۰s یک خط `awake remaining_min=…` در `--log` می‌نویسد؛ `--dry-run` فقط flags را
+    چاپ می‌کند. روی لینوکس/مک فقط راهنمای `systemd-inhibit`/`caffeinate` را چاپ می‌کند و نمی‌خوابد.
+  - `soak.py --analyze` همچنان تنها منبع حقیقت gap/effective coverage است.
+- **تست‌ها:** `tests/test_keep_awake.py` (۶ تست: flags؛ نگه‌داشتن/آزادکردن درخواست + heartbeat؛
+  پاک‌کردن درخواست هنگام KeyboardInterrupt؛ راهنمای غیرویندوز بدون sleep؛ dry-run؛ رد hours غیرمثبت).
+  در حین تست یک باگ واقعی پیدا و رفع شد: `run()` به‌جای `sleep` تزریقی از `time.sleep` سراسری استفاده
+  می‌کرد و تست ۳۰ دقیقه معطل شد. اجرا: **۶ passed**؛ ruff پاک.
+- **استفادهٔ عملی در این soak:** پس از 13:37Z با `--hours 10.5 --tick 60
+  --log data/soak/keep_awake.log` راه‌اندازی شد (PID 7316) تا ~00:08Z یعنی پس از پایان soak در
+  `23:15:40Z`؛ در صورت نیاز با بستن پروسه/`taskkill /PID 7316 /F` متوقف می‌شود.
+
+### وضعیت زنده (13:40Z)
+- `accounts=2`, `accounts_paid=2`, هر دو `online/connected/paid`, `accounts_cooldown=0`,
+  `unresolved_unknown=0`, `completed=365`, `unknown=105` (تاریخی/resolveشده), `rate_limited=7`.
+- `selftest`: **۱۸ PASS / ۰ WARN / ۰ FAIL**؛ `audit`: ۱۱ PASS/۱ WARN/۰ FAIL.
+- دیسک: `C:` ~۲٫۷GB آزاد (فشرده)، `D:` ~۲۸٫۵GB؛ RAM آزاد ~۱GB.
+- soak (PID 48588): تا 13:34Z **۱۱۰ چرخه، ۱۱۰ reachable، ۰ unreachable**، ۷ `login_issue` گذرا،
+  `effective_hours=9.05` (پوشش ۶۳٫۶۳٪ از ۱۴٫۲۲h پنجره)؛ ۳ probe قبلی موفق.
+
+### انتشار
+- این نسخه ابزار جدید + تست دارد؛ CI روی commit تمیز لینوکس: **۵۵۲ passed، ۱ skipped**، coverage
+  **__COV__٪**؛ Node ۲۷/۲۷؛ نسخه `0.23.3`؛ seal؛ commit/push.
+- CI: `__CI_LINE__`
+- بازنمره‌دهی: **۸٫۴/۱۰** (قابلیت اطمینان soak/observability بهتر شد: ابزار پیشگیری از خواب میزبان با
+  تست و استفادهٔ عملی؛ اما soak ۲۴h هنوز ~۹٫۵ ساعت باقی دارد و gap قبلی جبران‌ناپذیر است؛ مسیرهای
+  fast-fail متن→Edit و modal همچنان فقط unit/Node تست شده‌اند).

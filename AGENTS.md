@@ -286,6 +286,15 @@ The docs above are the current description. Older versioned documents were remov
   Never report soak wall time as continuous coverage: a suspended host leaves a gap;
   `soak.py --analyze CSV --interval ...` reports host-sleep gaps (`gap_s=` is also
   noted live) and `effective_hours`/coverage, which are the only honest soak numbers.
+- A busy soak process does not count as user input on Windows: the host can sleep on its AC idle
+  timeout and create a gap (live 2026-12-18: 310-minute gap during the 24h soak). Run
+  `python scripts/keep_awake.py --hours <h> --log <file>` alongside a long soak to hold
+  `ES_SYSTEM_REQUIRED|ES_CONTINUOUS` for a bounded time and clear it on exit/Ctrl+C; it needs no
+  administrator rights and changes no system power setting. On Linux use
+  `systemd-inhibit --what=sleep:idle -- python scripts/soak.py ...`; on macOS `caffeinate -i`.
+  `soak.py --analyze` remains the source of truth: it always reports real host-sleep gaps and
+  `effective_hours`/coverage. `keep_awake.py --dry-run` prints the flags without sleeping, and
+  non-Windows hosts only print the POSIX hint. Tests: `tests/test_keep_awake.py`.
 - Styles are `frontend/styles/base.css` + `features.css` + `command.css` (Mission Control /
   Studio Pro layer) + `craft.css` (tokens, contrast/density/motion, onboarding/tour, help,
   preferences) + `darkroom.css` (the Night Darkroom direction: warm ground, safelight
@@ -357,8 +366,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 545 passed, 2 skipped (local Windows)
-# Linux CI: 546 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 551 passed, 2 skipped (local Windows)
+# Linux CI: 552 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js
