@@ -1278,4 +1278,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   **۸۶٫۸۶٪** (CI لینوکس: `546 passed, 1 skipped`, coverage `86.05%`)؛ `watch.py --once` روی حالت
   cooldown هر دو اکانت، هشدار `provider_cooldown` («All 2 paid account(s) are in provider
   cooldown…») را همان‌طور که طراحی شده تولید کرد (تأیید زندهٔ v0.21.7).
-- CI: `__CI_LINE__`
+- CI: **CI روی `2487d3f`: سبز** — هر سه job (`static`، `full-suite` لینوکس **546 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50303587770`، 13:21:21Z).
