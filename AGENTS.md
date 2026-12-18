@@ -146,6 +146,16 @@ The docs above are the current description. Older versioned documents were remov
   explicit `generation_failed` outcomes are known failures and become `failed` with the real
   reason; only `timeout`, `server_error` and an unparseable/empty kind stay `unknown`. Never
   auto-retry either state.
+- A plan/usage-limit text reply is a **known limit**, not `unknown`: `imageOutcomePredicate`
+  (asset `hub/patches/refine_text_reply_fastfail.js`, marker `ninja:usage-limit-text-fastfail`)
+  maps a NEW assistant text such as "not enough usage available" / "image generation
+  limit" to the existing `limit` outcome -> gateway `rate_limit` / HTTP 429 -> Hub job
+  `rate_limited` + account cooldown, with no automatic retry. Live 2026-12-18: 27s to
+  `rate_limited` instead of a 240s timeout -> `unknown`. Keep upstream's
+  `refusalPatterns -> 'refused'` line in the predicate
+  (`ninja:refine-text-reply-preserve-refusal`; the v0.18.2-v0.21.4 refine patch had
+  replaced it). `_patch_refine_text_reply_fastfail` is upgrade-aware and rewrites an old
+  worker block on its next Start; never leave an installed worker on the old asset.
 - `scripts/resolve_unknown.py` is the only bulk reconciliation path: read-only by default,
   mutates only with `--yes`, only for still-unresolved `unknown` jobs. It must walk every
   page of `GET /api/jobs?status=unknown&offset=...` (never a single `limit=200`): a
@@ -287,8 +297,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 516 passed, 2 skipped (local Windows)
-# Linux CI: 517 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 520 passed, 2 skipped (local Windows)
+# Linux CI: 521 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js

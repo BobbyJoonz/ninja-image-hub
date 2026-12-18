@@ -824,3 +824,50 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 - بازنمره‌دهی: **۸٫۱/۱۰** (قابلیت اطمینان/سیاست پلن اندکی بهتر: مسیر stale audit زنده تأیید شد و
   باگ cache نشست رفع شد؛ اما سقف مصرف تصویر provider اکنون ارسال Job زنده را موقتاً مسدود کرده،
   soak ۲۴h کامل نشده و تک‌اکانت/RAM میزبان باقی است).
+
+## v0.21.5 — fast-fail متن سقف مصرف/usage limit و بازگردانی refusal در predicate
+
+### شکاف‌هایی که پیدا و رفع شدند
+- **۲۴۰s → unknown برای سقف مصرف:** وقتی ChatGPT به‌جای تصویر متن «There's not enough usage
+  available on your plan to create images right now, but more will be…» را برگرداند، predicate
+  فقط «reached your image creation limit» را می‌شناخت؛ Job `aa74a9f3` و `0f4d1643` پس از ۲۴۰s با
+  `unknown` تمام شدند (و دستی `not_delivered` resolve شدند). این outcome قطعیِ محدودیت provider است.
+- **رگرسیون refusal:** پچ refine قدیمی (v0.18.2) هنگام جای‌گذاری، خط
+  `if (tailChanged && refusalPatterns.some(pattern => isNew(pattern))) return 'refused';` را از
+  `imageOutcomePredicate` حذف کرده بود؛ refusalهای متنی (غیر از بنر «we're so sorry») هم به
+  timeout و `unknown` می‌رفتند.
+
+### رفع (v0.21.5)
+- asset `hub/patches/refine_text_reply_fastfail.js`:
+  - `usageLimitPatterns` («not enough usage available»، «image generation limit/creation limit»،
+    «limit for creating images»، …) در صورت **متن جدید** در نوبت assistant → `'limit'` (همان
+    outcome موجود)؛ gateway `rate_limit`/429 → Hub Job **`rate_limited`** + `cooldown_until` و
+    هیچ auto-retry.
+  - بازگرداندن خط `refusalPatterns → 'refused'` (نشانگر `ninja:refine-text-reply-preserve-refusal`).
+- `_patch_refine_text_reply_fastfail` **upgrade-aware** شد: worker موجود با بلوک قدیمی در
+  Start بعدی به‌صورت درجا با asset جدید جایگزین می‌شود (idempotent؛ current = no-op)؛ بدون این،
+  `ensure_worker_copy` بلوک قدیمی را دست‌نخورده نگه می‌داشت.
+- تست‌ها: `tests/test_usage_limit_fastfail.py` (۴ تست: نشانگرها/حفظ refusal/idempotence؛ رفتار
+  predicate برای usage/refusal/policy/text_reply/متن قدیمی؛ ارتقای درجای worker قدیمی؛ نگاشت
+  429/rate_limit).
+
+### تأیید زنده
+- پس از restart پنل، worker copy نشانگر `ninja:usage-limit-text-fastfail` (۱) و خط refusal (۱) و
+  refine marker (۱) داشت.
+- Job `a66f797b` در حالی که سهمیهٔ تصویر provider هنوز تمام بود: `queued → running →
+  rate_limited` در **۲۷٫۲ ثانیه** (gateway 429 در ۲۲٫۹s؛ قبلاً ۲۴۰s → `unknown`).
+  پیام: `Provider rate-limited this account; paused until 2026-12-18T10:01:45Z. No automatic
+  retry.`؛ حساب cooldown ۳۰ دقیقه‌ای گرفت (`10:01:45Z`)؛ `rate_limited` health: ۴→۵؛ `unknown` روی
+  ۱۰۴ تاریخی ثابت؛ `unresolved_unknown=0`؛ `selftest` ۱۵ PASS/۰ WARN/۰ FAIL؛ `audit` ۱۱ PASS/۱ WARN/۰ FAIL.
+- محدودیت صادقانه: این fast-fail سقف provider را برنمی‌دارد؛ تا ریست‌شدن سهمیه، هر تلاش پس از
+  cooldown ۳۰ دقیقه‌ای دوباره سریع `rate_limited` می‌شود (که رفتار درست است). Job زندهٔ جدید نفرستید.
+
+### تست/انتشار
+- **تست‌ها:** `tests/test_usage_limit_fastfail.py` (۴ تست)؛ CI روی commit تمیز لینوکس: **۵۲۱ passed، ۱ skipped**،
+  coverage **__COV__٪** (اجرای کامل محلی در working tree مشترک همراه با WIP session هم‌زمان: ۵۲۹ passed/۲ skipped
+  شامل ۹ تست `test_workspaces` آن session، coverage ۸۴٫۹۵٪ — آن تغییرات جزو این commit نیستند).
+- CI: `__CI_LINE__`
+- soak همچنان تا `23:15:40Z` ادامه دارد (۳ probe قبلی موفق؛ پس از آن پایش فقط).
+- بازنمره‌دهی: **۸٫۱/۱۰** (طبقه‌بندی شکست/قابلیت اطمینان بهتر: سقف provider دیگر `unknown`
+  نمی‌سازد و refusal رگرسیون‌شده برگشت و زنده تأیید شد؛ اما سهمیهٔ تصویر provider هنوز ارسال Job
+  زنده را بسته، soak ۲۴h کامل نشده و تک‌اکانت/RAM میزبان و fallbackهای unit-only باقی‌اند).

@@ -453,3 +453,19 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
 - **soak تا 09:07Z:** ۵۸ چرخه، ۰ unreachable، ۲ login_issue گذرا (warm-up restart)، ۱ gap خواب
   میزبان ۳۱۰٫۴m، effective ۴٫۶۸h (۴۷٫۵٪). **هنوز در حال اجرا** تا `23:15:40Z`.
 - CI: **CI روی `992c560`: سبز** — هر سه job (`static`، `full-suite` با لینوکس **517 passed, 1 skipped** و coverage **86.39٪**، `browser`) موفق (run `50263601075`).
+
+---
+
+## موج ۸.۵ — fast-fail متن usage limit و بازگردانی refusal در predicate (v0.21.5)
+
+- **شکاف ۱:** متن سقف مصرف ChatGPT («not enough usage available on your plan to create images…»)
+  در predicate تطبیق نمی‌خورد → ۲۴۰s انتظار → ۵۰۴ → `unknown` (نیاز به resolve دستی).
+- **شکاف ۲ (رگرسیون):** پچ refine قدیمی خط `refusalPatterns → 'refused'` را حذف کرده بود؛ refusalها
+  هم تا timeout می‌رفتند.
+- **رفع:** `usageLimitPatterns` + خروجی `'limit'` در asset refine؛ برگرداندن خط refusal؛
+  `_patch_refine_text_reply_fastfail` ارتقای درجای workerهای قدیمی در Start بعدی (idempotent).
+- **تأیید زنده:** worker ارتقا یافت؛ Job `a66f797b` در **۲۷٫۲s** `rate_limited` شد (نه ۲۴۰s →
+  `unknown`)؛ حساب cooldown ۳۰ دقیقه‌ای گرفت (`10:01:45Z`)، `unknown` تاریخی ۱۰۴ ثابت،
+  `unresolved_unknown=0`؛ selftest ۱۵/۰/۰، audit ۱۱/۱/۰.
+- **تست‌ها:** `tests/test_usage_limit_fastfail.py` (۴ تست)؛ کل ۵۲۰ passed/۲ skipped (ویندوز)،
+  CI لینوکس ۵۲۱ passed/۱ skipped. CI: `__CI_LINE__`

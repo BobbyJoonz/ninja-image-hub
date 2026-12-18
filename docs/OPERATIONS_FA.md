@@ -892,3 +892,32 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **soak تا `09:07Z`:** ۵۸ چرخه، ۵۸ reachable، ۰ unreachable، ۲ `login_issue` گذرا (warm-up پس از
   restartهای پنل در 08:06 و 08:51)، ۱ gap خواب میزبان ۳۱۰٫۴m، `effective_hours=4.68` (~۴۷٫۵٪ پوشش
   تا این لحظه). soak همچنان تا `23:15:40Z` ادامه دارد.
+
+### به‌روزرسانی v0.21.5 — fast-fail متن سقف مصرف/usage limit و بازگردانی refusal در predicate
+
+- **مشکل ۱ (زنده 2026-12-18):** پاسخ متنی ChatGPT «There's not enough usage available on your
+  plan to create images right now…» با الگوهای موجود predicate (فقط «reached your image creation
+  limit») تطبیق نمی‌کرد؛ gateway تا ۲۴۰s منتظر می‌ماند و Job با ۵۰۴ → **`unknown`** می‌شد (Job
+  `aa74a9f3` و `0f4d1643`). این یک سقف قطعی provider است نه outcome نامعلوم.
+- **مشکل ۲ (رگرسیون پچ):** پچ refine نسخهٔ v0.18.2 خط `if (tailChanged && refusalPatterns.some(...))
+  return 'refused';` را از predicate حذف کرده بود؛ refusalهای غیر از بنر «we're so sorry» هم به
+  timeout می‌رفتند. حالا در همان asset برگشته و تست رفتاری دارد.
+- **رفع:** asset `hub/patches/refine_text_reply_fastfail.js` با `usageLimitPatterns`
+  («not enough usage available»، «image generation limit/creation limit»، …) در صورت **متن جدید**
+  در نوبت assistant مقدار `'limit'` می‌دهد → gateway `rate_limit`/429 → hub Job **`rate_limited`**
+  + `cooldown_until` (پیش‌فرض ۳۰ دقیقه) و هیچ auto-retry؛ `unknown` نمی‌شود. `_patch_refine_text_reply_fastfail`
+  حالا **upgrade-aware** است: workerهای موجود (v0.18.2–v0.21.4) در Start بعدی بلوک قدیمی درجا با
+  asset جدید جایگزین می‌شوند (idempotent؛ current = no-op).
+- **تأیید زنده:** پس از restart پنل، worker copy دارای نشانگرهای
+  `ninja:usage-limit-text-fastfail` و خط `refusalPatterns...return 'refused'` شد. Job
+  `a66f797b` در حالی که سهمیهٔ تصویر provider هنوز تمام بود: queued → running → **`rate_limited`
+  در ۲۷٫۲ ثانیه** (gateway 429 در ۲۲٫۹s؛ قبلاً ۲۴۰s → `unknown`). خطا:
+  `Provider rate-limited this account; paused until 2026-12-18T10:01:45Z. No automatic retry.`;
+  `rate_limited` در health از ۴ به ۵ رفت، `unknown` روی ۱۰۴ تاریخی ثابت ماند،
+  `unresolved_unknown=0`؛ حساب در cooldown ۳۰ دقیقه‌ای تا `10:01:45Z` (پس از آن اگر سهمیه هنوز
+  تمام باشد، دوباره سریع `rate_limited` می‌شود). `selftest` ۱۵/۰/۰؛ `audit` ۱۱/۱/۰.
+- **تست‌ها:** `tests/test_usage_limit_fastfail.py` (۴ تست: نشانگرها/حفظ refusal/idempotence،
+  رفتار predicate برای usage/refusal/policy/text_reply/متن قدیمی، ارتقای درجای worker قدیمی،
+  نگاشت 429/rate_limit). `unknown=104` تاریخی، `unresolved_unknown=0`.
+- soak همچنان تا `23:15:40Z` ادامه دارد؛ Job probe جدیدی ارسال نمی‌شود (بودجهٔ ۳ probe مصرف شده و
+  سهمیهٔ تصویر provider محدود است).

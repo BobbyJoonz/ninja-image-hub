@@ -1,3 +1,31 @@
+  // ninja:usage-limit-text-fastfail — a plan/usage limit can arrive as a plain text
+  // reply ("There's not enough usage available on your plan to create images right now,
+  // but more will be…"), not only as the "reached your image creation limit" notice that
+  // the base predicate already handles. Waiting the full generation window turned this
+  // deterministic provider limit into an uncertain timeout (live 2026-12-18: job timed out
+  // after 240s as unknown). Return the existing 'limit' outcome immediately instead:
+  // gateway rate_limit/429 -> Hub rate_limited + account cooldown, no automatic retry.
+  const usageLimitPatterns = [
+    'not enough usage available',
+    'image generation limit',
+    'image creation limit',
+    'limit for image generation',
+    'limit for creating images',
+    "you've reached your limit for image",
+    'you have reached your image',
+    'reached your usage limit',
+    'usage limit for images',
+    'daily image limit',
+    'weekly image limit',
+  ];
+  if (tailChanged && usageLimitPatterns.some((phrase) => isNew(phrase))) return 'limit';
+
+  // ninja:refine-text-reply-preserve-refusal — keep upstream refusal handling in place.
+  // The original refine patch replaced the `refusalPatterns` return line; refusals other
+  // than the "we're so sorry" banner must still fast-fail as 'refused' instead of waiting
+  // the generation window.
+  if (tailChanged && refusalPatterns.some(pattern => isNew(pattern))) return 'refused';
+
   // ninja:refine-text-reply-fastfail — in a reused conversation an image is already in
   // the DOM; if the LAST assistant turn newly asks for the image to be uploaded, no new
   // image will ever appear. Report a determinate no-new-image outcome immediately instead
@@ -22,4 +50,3 @@
       if (asksForUpload.some((re) => re.test(refineAskText))) return 'text_reply';
     }
   }
-

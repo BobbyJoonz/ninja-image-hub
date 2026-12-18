@@ -964,6 +964,10 @@ def _patch_quality_gate_v2(worker):
 REFINE_NO_STALE_MARKER = "ninja:refine-no-stale-extract"
 REFINE_NO_STALE_JS = _asset("refine_no_stale_extract.js")
 REFINE_TEXT_REPLY_MARKER = "ninja:refine-text-reply-fastfail"
+USAGE_LIMIT_TEXT_MARKER = "ninja:usage-limit-text-fastfail"
+REFINE_REFUSAL_LINE = (
+    "  if (tailChanged && refusalPatterns.some(pattern => isNew(pattern))) return 'refused';"
+)
 REFINE_TEXT_REPLY_JS = _asset("refine_text_reply_fastfail.js")
 
 _REFINE_CONTEXT_RE = re.compile(
@@ -1101,15 +1105,41 @@ def _patch_refine_text_reply_fastfail(worker):
     the LAST assistant turn in a chat with an existing image newly asks for an upload;
     this patch maps it to the typed 422 ``no_new_image`` (already known to the Hub as a
     certain no-image result that permits the deterministic edit fallback).
-    Idempotent; fail-open when anchors drift.
+
+    The asset also carries ``ninja:usage-limit-text-fastfail`` (a plain "not enough usage
+    available" / "image generation limit" reply maps to the existing 'limit' outcome ->
+    gateway rate_limit/429 -> Hub rate_limited + account cooldown, instead of a 240s
+    timeout -> unknown) and preserves upstream's refusalPatterns -> 'refused' line that
+    v0.18.2-v0.21.4 had accidentally replaced. Upgrade-aware: a worker carrying the old
+    refine block is rewritten in place on its next start; an already-current block is a
+    no-op. Idempotent; fail-open when anchors drift.
     """
     chatgpt_path = pathlib.Path(worker) / "src" / "chatgpt.js"
     if not chatgpt_path.is_file():
         return False
     content = chatgpt_path.read_text(encoding="utf-8")
-    if REFINE_TEXT_REPLY_MARKER in content:
-        return False
     initial = content
+    current_asset = REFINE_TEXT_REPLY_JS.rstrip()
+
+    if REFINE_TEXT_REPLY_MARKER in content:
+        # Upgrade path: older workers carry the refine marker, but their injected block
+        # replaced upstream's refusalPatterns line and predates the usage-limit fast-fail.
+        # Replace the injected block in place when it is not current; current is a no-op.
+        if USAGE_LIMIT_TEXT_MARKER in content and REFINE_REFUSAL_LINE in content:
+            return False
+        start = content.find("  // ninja:refine-text-reply-fastfail")
+        end = content.find("\n\n  return false;\n}", start)
+        if start == -1 or end == -1:
+            return False
+        content = content[:start] + current_asset + content[end:]
+        if (
+            REFINE_TEXT_REPLY_MARKER not in content
+            or USAGE_LIMIT_TEXT_MARKER not in content
+            or REFINE_REFUSAL_LINE not in content
+        ):
+            return False
+        chatgpt_path.write_text(content, encoding="utf-8")
+        return True
 
     predicate_anchor = (
         "  if (tailChanged && refusalPatterns.some(pattern => isNew(pattern))) return 'refused';\n"
@@ -1121,7 +1151,7 @@ def _patch_refine_text_reply_fastfail(worker):
         return False
     content = content.replace(
         predicate_anchor,
-        REFINE_TEXT_REPLY_JS.rstrip() + "\n\n  return false;\n}",
+        current_asset + "\n\n  return false;\n}",
         1,
     )
 
