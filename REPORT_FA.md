@@ -1171,8 +1171,8 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
   overlay نامرئی ساخته نشده. `overlay_originals` آن برای بازتولید/ممیزی باقی است.
 
 ### تست/انتشار
-- CI روی commit تمیز لینوکس: **۵۴۱ passed، ۱ skipped**، coverage **__COV__٪**؛ Node ۲۷/۲۷؛ نسخه
+- CI روی commit تمیز لینوکس: **۵۴۱ passed، ۱ skipped**، coverage **86.06٪**؛ Node ۲۷/۲۷؛ نسخه
   `0.22.5`؛ seal؛ commit/push.
-- CI: `__CI_LINE__`
+- CI: **CI روی `0d0ae69`: سبز** — هر سه job (`static`، `full-suite` لینوکس **541 passed, 1 skipped** با coverage **86.06٪**، `browser`) موفق (run `50287551524`، 11:40:59Z).
 - بازنمره‌دهی: **۸٫۳/۱۰** (P3/output با رفع باگ واقعی متن نامرئی و تست‌های contrast تقویت شد؛ اما
   تأیید زندهٔ overlay پس از restart و soak ۲۴h و تست Business پس از cooldown همچنان باقی است).

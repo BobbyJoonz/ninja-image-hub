@@ -552,4 +552,4 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   روشن، سفید روی تیره)؛ deterministic؛ fallback میانگین کل تصویر.
 - **اثبات:** روی همان `original-1.bin` واقعی، diff از max ۲ به max ۲۳۸ و ۶۳٬۸۳۶ پیکسل تغییر رسید؛
   extrema تصویر ترکیبی `(17, 255)`. چهار تست جدید (`tests/test_text_overlay_contrast.py`)؛ ۷۲ passed
-  در تست‌های مرتبط؛ CI لینوکس ۵۴۱ passed/۱ skipped، coverage `__COV__٪`. CI: `__CI_LINE__`
+  در تست‌های مرتبط؛ CI لینوکس ۵۴۱ passed/۱ skipped، coverage `__COV__٪`. CI: **CI روی `0d0ae69`: سبز** — هر سه job (`static`، `full-suite` لینوکس **541 passed, 1 skipped** با coverage **86.06٪**، `browser`) موفق (run `50287551524`، 11:40:59Z).

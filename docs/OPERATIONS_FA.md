@@ -1137,4 +1137,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **نکتهٔ صادقانه:** به‌دلیل WIP فعال session دیگر روی `gateway_patches/workspaces/workspace_choose`
   پنل زنده در این دور restart نشد؛ تأیید زنده پس از restart (Job روی پوستر سفید) باقی‌مانده است. اما
   خود رندر روی تصویر واقعی همان Job تست و اثبات شد.
-- CI: `__CI_LINE__`
+- CI: **CI روی `0d0ae69`: سبز** — هر سه job (`static`، `full-suite` لینوکس **541 passed, 1 skipped** با coverage **86.06٪**، `browser`) موفق (run `50287551524`، 11:40:59Z).
