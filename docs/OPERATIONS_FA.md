@@ -1328,4 +1328,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   `sleep` تزریقی از `time.sleep` سراسری استفاده می‌کرد و تست را ۳۰ دقیقه معطل کرد.)
 - **وضعیت فعلی:** `C:` فقط ~۲٫۷GB آزاد و `D:` ~۲۸٫۵GB؛ `RAM` آزاد ~۱GB؛ هر دو اکانت online/connected
   و `accounts_cooldown=0`؛ soak تا 13:34Z: ۱۱۰ چرخه، ۰ unreachable، `effective_hours=9.05`
-  (پوشش ۶۳٫۶٪). CI: `__CI_LINE__`
+  (پوشش ۶۳٫۶٪). CI: **CI روی `cb88866`: سبز** — هر سه job (`static`، `full-suite` لینوکس **552 passed, 1 skipped** با coverage **86.14٪**، `browser`) موفق (run `50306987022`، 13:41:41Z).
