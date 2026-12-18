@@ -1051,4 +1051,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
 - **تست‌ها:** `tests/test_failure_classification.py` (+۳ تست: parametrize 503 tier_limit و 502
   empty_turn → `failed` بدون cooldown؛ fallback پیام قدیمی؛ 502 ناشناس همچنان `unknown`).
   اجرای این فایل + `test_usage_limit_fastfail`: **۲۱ passed**؛ ruff پاک.
-- CI: `__CI_LINE__`
+- CI: **CI روی `dd32e8f`: سبز** — هر سه job (`static`، `full-suite` لینوکس **536 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50278582353`، 10:45:04Z).

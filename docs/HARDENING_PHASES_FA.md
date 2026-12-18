@@ -528,4 +528,4 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   auto-retry/cooldown (برای `tier_limit` cooldown سراسری اشتباه است چون سرویس سالم است)؛
   fallback پیام برای gateway قدیمی. `rate_limit`/429 همچنان `rate_limited` + cooldown.
 - **تست‌ها:** `tests/test_failure_classification.py` (+۳ تست)؛ ۲۱ passed در دو فایل مرتبط؛
-  CI لینوکس ۵۳۶ passed/۱ skipped (coverage `__COV__٪`). CI: `__CI_LINE__`
+  CI لینوکس ۵۳۶ passed/۱ skipped (coverage `__COV__٪`). CI: **CI روی `dd32e8f`: سبز** — هر سه job (`static`، `full-suite` لینوکس **536 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50278582353`، 10:45:04Z).

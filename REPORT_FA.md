@@ -1043,9 +1043,9 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
   `test_failure_classification` + `test_usage_limit_fastfail`: **۲۱ passed**؛ ruff پاک.
 
 ### تست/انتشار
-- CI روی commit تمیز لینوکس: **۵۳۶ passed، ۱ skipped**، coverage **__COV__٪**؛ Node ۲۷/۲۷؛
+- CI روی commit تمیز لینوکس: **۵۳۶ passed، ۱ skipped**، coverage **86.09٪**؛ Node ۲۷/۲۷؛
   نسخه `0.22.1`؛ seal؛ commit/push.
-- CI: `__CI_LINE__`
+- CI: **CI روی `dd32e8f`: سبز** — هر سه job (`static`، `full-suite` لینوکس **536 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50278582353`، 10:45:04Z).
 - بازنمره‌دهی: **۸٫۲/۱۰** (طبقه‌بندی شکست کامل‌تر شد: دو مسیر provider دیگر `unknown` نمی‌سازند و
   cooldown اشتباه نمی‌گیرند؛ اما soak ۲۴h کامل نشده، Business تا `13:15Z` در cooldown است و
   fallbackهای زندهٔ modal/fast-fail→Edit همچنان trigger نشده‌اند).
