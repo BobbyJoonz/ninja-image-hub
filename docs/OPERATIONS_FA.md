@@ -965,4 +965,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   cooldown personal منقضی است)؛ اکانت business همچنان `session=unverified` است (WIP) و selftest
   در `10:02–10:05Z` ۱۶ PASS/۲ WARN/۱ FAIL (همان session) داد؛ اکانت personal `connected/paid`
   است. soak همچنان تا `23:15:40Z` فقط پایش می‌کند (بودجهٔ ۳ probe قبلاً مصرف شده).
-- CI: `__CI_LINE__`
+- CI: **CI روی `ae3233c`: سبز** — هر سه job (`static`، `full-suite` لینوکس **524 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50273102345`).

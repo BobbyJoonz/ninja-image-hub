@@ -934,8 +934,8 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 ### تست/انتشار
 - تست‌های هدفمند: `tests/test_wave4_ops.py` + `test_effort`/`test_phase4`/`test_selftest`: **۳۷ passed،
   ۱ skipped**؛ ruff پاک. CI روی commit تمیز لینوکس: **۵۲۴ passed، ۱ skipped**، coverage
-  **__COV__٪**. نسخه `0.21.7`؛ seal؛ commit/push.
-- CI: `__CI_LINE__`
+  **86.36٪**. نسخه `0.21.7`؛ seal؛ commit/push.
+- CI: **CI روی `ae3233c`: سبز** — هر سه job (`static`، `full-suite` لینوکس **524 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50273102345`).
 - بازنمره‌دهی: **۸٫۲/۱۰** (بازیابی پس از cooldown زنده تأیید شد، هشدار بیرونی cooldown اضافه شد و
   مسیر rate-limit دیگر `unknown` نمی‌سازد؛ اما soak ۲۴h کامل نشده، اکانت businessِ WIP هنوز
   session unverified است، سهمیهٔ provider بیرونی است و RAM/fallbackهای unit-only باقی‌اند).

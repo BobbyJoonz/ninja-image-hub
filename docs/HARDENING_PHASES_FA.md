@@ -496,4 +496,4 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   `completed` ۳۵۶؛ `unknown` ۱۰۴ تاریخی ثابت؛ `unresolved_unknown=0`؛ `rate_limited=6`؛
   cooldown حین ارسال رعایت شد و هیچ auto-retry نبود.
 - **تست‌ها:** ۳۷ passed/۱ skipped در modules مرتبط؛ CI لینوکس ۵۲۴ passed/۱ skipped، coverage
-  `__COV__٪`؛ CI: `__CI_LINE__`
+  `__COV__٪`؛ CI: **CI روی `ae3233c`: سبز** — هر سه job (`static`، `full-suite` لینوکس **524 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50273102345`).
