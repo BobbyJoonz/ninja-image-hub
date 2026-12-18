@@ -976,7 +976,7 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
 - **یکتایی:** ایمیل/email_label/auto-login به ازای ورک‌اسپیس یکتاست (`workspace_key`: `""` ≡ `personal`)
   تا دو ورک‌اسپیس یک لاگین بتوانند همان ایمیل را داشته باشند؛ نام حساب‌ها همچنان یکتاست.
 - **تست‌ها:** `tests/test_workspaces.py` (۹ تست) + ۸ تست موجود chooser؛ کل suite `532 passed, 2 skipped`،
-  coverage `86.80%` (گیت ۸۳٪)؛ Node ۲۷/۲۷؛ ruff/compile پاک.
+  coverage `86.80%` (ویندوز؛ اجرای محلی) / `86.09%` (CI لینوکس) (گیت ۸۳٪)؛ Node ۲۷/۲۷؛ ruff/compile پاک.
 
 ### اجرای زنده روی همین سرور (2026-12-18)
 - سشن قبلی Personal کنار گذاشته شد و worker با کد جدید auto-login کرد: chooser ثبت شد، personal انتخاب
