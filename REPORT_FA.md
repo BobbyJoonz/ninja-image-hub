@@ -1300,7 +1300,7 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
   - در لحظهٔ ثبت provider هر دو حساب را تا `2026-12-18T13:15:00Z` روی cooldown داشته
     (`accounts_cooldown=2`)؛ `selftest`: **17 PASS / 3 WARN / 0 FAIL** (همهٔ WARNها فقط cooldown provider؛ وضعیت سشن/لاگین سالم است). این نسخه
     عکس‌سازی جدیدی انجام نداده است.
-- **CI این commit:** `__CI_LINE__`
+- **CI این commit:** `run `50296785360` — **success**؛ CI Linux: 546 passed، 1 skipped، coverage 86.05٪؛ local Windows: 545 passed، 2 skipped، coverage 86.84٪`
 
 ### نظر دربارهٔ اکانت‌های Free برای «پول درآوردن / عکس ساختن»
 - **نه؛ به نظر من روی Free نباید کسب‌وکار/خط تولید بنا کرد.** سه دلیل:
