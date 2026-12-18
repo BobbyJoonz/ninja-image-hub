@@ -468,4 +468,4 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   `unknown`)؛ حساب cooldown ۳۰ دقیقه‌ای گرفت (`10:01:45Z`)، `unknown` تاریخی ۱۰۴ ثابت،
   `unresolved_unknown=0`؛ selftest ۱۵/۰/۰، audit ۱۱/۱/۰.
 - **تست‌ها:** `tests/test_usage_limit_fastfail.py` (۴ تست)؛ کل ۵۲۰ passed/۲ skipped (ویندوز)،
-  CI لینوکس ۵۲۱ passed/۱ skipped. CI: `__CI_LINE__`
+  CI لینوکس ۵۲۱ passed/۱ skipped. CI: **CI روی `746e10a`:** `static` و `full-suite` (لینوکس: **521 passed, 1 skipped**، coverage **86.42٪**) در اجرای اول سبز بودند؛ `browser` در اجرای اول با timeout ورود («login did not reach the app») شکست خورد و در rerun (attempt 2) کامل سبز شد — flake زیر بار runner، نه رگرسیون کد؛ هر سه job اکنون سبزند (run `50268709264`).

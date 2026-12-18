@@ -864,9 +864,9 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 
 ### تست/انتشار
 - **تست‌ها:** `tests/test_usage_limit_fastfail.py` (۴ تست)؛ CI روی commit تمیز لینوکس: **۵۲۱ passed، ۱ skipped**،
-  coverage **__COV__٪** (اجرای کامل محلی در working tree مشترک همراه با WIP session هم‌زمان: ۵۲۹ passed/۲ skipped
+  coverage **86.42٪** (اجرای کامل محلی در working tree مشترک همراه با WIP session هم‌زمان: ۵۲۹ passed/۲ skipped
   شامل ۹ تست `test_workspaces` آن session، coverage ۸۴٫۹۵٪ — آن تغییرات جزو این commit نیستند).
-- CI: `__CI_LINE__`
+- CI: **CI روی `746e10a`:** `static` و `full-suite` (لینوکس: **521 passed, 1 skipped**، coverage **86.42٪**) در اجرای اول سبز بودند؛ `browser` در اجرای اول با timeout ورود («login did not reach the app») شکست خورد و در rerun (attempt 2) کامل سبز شد — flake زیر بار runner، نه رگرسیون کد؛ هر سه job اکنون سبزند (run `50268709264`).
 - soak همچنان تا `23:15:40Z` ادامه دارد (۳ probe قبلی موفق؛ پس از آن پایش فقط).
 - بازنمره‌دهی: **۸٫۱/۱۰** (طبقه‌بندی شکست/قابلیت اطمینان بهتر: سقف provider دیگر `unknown`
   نمی‌سازد و refusal رگرسیون‌شده برگشت و زنده تأیید شد؛ اما سهمیهٔ تصویر provider هنوز ارسال Job
