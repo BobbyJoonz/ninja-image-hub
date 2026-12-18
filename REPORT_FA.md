@@ -1176,3 +1176,33 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
 - CI: **CI روی `0d0ae69`: سبز** — هر سه job (`static`، `full-suite` لینوکس **541 passed, 1 skipped** با coverage **86.06٪**، `browser`) موفق (run `50287551524`، 11:40:59Z).
 - بازنمره‌دهی: **۸٫۳/۱۰** (P3/output با رفع باگ واقعی متن نامرئی و تست‌های contrast تقویت شد؛ اما
   تأیید زندهٔ overlay پس از restart و soak ۲۴h و تست Business پس از cooldown همچنان باقی است).
+
+## v0.22.6 — اثبات مسیر کامل Overlay روی تصویر واقعی و رویداد سهمیهٔ provider
+
+### اثبات مسیر کامل Hub روی تصویر خام واقعی Job `4df70721`
+- `original-1.bin` واقعی (۷۳۴٬۷۱۶ بایت) روی HTTP محلی سرو شد و `execution._apply_text_overlay`
+  مستقیماً با همان دو متن فارسی («خبر فوری ۱۵» و «۰۲۱-۱۲۳۴۵۶۷۸») فراخوانی شد:
+  - `errors=[]`؛ `url` حذف و `b64_json` جایگزین؛ audit در `overlay_originals/<job>/original-1.bin`
+    نوشته شد؛ خروجی PNG **۳۵۶٬۴۸۹ بایت**.
+  - diff پیکسلی با تصویر خام: max **۲۳۸** و **۶۳٬۸۳۶** پیکسل با تغییر قابل‌مشاهده؛ extrema روشنایی
+    `(17, 255)` → متن تیره روی پوستر روشن خواناست (قبلاً max ۲ و ۰ پیکسل).
+- یعنی مسیر کامل Hub (دانلود → رندر → audit → b64) با کد تطبیقی v0.22.5 روی تصویر واقعی درست است؛
+  فقط Job زندهٔ جدید پس از restart/بازشدن سهمیهٔ provider باقی مانده است.
+
+### رویداد سهمیهٔ provider (12:00Z)
+- تلاش برای Job زندهٔ Overlay روی «Thomas Plus» (`2b0f239f`) در **۲۲٫۴ ثانیه** با `rate_limited`
+  پایان یافت. پاسخ ChatGPT: «There's not enough usage available on your plan to create images right
+  now, but more will be available after 4:45 PM». gateway cooldown را **۷۵ دقیقه** تا `13:15:00Z`
+  پارس کرد (۴:۴۵ بعدازظهر Tehran = 13:15Z) و Hub حساب را تا همان زمان cooldown کرد.
+- اکنون هر دو اکانت (Personal و Business) تا `13:15Z` در cooldown هستند (`accounts_cooldown=2`)؛
+  `rate_limited` ۶→۷؛ `unknown` روی ۱۰۵ ثابت (هیچ `unknown` جدید)؛ `unresolved_unknown=0`.
+- رفتار مطلوب: fast-fail → `rate_limited` + cooldown + بدون auto-retry؛ provider سهمیهٔ تصویر هر دو
+  ورک‌اسپیس را تا 4:45PM محدود کرده است.
+
+### وضعیت زنده (12:00Z) و soak
+- پنل `0.23.0` (WIP commit‌نشدهٔ session دیگر روی `gateway_patches`/`workspace_choose`/`workspaces`/
+  `test_workspaces`/`package.json` بارگذاری شده؛ من به آن دست نزدم و commit نکردم)؛ هر دو اکانت
+  `online/connected/paid`؛ `accounts_cooldown=2`؛ `selftest` ۱۶ PASS/۳ WARN/۰ FAIL؛ `audit` ۱۱/۱/۰.
+- soak (PID 48588) تا `11:58Z`: ۹۲ چرخه، ۹۲ reachable، ۰ unreachable، ۵ `login_issue` گذرا
+  (restart پنل)، ۱ gap خواب میزبان ۳۱۰٫۴m، `effective_hours=7.54` (پوشش ۵۹٫۳٪).
+- این نسخه فقط ثبت شواهد/مستندات است (بدون تغییر کد)؛ CI پس از push اجرا می‌شود.

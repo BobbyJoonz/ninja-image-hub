@@ -1138,3 +1138,28 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   پنل زنده در این دور restart نشد؛ تأیید زنده پس از restart (Job روی پوستر سفید) باقی‌مانده است. اما
   خود رندر روی تصویر واقعی همان Job تست و اثبات شد.
 - CI: **CI روی `0d0ae69`: سبز** — هر سه job (`static`، `full-suite` لینوکس **541 passed, 1 skipped** با coverage **86.06٪**، `browser`) موفق (run `50287551524`، 11:40:59Z).
+
+### به‌روزرسانی v0.22.6 — اثبات مسیر کامل Overlay روی تصویر واقعی و رویداد سهمیهٔ provider
+
+- **اثبات مسیر کامل `_apply_text_overlay` روی تصویر خام واقعی Job `4df70721`:** با سرو کردن
+  `original-1.bin` (۷۳۴٬۷۱۶ بایت) روی یک HTTP محلی و فراخوانی مستقیم
+  `execution._apply_text_overlay` با همان دو متن فارسی: `errors=[]`؛ `url` حذف و `b64_json`
+  جایگزین شد؛ نسخهٔ audit در `overlay_originals/<job>/original-1.bin` نوشته شد؛ خروجی PNG
+  **۳۵۶٬۴۸۹ بایت**؛ اختلاف پیکسلی با تصویر خام max **۲۳۸** و **۶۳٬۸۳۶** پیکسل با تغییر
+  قابل‌مشاهده؛ extrema روشنایی خروجی `(17, 255)` → متن تیره روی پوستر روشن خواناست.
+  یعنی مسیر Hub (دانلود → رندر → کپی audit → b64) با کد جدید درست کار می‌کند؛ فقط تأیید Job زندهٔ
+  جدید پس از restart به‌خاطر سهمیهٔ provider عقب افتاد.
+- **رویداد سهمیهٔ provider (12:00Z):** تلاش برای Job زندهٔ Overlay روی «Thomas Plus» (`2b0f239f`)
+  در **۲۲٫۴ ثانیه** با `rate_limited` تمام شد؛ پاسخ ChatGPT: «There's not enough usage available
+  on your plan to create images right now, but more will be available after 4:45 PM»؛ gateway
+  cooldown را **۷۵ دقیقه** تا `13:15:00Z` پارس کرد (۴:۴۵ بعدازظهر به وقت محلی Tehran = 13:15Z) و
+  Hub حساب را تا همان زمان cooldown کرد. اکنون هر دو اکانت (Personal و Business) تا `13:15Z` در
+  cooldown هستند (`accounts_cooldown=2`)؛ `rate_limited` ۶→۷؛ `unknown` روی ۱۰۵ ثابت ماند (هیچ
+  `unknown` جدیدی ساخته نشد). این رفتار مطلوب است: fast-fail + cooldown + بدون auto-retry.
+- **وضعیت زنده (12:00Z):** پنل `0.23.0` (WIP commit‌نشدهٔ session دیگر بارگذاری شده)، هر دو اکانت
+  `online/connected/paid`، `accounts_cooldown=2`، `unresolved_unknown=0`، `completed=362`؛
+  `selftest`: ۱۶ PASS/۳ WARN/۰ FAIL (cooldownها + runtime)؛ `audit`: ۱۱/۱/۰.
+  soak تا 11:58Z: **۹۲ چرخه، ۹۲ reachable، ۰ unreachable**، ۵ `login_issue` گذرا (restart پنل)،
+  `effective_hours=7.54` (پوشش ۵۹٫۳٪).
+- **باقی‌مانده:** Job زندهٔ Overlay سفید پس از `13:15Z` (وقتی سهمیهٔ provider باز شود) اجرا و پیکسل‌های
+  متن تیره تأیید شود؛ WIP session دیگر باید commit/تثبیت شود؛ soak ۲۴h تا `23:15:40Z`.
