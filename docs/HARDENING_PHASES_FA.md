@@ -404,3 +404,17 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
 - ۵ تست جدید (`tests/test_soak.py` → ۱۳ تست؛ کل ۵۰۲ passed، ۲ skipped، coverage ۸۶٫۹۱٪).
 - CI روی `de14480` سبز شد (هر سه job؛ run `50251046273`). ثبت میان‌دوره در `docs/MEASUREMENTS_FA.md` و `docs/OPERATIONS_FA.md`. **soak ۲۴h هنوز در حال اجراست**
   (پایان `2026-12-18T23:15:40Z`)؛ تحلیل نهایی باید پس از پایان با `--analyze` ثبت شود.
+
+---
+
+## موج ۸.۲ — رفع deadlock پلن کهنه: بیدارکردن برای re-verify و audit دوره‌ای (v0.21.2)
+
+- **شکاف:** اکانت idle/stopped با snapshot کهنهٔ >۲۴h توسط `_wake_for_queue` (شرط fresh paid)
+  skip می‌شد؛ Job صف‌شده هرگز probe نمی‌خورد و dispatch نمی‌شد و اکانت Free‌شده هم بدون بیدارشدن
+  خودکار حذف نمی‌شد.
+- **رفع:** `_wake_for_queue` snapshot کهنه را بیدار می‌کند (fresh Free/never-verified نه)؛
+  `_audit_stale_plans` (پس از reap، قبل از refresh health) اکانت‌های stopped با snapshot کهنه را
+  حداکثر هر ۶ ساعت (`PLAN_AUDIT_RETRY_SECONDS`) بیدار می‌کند؛ Stop اپراتور/worker در حال اجرا
+  skip؛ dispatch تا خوانش تازه بسته است.
+- **تست‌ها:** `tests/test_plan_audit.py` (۵ تست) + به‌روزرسانی تست stale پلن در `test_plan_policy.py`.
+- CI: `__CI_LINE__`؛ soak ۲۴h در حال اجرا (پایان `2026-12-18T23:15:40Z`).

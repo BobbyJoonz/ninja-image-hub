@@ -32,6 +32,12 @@ The docs above are the current description. Older versioned documents were remov
   reading is blocked but NEVER auto-removed, and `plan_snapshot` retries the Settings probe
   and returns None when entitlement says Free while Settings is unreadable (live incident
   2026-12-17: an entitlement-only Free snapshot auto-removed a workspace-Plus account).
+- A stale snapshot blocks dispatch but is still woken to re-verify: queued work wakes a
+  stale paid/free account (`_wake_for_queue`; fresh Free and never-verified accounts are
+  not woken), and `_audit_stale_plans` wakes stopped stale accounts at most once per
+  `PLAN_AUDIT_RETRY_SECONDS` (6h); an operator Stop (`suppressed_workers`) is never
+  auto-woken. Dispatch stays gated until a fresh signed-in reading is saved, so a stale
+  idle account can neither deadlock a queued job nor escape a later Free downgrade.
 - Idle-reaped workers (`idle_stopped`) are NOT revived by the crash supervisor; they wait
   for queued work, the login page or a manual Start. Only real crashes of non-idle
   autostart workers are restarted.
@@ -50,11 +56,11 @@ The docs above are the current description. Older versioned documents were remov
 - Keep the queue state machine: `queued → running → completed | partial | failed | unknown | rate_limited | canceled`.
 - A pre-send probe failure must **requeue** (`queued`, `started_at=None`), never terminally fail; nothing was submitted upstream.
 - Health probes run outside the queue lock and in parallel; never do network I/O while holding `queue_guard`.
-- The crash supervisor restarts autostart workers with 30/120/600/1800 s backoff, gives up after 8 attempts, and must respect `suppressed_workers` (an operator `stop_worker` must never be revived by the supervisor). Keep loop order: supervise → wake for queue → reap idle → refresh health → dispatch.
+- The crash supervisor restarts autostart workers with 30/120/600/1800 s backoff, gives up after 8 attempts, and must respect `suppressed_workers` (an operator `stop_worker` must never be revived by the supervisor). Keep loop order: supervise → wake for queue → reap idle → audit stale plans → refresh health → dispatch.
 - On-demand workers are the default: `idle_worker_shutdown_minutes` (default 20, 0 = always-on) stops idle browsers; the next queued job or the login page wakes them with exponential backoff (20 s → 300 s). Never reap an account with active or queued jobs.
 - Orphan reclaim must only touch processes that provably belong to that account's workspace, and must kill the whole Node + Chrome tree.
 - Keep the job pool at least as large as the maximum `global_max_inflight` (currently 32), and keep `min_free_memory_mb` enforced before starting a browser.
-- Keep the maintenance tick after `_refresh_health()` and before dispatch: supervise → wake → reap → refresh health → maintenance → dispatch.
+- Keep the maintenance tick after `_refresh_health()` and before dispatch: supervise → wake → reap → audit stale plans → refresh health → maintenance → dispatch.
 - Maintenance may delete only derived/regenerable files (WebP previews, export ZIPs, `.incoming-*` spools, logs of **stopped** workers). Never originals, `gateway/auth/`, `auto-login.json`, the database or the audit. Audit only counts, never paths.
 - A low disk (`min_free_disk_mb`) must pause **new** dispatch, keep queued jobs, and surface `disk_low`/`disk_free_mb` in `/api/health`; it must never delete data to make room.
 - `POST /api/jobs/{id}/resolve` is the only reconciliation path: allowed only for `status="unknown"`, one-shot (`resolved_at` set), audited without the operator note, and it must never re-submit or rewrite status.
@@ -263,7 +269,7 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 502 passed, 2 skipped (skips: symlink test and POSIX file-mode test on Windows)
+python -m pytest -q          # 507 passed, 2 skipped (skips: symlink test and POSIX file-mode test on Windows)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js
 python scripts/doctor.py     # exit 0 = ready

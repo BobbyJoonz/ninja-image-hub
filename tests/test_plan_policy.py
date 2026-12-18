@@ -714,7 +714,12 @@ def test_stale_snapshots_are_not_trusted():
     assert plans.account_plan_stale({"plan_meta": ""}) is False
 
 
-def test_stale_paid_snapshot_blocks_dispatch_and_wake(hub, monkeypatch):
+def test_stale_paid_snapshot_blocks_dispatch_but_wakes_for_recheck(hub, monkeypatch):
+    """Dispatch waits for a fresh probe, but the stale worker IS woken to refresh it.
+
+    A stale idle account must not deadlock: queued work wakes it so the signed-in probe can
+    save a fresh paid reading (or confirm Free for auto-removal), then dispatch proceeds.
+    """
     http, ctx = hub
     h = auth(http)
     aid = _add(http, h, "Stale paid")
@@ -731,8 +736,8 @@ def test_stale_paid_snapshot_blocks_dispatch_and_wake(hub, monkeypatch):
 
     assert ctx._dispatch_available() == 0
     assert submitted == []
-    assert ctx._wake_for_queue() == 0
-    assert woken == []
+    assert ctx._wake_for_queue() == 1
+    assert woken == [aid]
     assert _job(http, jid)["status"] == "queued"
     assert _job(http, jid)["queue_reason"] == "plan_stale"
 

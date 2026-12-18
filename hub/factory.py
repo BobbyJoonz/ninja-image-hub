@@ -162,6 +162,7 @@ def create_app():
         "_refresh_health",
         "_wake_for_queue",
         "_reap_idle_workers",
+        "_audit_stale_plans",
         "scheduler_loop",
         "start_scheduler",
         "stop_scheduler",

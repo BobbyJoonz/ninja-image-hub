@@ -713,3 +713,37 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 - **CI روی `de14480`: سبز** — هر سه job (`static`، `full-suite`، `browser`) موفق (run `50251046273`)؛ CI روی `536b3f4` هم سبز بود (run `50234494249`).
 - بازنمره‌دهی: **۸٫۱ / ۱۰** (بی‌تغییر؛ صداقت/پوشش soak بهتر شد ولی soak ۲۴h کامل نشده و تک‌اکانت و
   RAM میزبان باقی است؛ نمرهٔ SLA ۱۰ اکانتی هنوز ~۶٫۱).
+
+## v0.21.2 — رفع deadlock پلن کهنه: بیدارکردن خودکار برای re-verify و audit دوره‌ای
+
+### شکاف پیدا‌شده (طراحی TTL ۲۴h)
+- با TTL ۲۴h، اکانت idle/stopped پس از ۲۴ ساعت `plan_status=unknown` می‌گرفت؛ `_wake_for_queue`
+  فقط اکانت fresh paid را بیدار می‌کرد، پس Job صف‌شدهٔ همان اکانت **هرگز** probe پلن نمی‌خورد و
+  dispatch نمی‌شد (deadlock تا Start دستی). همچنین اکانت stopped که به Free تنزل می‌کرد بدون
+  بیدارشدن خودکار هرگز re-probe و حذف نمی‌شد.
+
+### رفع
+- `_wake_for_queue`: snapshot کهنه (paid یا free) بیدار می‌شود (پروفایل `plan_stale`)، اما fresh
+  Free و هرگز-تأییدنشده‌ها مثل قبل بیدار نمی‌شوند؛ Stop اپراتور همچنان احترام دارد.
+- `_audit_stale_plans` (در حلقه: supervise → wake → reap → **audit stale plans** → refresh health →
+  refresh plans → policy → maintenance → dispatch): اکانت‌های non-archived با snapshot کهنه که
+  worker زنده ندارند و operator-stopped نیستند را حداکثر یک‌بار در ۶ ساعت
+  (`PLAN_AUDIT_RETRY_SECONDS`) بیدار می‌کند؛ worker در حال اجرا خودش با `_refresh_plans` تازه می‌شود.
+  dispatch تا رسیدن خوانش تازه بسته می‌ماند؛ پس از اتصال worker، `_apply_session_states` probe
+  را زمان‌بندی می‌کند (paid → dispatch آزاد؛ Free تأییدشده → حذف خودکار).
+- اگر probe شکست بخورد snapshot کهنه می‌ماند (blocked) و audit ۶ ساعت بعد دوباره تلاش می‌کند؛
+  برای Job صف‌شده، wake backoff خودش (۲۰s→۳۰۰s) تلاش را کنترل می‌کند.
+
+### تست/انتشار
+- `tests/test_plan_audit.py` (۵ تست): بیدارشدن فقط stale (نه fresh Free/unknown/stopped/archived)،
+  cooldown ۶h و skip worker زنده، احترام به Stop، بازیابی dispatch پس از probe تازه، حذف Free پس
+  از probe تازه؛ تست stale در `test_plan_policy.py` به‌روز شد.
+- `507 passed, 2 skipped`، coverage **86.93٪** (گیت ۸۳٪)؛ Node ۲۷/۲۷؛ ruff پاک؛ seal تازه؛
+  نسخه `0.21.2`؛ commit/push.
+- CI: `__CI_LINE__`
+- پنل زنده پس از restart روی `0.21.2` (تنها اکانت Plus، plan تازه <۲۴h؛ audit فعلاً no-op)؛
+  `selftest` و `audit_integrity` دوباره تأیید شدند. soak ۲۴h همچنان در حال اجراست
+  (`data/soak/soak.csv`؛ پایان `2026-12-18T23:15:40Z`).
+- بازنمره‌دهی: **۸٫۱/۱۰** (سیاست پلن/قابلیت اطمینان اندکی بهتر: deadlock و فرار از حذف خودکار رفع
+  شد؛ اما soak ۲۴h هنوز کامل نیست، تک‌اکانت و RAM میزبان و fallbackهای unit-only باقی‌اند؛ نمرهٔ SLA
+  ۱۰ اکانتی ~۶٫۱).

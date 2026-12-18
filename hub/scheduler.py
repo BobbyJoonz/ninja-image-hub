@@ -347,9 +347,12 @@ def _wake_for_queue(ctx):
         acc = accounts.get(aid)
         if not acc or acc["archived_at"] or not acc.get("dispatch_enabled", 1):
             continue
-        if plans.account_plan_status(acc) != "paid":
-            # Only a confirmed paid (non-free) account may dispatch; never spend a
-            # browser start on queued work that the plan gate would refuse.
+        if plans.account_plan_status(acc) != "paid" and not plans.account_plan_stale(acc):
+            # Only a confirmed paid account may dispatch; never spend a browser start on
+            # fresh queued work for a confirmed-Free or never-verified account the plan
+            # gate would refuse. A STALE snapshot is different: wake it so the signed-in
+            # probe can refresh (paid) or confirm Free for auto-removal — otherwise a
+            # stale idle account could never be re-verified from queued work.
             continue
         if acc.get("identity_state") in IDENTITY_BLOCKED_STATES:
             # A mismatch/workspace change blocks dispatch like dispatch_enabled=0:
@@ -357,6 +360,47 @@ def _wake_for_queue(ctx):
             continue
         if aid in ctx.suppressed_workers and aid not in ctx.idle_stopped:
             continue
+        if ctx.wake_worker_async(acc):
+            woke += 1
+    return woke
+
+
+# A stopped worker whose plan snapshot aged past PLAN_MAX_AGE_SECONDS is woken to run the
+# signed-in plan probe (so a stale paid account can refresh and a downgraded Free account
+# can be auto-removed). One audit attempt per account per this window; a failed probe keeps
+# the snapshot stale and blocks dispatch until the next attempt (or a queued job wake).
+PLAN_AUDIT_RETRY_SECONDS = 6 * 3600
+
+
+def _audit_stale_plans(ctx):
+    """Wake stopped workers whose plan snapshot is stale so they re-verify.
+
+    Only stale snapshots (a previous signed-in reading older than the TTL) are audited:
+    never-verified accounts keep their existing manual Start/login flow, and confirmed-Free
+    or fresh-unknown accounts are not woken. Operator-stopped workers are respected; an
+    already-running worker refreshes its own plan (`_refresh_plans`). Dispatch stays gated
+    by `plans.account_plan_status` until a fresh reading is saved.
+    """
+    now = time.monotonic()
+    attempts = getattr(ctx, "plan_audit_attempts", None)
+    if attempts is None:
+        attempts = {}
+        ctx.plan_audit_attempts = attempts
+    with ctx.engine.connect() as conn:
+        rows = [dict(r) for r in conn.execute(select(ctx.accounts)).mappings()]
+    with ctx.proc_guard:
+        alive = {aid for aid, proc in ctx.processes.items() if proc.poll() is None}
+    woke = 0
+    for acc in rows:
+        aid = acc["id"]
+        if acc["archived_at"] or not plans.account_plan_stale(acc):
+            continue
+        if aid in alive or aid in ctx.suppressed_workers:
+            continue
+        last = attempts.get(aid)
+        if last is not None and now - last < PLAN_AUDIT_RETRY_SECONDS:
+            continue
+        attempts[aid] = now
         if ctx.wake_worker_async(acc):
             woke += 1
     return woke
@@ -617,6 +661,10 @@ def scheduler_loop(ctx):
             ctx._supervise_workers()
             ctx._wake_for_queue()
             ctx._reap_idle_workers()
+            # A stopped account whose plan snapshot exceeded the 24h TTL is woken for a
+            # signed-in re-verification (at most once per retry window; operator stops are
+            # respected). Dispatch stays blocked until the fresh reading arrives.
+            getattr(ctx, "_audit_stale_plans", lambda: 0)()
             # Reap abandoned "running" rows only after idle workers are settled and
             # before health/maintenance/dispatch, so a stuck job cannot hold a worker
             # open or hide the queue state from the next snapshot.

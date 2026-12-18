@@ -238,6 +238,14 @@ python scripts/watch.py --once --panel http://127.0.0.1:8081   --webhook https:/
 - snapshot پلن **۲۴ ساعت** اعتبار دارد؛ قدیمی‌تر از آن برای dispatch «unknown» است
   (`queue_reason: plan_stale`، `accounts_plan_stale` در health، `plan_stale` در API اکانت). یک snapshot
   Free کهنه هرگز باعث حذف نمی‌شود.
+- **بیدارکردن برای re-verify (v0.21.2):** snapshot کهنه فقط dispatch را می‌بندد؛ برای جلوگیری از
+  deadlock، کار صف‌شده اکانتِ stale را بیدار می‌کند (`_wake_for_queue`؛ اکانت‌های fresh Free یا
+  هرگز-تأییدنشده بیدار نمی‌شوند) و `_audit_stale_plans` در هر tick حساب‌های stopped با snapshot کهنه
+  را حداکثر یک‌بار در `PLAN_AUDIT_RETRY_SECONDS` (۶ ساعت) بیدار می‌کند. Stop اپراتور
+  (`suppressed_workers`) هرگز خودکار بیدار نمی‌شود. تا رسیدن خوانش تازهٔ signed-in، dispatch بسته
+  می‌ماند؛ بنابراین اکانت idle کهنه نه Job صف‌شده را قفل می‌کند و نه از حذف خودکار پس از Free شدن
+  فرار می‌کند. پس از اتصال worker، `_apply_session_states` probe پلن را زمان‌بندی می‌کند؛ اگر probe
+  شکست بخورد snapshot کهنه می‌ماند و audit ۶ ساعت بعد دوباره تلاش می‌کند.
 - حذف خودکار Free فقط با **تأیید صفحهٔ Settings** (`settings_confirmed`) + تازه + signed-in انجام می‌شود.
   entitlement شخصی ممکن است برای عضو workspace-Plus مقدار `guest/Free` بدهد؛ چنین خوانشی فقط
   dispatch را می‌بندد و **هرگز** حساب را حذف نمی‌کند. اگر Settings خوانده نشود، `plan_snapshot` مقدار
@@ -246,8 +254,8 @@ python scripts/watch.py --once --panel http://127.0.0.1:8081   --webhook https:/
   توقف revive شدن `idle_stopped` توسط supervisor این مسیر را بسته‌اند؛ حساب با همان id و تاریخچه بازیابی شد
   (Job `fa5e3772…`). تست‌های `tests/test_plan_policy.py` و `tests/test_idle_supervision.py` این رگرسیون را
   پوشش می‌دهند.
-- workerهای idle-reaped (`idle_stopped`) فقط با صف کار، صفحهٔ Login یا Start دستی بیدار می‌شوند؛
-  supervisor آن‌ها را به‌خاطر autostart دوباره استارت نمی‌کند.
+- workerهای idle-reaped (`idle_stopped`) فقط با صف کار، صفحهٔ Login، audit پلن کهنه یا Start دستی
+  بیدار می‌شوند؛ supervisor آن‌ها را به‌خاطر autostart دوباره استارت نمی‌کند.
 
 ### `scripts/selftest.py` — چک آمادگی زنده (read-only)
 ```bash
@@ -820,3 +828,19 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   `reachable=True` ادامه داد (ردیف‌های 07:36/07:41/07:46Z).
 - **UX فاز ۵ (commit `536b3f4` کار هم‌زمان):** RTL واقعی فارسی، More sheet موبایل + CTA شناور Studio،
   دیالوگ‌های Darkroom؛ CI روی آن سبز (`50234494249`)؛ پنل پس از restart همان کد را سرو می‌کند.
+
+### به‌روزرسانی v0.21.2 — رفع deadlock پلن کهنه (بیدارکردن برای re-verify + audit دوره‌ای)
+
+- **مشکل:** با TTL ۲۴h، اکانت idle/stopped با snapshot کهنه `plan_status=unknown` می‌گرفت و
+  `_wake_for_queue` (که فقط fresh paid را بیدار می‌کرد) آن را skip می‌کرد → Job صف‌شده هرگز
+  probe نمی‌خورد و dispatch نمی‌شد؛ همچنین اکانت stopped که به Free تنزل می‌کرد بدون بیدارشدن
+  خودکار حذف نمی‌شد.
+- **رفع:** (۱) `_wake_for_queue` حالا snapshot کهنه (paid یا free) را بیدار می‌کند ولی fresh
+  Free/never-verified را نه؛ (۲) `_audit_stale_plans` پس از reap در هر tick حساب‌های stopped با
+  snapshot کهنه را حداکثر یک‌بار در ۶ ساعت بیدار می‌کند؛ Stop اپراتور و worker در حال اجرا skip
+  می‌شوند؛ (۳) dispatch تا رسیدن خوانش تازه بسته می‌ماند؛ پس از اتصال، `_apply_session_states`
+  probe را زمان‌بندی می‌کند و نتیجهٔ fresh (paid یا Free→حذف) ذخیره می‌شود.
+- **تست‌ها:** `tests/test_plan_audit.py` (۵ تست: بیدارشدن فقط stale، احترام به Stop، cooldown ۶h،
+  skip worker در حال اجرا/archived/fresh، بازیابی dispatch پس از probe تازه، حذف Free پس از probe
+  تازه) + به‌روزرسانی تست stale در `test_plan_policy.py`. ترتیب حلقهٔ scheduler در AGENTS ثبت شد.
+- CI این commit: `__CI_LINE__`. پنل پس از restart روی `0.21.2`؛ soak ۲۴h همچنان در حال اجراست.
