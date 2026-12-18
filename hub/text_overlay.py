@@ -73,6 +73,34 @@ def _auto_boxes(count: int, width: int, height: int) -> list[tuple[int, int, int
     ]
 
 
+def _text_ink(image, rect):
+    """Pick ink + optional stroke for the rectangle the glyphs will actually cover.
+
+    Sampling the text rectangle (not just the whole layout band) handles a dark subject in
+    the middle of a light band. When the rectangle's luminance varies a lot (busy artwork),
+    a 2 px stroke in the opposite colour keeps the glyphs legible. Returns (fill, stroke).
+    """
+    left, top, right, bottom = rect
+    try:
+        crop = image.crop((left, top, right, bottom)).convert("L")
+        if crop.size[0] <= 0 or crop.size[1] <= 0:
+            return (17, 17, 17, 255), None
+        stats = ImageStat.Stat(crop)
+        mean = stats.mean[0]
+        stddev = stats.stddev[0]
+    except Exception:  # noqa: BLE001 - never fail an overlay on a stats probe
+        return (17, 17, 17, 255), None
+    # (17+255)/2 = 136: choose whichever ink is farther from the local mean brightness.
+    if mean >= 136:
+        fill, opposite = (17, 17, 17, 255), (255, 255, 255, 255)
+    else:
+        fill, opposite = (255, 255, 255, 255), (17, 17, 17, 255)
+    # A busy rectangle (high luminance spread) gets a thin outline so glyph edges survive
+    # patterned artwork; flat bands stay clean with no stroke.
+    stroke = (opposite, 2) if stddev >= 35 else None
+    return fill, stroke
+
+
 def render(image_bytes: bytes, texts: list[str], *, max_width_ratio: float = 0.88) -> bytes:
     """Draw ``texts`` onto the image and return the composed PNG bytes.
 
@@ -81,6 +109,10 @@ def render(image_bytes: bytes, texts: list[str], *, max_width_ratio: float = 0.8
     ones. Fixed white ink was invisible on a white poster (live 2026-12-18 job
     ``4df70721``: the composed image differed from the raw model image by max 2/255 per
     channel — the "guaranteed" text could not be read, even though the job completed).
+
+    Ink is then confirmed against the exact rectangle the glyphs cover; a busy rectangle
+    (high luminance spread, e.g. illustration/photo behind the text) gains a 2 px outline
+    in the opposite colour so the text stays legible without redesigning the artwork.
     """
     texts = [t for t in (texts or []) if t][:MAX_LITERALS]
     if not texts:
@@ -102,7 +134,6 @@ def render(image_bytes: bytes, texts: list[str], *, max_width_ratio: float = 0.8
                 band_mean = ImageStat.Stat(crop.convert("L")).mean[0]
         except Exception:  # noqa: BLE001 - short band: keep the whole-image estimate
             pass
-        fill = (17, 17, 17, 255) if band_mean >= 128 else (255, 255, 255, 255)
         # Adapt font size to each band; serif-free Vazirmatn stays legible.
         band_height = max(8, bottom - top)
         size = max(14, int(band_height * 0.62))
@@ -118,7 +149,21 @@ def render(image_bytes: bytes, texts: list[str], *, max_width_ratio: float = 0.8
             tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
         x = left + max(0, (right - left - tw) // 2)
         y = top + max(0, (band_height - th) // 2) - bbox[1]
-        draw.text((x, y), label, font=font, fill=fill)
+        ink_rect = (
+            max(0, x),
+            max(0, y),
+            min(width, x + max(1, tw)),
+            min(height, y + max(1, th)),
+        )
+        if ink_rect[2] > ink_rect[0] and ink_rect[3] > ink_rect[1]:
+            fill, stroke = _text_ink(image, ink_rect)
+        else:
+            fill, stroke = ((17, 17, 17, 255) if band_mean >= 136 else (255, 255, 255, 255)), None
+        if stroke is not None:
+            draw.text((x, y), label, font=font, fill=fill,
+                      stroke_width=stroke[1], stroke_fill=stroke[0])
+        else:
+            draw.text((x, y), label, font=font, fill=fill)
     composed = Image.alpha_composite(image, layer).convert("RGB")
     out = io.BytesIO()
     composed.save(out, format="PNG")

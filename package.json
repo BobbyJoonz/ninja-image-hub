@@ -1,1 +1,1 @@
-{"name": "ninja-image-hub-ui", "private": true, "version": "0.22.6", "type": "module", "scripts": {"test": "node --test tests/frontend.test.mjs", "check": "node --check frontend/app.js"}}
+{"name": "ninja-image-hub-ui", "private": true, "version": "0.22.7", "type": "module", "scripts": {"test": "node --test tests/frontend.test.mjs", "check": "node --check frontend/app.js"}}

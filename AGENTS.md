@@ -98,12 +98,13 @@ The docs above are the current description. Older versioned documents were remov
 
 ## Reasoning effort
 
-- Text overlay ink is chosen per band from the source artwork's mean luminance inside the band
-  box (dark ink on light/white, white ink on dark) — never a fixed white fill: a white poster
-  with a fixed white fill produced invisible text while the job reported `completed` (live
-  2026-12-18 job `4df70721`: composed vs raw differed by max 2/255 per channel, zero visible
-  pixels; the real defect behind the earlier "overlay ran" evidence). Keep the deterministic
-  light/dark/per-band tests in `tests/test_text_overlay_contrast.py`.
+- Text overlay ink is confirmed on the exact rectangle the glyphs cover (dark ink on light,
+  white ink on dark; threshold 136) — never a fixed white fill: a white poster with a fixed
+  white fill produced invisible text while the job reported `completed` (live 2026-12-18 job
+  `4df70721`: composed vs raw differed by max 2/255 per channel, zero visible pixels). A busy
+  rectangle (luminance stddev >= 35, e.g. illustration/photo behind the text) gets a 2 px
+  opposite-colour outline; flat light/dark bands stay stroke-free. Keep the deterministic
+  tests in `tests/test_text_overlay_contrast.py` and `tests/test_text_overlay_busy.py`.
 - Every image generation must send the configured `thinking_mode` (default `high` → gateway
   `extended`) in the gateway payload. Never inherit the UI's previous tier and never treat
   effort as prompt guidance: it is a real ChatGPT web-UI control.
@@ -339,8 +340,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 540 passed, 2 skipped (local Windows)
-# Linux CI: 541 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 543 passed, 2 skipped (local Windows)
+# Linux CI: 544 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js

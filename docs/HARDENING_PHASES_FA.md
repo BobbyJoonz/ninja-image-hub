@@ -553,3 +553,16 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
 - **اثبات:** روی همان `original-1.bin` واقعی، diff از max ۲ به max ۲۳۸ و ۶۳٬۸۳۶ پیکسل تغییر رسید؛
   extrema تصویر ترکیبی `(17, 255)`. چهار تست جدید (`tests/test_text_overlay_contrast.py`)؛ ۷۲ passed
   در تست‌های مرتبط؛ CI لینوکس ۵۴۱ passed/۱ skipped، coverage `__COV__٪`. CI: **CI روی `0d0ae69`: سبز** — هر سه job (`static`، `full-suite` لینوکس **541 passed, 1 skipped** با coverage **86.06٪**، `browser`) موفق (run `50287551524`، 11:40:59Z).
+
+---
+
+## موج ۸.۱۱ — Overlay روی تصاویر شلوغ: نمونه‌گیری از مستطیل متن + حاشیهٔ خودکار (v0.22.7)
+
+- **شکاف روی v0.22.5:** جوهر از میانگین کل باند انتخاب می‌شد؛ سوژهٔ تیره وسط پوستر روشن یا
+  پس‌زمینهٔ شلوغ می‌توانست متن را ناخوانا کند.
+- **رفع:** `_text_ink(image, rect)` از روشنایی/انحراف معیار **مستطیل واقعی glyphها** استفاده می‌کند
+  (آستانه ۱۳۶: تیره/سفید) و برای مستطیل شلوغ (stddev ≥ ۳۵) حاشیهٔ ۲px در رنگ مخالف می‌کشد؛ باند تخت
+  بی‌حاشیه؛ deterministic و fail-safe.
+- **تست‌ها:** `tests/test_text_overlay_busy.py` (+۳ تست)؛ overlay/quality ۴۳ passed؛ روی تصویر واقعی
+  `original-1.bin`: diff max ۲۳۸، ۶۳٬۸۲۵ پیکسل، extrema `(17,255)`.
+- **انتشار:** CI لینوکس ۵۴۴ passed/۱ skipped، coverage `__COV__٪`؛ CI: `__CI_LINE__`
