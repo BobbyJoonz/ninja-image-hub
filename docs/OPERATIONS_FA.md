@@ -1033,3 +1033,22 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   کار کند. تا آن زمان dispatch برای هر حساب طبق cooldown/plan gate رفتار می‌کند.
 - نام ورک‌اسپیس personal از title دکمه (مثلاً `HCY`) گرفته می‌شود؛ برچسب کامل‌تر در نام حساب Business
   می‌آید. ورک‌اسپیس‌های غیرpersonal با UUID دقیق انتخاب می‌شوند (نه حدس متنی).
+
+### به‌روزرسانی v0.22.1 — طبقه‌بندی قطعی `tier_limit` و `empty_turn` (رفع `unknown` بی‌مورد)
+
+- **شکاف:** پس از بررسی همهٔ `error_kind`های gateway مشخص شد دو outcome شناخته‌شدهٔ provider
+  (`tier_limit` با HTTP 503 و `empty_turn` با HTTP 502) در `CERTAIN_GATEWAY_FAILURE_KINDS` نبودند؛
+  بنابراین Job به‌جای `failed` شناخته‌شده با `unknown` تمام می‌شد و نیاز به resolve دستی می‌ساخت
+  (در حالی که gateway خودش قبلاً fallback/retry را انجام داده و هیچ تصویری تحویل نشده است).
+  - `tier_limit`: gateway پس از تلاش‌های داخلی tierهای جایگزین، سهمیهٔ یک tier (مثلاً Pro) را
+    تمام می‌بیند و 503 برمی‌گرداند؛ سرویس سالم است و **نباید** cooldown سراسری حساب را فعال کرد.
+  - `empty_turn`: ChatGPT نوبت را فقط با reasoning تمام کرده (بدون پاسخ)؛ gateway یک‌بار در چت
+    جدید retry کرده و سپس 502 داده؛ هیچ تصویری ساخته نشده.
+- **رفع:** این دو به `CERTAIN_GATEWAY_FAILURE_KINDS` اضافه شدند → Job **`failed` شناخته‌شده** با
+  پیام «Nothing was delivered … safe to re-submit»، **بدون auto-retry و بدون cooldown**؛
+  fallback پیام برای gatewayهای قدیمی (بدون `error_kind`) هم اضافه شد (`ended the turn without an
+  answer` / `pro tier limit`). `rate_limit` (429) همچنان `rate_limited` + cooldown است.
+- **تست‌ها:** `tests/test_failure_classification.py` (+۳ تست: parametrize 503 tier_limit و 502
+  empty_turn → `failed` بدون cooldown؛ fallback پیام قدیمی؛ 502 ناشناس همچنان `unknown`).
+  اجرای این فایل + `test_usage_limit_fastfail`: **۲۱ passed**؛ ruff پاک.
+- CI: `__CI_LINE__`

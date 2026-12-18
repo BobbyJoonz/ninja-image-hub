@@ -162,10 +162,15 @@ The docs above are the current description. Older versioned documents were remov
   Neither mutates state; `scripts/_panel.py` uses `trust_env=False` so localhost traffic is
   never proxied. Run both after upgrades and before/after operator cleanup.
 - A gateway HTTP 5xx must be classified from its body (`error_kind`/`login_blocker`/message),
-  not blanket `unknown`: page-load, login, composer-upload, validation, policy/refusal and
-  explicit `generation_failed` outcomes are known failures and become `failed` with the real
-  reason; only `timeout`, `server_error` and an unparseable/empty kind stay `unknown`. Never
-  auto-retry either state.
+  not blanket `unknown`: page-load, login, composer-upload, validation, policy/refusal,
+  explicit `generation_failed`, `tier_limit` (503: gateway exhausted its own fallback tiers for
+  a quota-limited tier; nothing delivered; a whole-account cooldown would be wrong) and
+  `empty_turn` (502: reasoning-only turn with no answer, already retried once in a fresh chat)
+  outcomes are known failures and become `failed` with the real reason; only `timeout`,
+  `server_error` and an unparseable/empty kind stay `unknown`. Never auto-retry either state.
+  `tier_limit`/`empty_turn` never set a provider cooldown; the operator may resubmit with a
+  lower `thinking_effort` for a tier limit. Live 2026-12-18: the ChatGPT plan usage-limit text
+  was mapped to `rate_limit` (429) for High tier; the Pro tier path can return `tier_limit`.
 - A plan/usage-limit text reply is a **known limit**, not `unknown`: `imageOutcomePredicate`
   (asset `hub/patches/refine_text_reply_fastfail.js`, marker `ninja:usage-limit-text-fastfail`)
   maps a NEW assistant text such as "not enough usage available" / "image generation
@@ -323,8 +328,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 532 passed, 2 skipped (local Windows)
-# Linux CI: 533 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 535 passed, 2 skipped (local Windows)
+# Linux CI: 536 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js

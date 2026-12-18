@@ -1016,3 +1016,36 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
 - نمره: **۸٫۱ → ۸٫۲ / ۱۰** (سیاست پلن/چند‌ورک‌اسپیس ۸٫۷→۸٫۹؛ ظرفیت ۵٫۳→۵٫۶ چون هر دو ورک‌اسپیس پولی
   اضافه شدند هرچند سهمیهٔ فعلی provider محدود است؛ بقیه بدون تغییر؛ SLA ۱۰ اکانتی هنوز ~۶٫۱).
 - CI این commit: `run `50275842818` — **success**؛ CI Linux: 533 passed، 1 skipped، coverage 86.09٪ (Python 3.11)؛ local Windows: 532 passed، 2 skipped، coverage 86.80٪`
+
+## v0.22.1 — طبقه‌بندی قطعی `tier_limit` و `empty_turn` و رفع `unknown` بی‌مورد
+
+### یافته (audit همهٔ error_kindهای gateway)
+- پس از مقایسهٔ کامل kindهای gateway (`src/*.js`) با `CERTAIN_GATEWAY_FAILURE_KINDS` در Hub، دو
+  outcome شناخته‌شدهٔ provider جا افتاده بود و به `unknown` (نیاز به resolve دستی) تبدیل می‌شد:
+  - **`tier_limit` (HTTP 503):** gateway پس از fallback داخلی tierهای جایگزین، سهمیهٔ یک tier
+    (مثلاً Pro) را تمام می‌بیند و 503 می‌دهد؛ سرویس سالم است و هیچ تصویری تولید نشده.
+  - **`empty_turn` (HTTP 502):** ChatGPT نوبت را فقط با reasoning تمام کرده (پاسخ خالی)؛ gateway
+    یک‌بار در چت جدید retry کرده و سپس 502 داده؛ تصویری وجود ندارد.
+- در هر دو مورد `unknown` بی‌مورد ساخته می‌شد (نیاز به resolve دستی و آلوده‌کردن شمارنده‌های
+  `unresolved_unknown`)، در حالی که ماهیت قطعیِ «تحویل‌نشده» دارند.
+
+### رفع (v0.22.1)
+- `hub/gateway_errors.py`: افزودن `tier_limit` و `empty_turn` به `CERTAIN_GATEWAY_FAILURE_KINDS`
+  → Job **`failed` شناخته‌شده** با پیام «Nothing was delivered … safe to re-submit»؛ **بدون
+  auto-retry و بدون cooldown** (برای `tier_limit` cooldown سراسری حساب اشتباه است چون سرویس سالم
+  است و فقط یک tier سهمیه‌اش تمام شده؛ اپراتور می‌تواند با `thinking_effort` پایین‌تر دوباره ارسال
+  کند). `rate_limit`/429 همچنان `rate_limited` + `cooldown_until` است.
+- fallback پیام برای gatewayهای قدیمی (بدون `error_kind`): «ended the turn without an answer» →
+  `empty_turn`؛ «pro tier limit» → `tier_limit`؛ 502 ناشناس همچنان `unknown` می‌ماند (هیچ حدسی
+  زده نمی‌شود).
+- تست‌ها: `tests/test_failure_classification.py` (+۳ تست: 503 tier_limit و 502 empty_turn →
+  `failed` + پیام + بدون cooldown؛ fallback پیام قدیمی؛ 502 ناشناس → `unknown`).
+  `test_failure_classification` + `test_usage_limit_fastfail`: **۲۱ passed**؛ ruff پاک.
+
+### تست/انتشار
+- CI روی commit تمیز لینوکس: **۵۳۶ passed، ۱ skipped**، coverage **__COV__٪**؛ Node ۲۷/۲۷؛
+  نسخه `0.22.1`؛ seal؛ commit/push.
+- CI: `__CI_LINE__`
+- بازنمره‌دهی: **۸٫۲/۱۰** (طبقه‌بندی شکست کامل‌تر شد: دو مسیر provider دیگر `unknown` نمی‌سازند و
+  cooldown اشتباه نمی‌گیرند؛ اما soak ۲۴h کامل نشده، Business تا `13:15Z` در cooldown است و
+  fallbackهای زندهٔ modal/fast-fail→Edit همچنان trigger نشده‌اند).

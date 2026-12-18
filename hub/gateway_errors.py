@@ -35,6 +35,19 @@ CERTAIN_GATEWAY_FAILURE_KINDS: frozenset[str] = frozenset(
         # browserType.launch / "Target page, context or browser has been closed" body).
         # The request never reached the provider, so it is a certain pre-send failure.
         "browser_launch_failed",
+        # Gateway exhausted its own fallback tiers for a quota-limited tier (e.g. Pro image
+        # quota reached): it reports HTTP 503 `tier_limit` only after its internal retry made
+        # no usable image. Nothing was delivered; a whole-account 30-min rate-limit cooldown
+        # would be wrong (the service itself is fine, only one tier is out of quota), so the
+        # Hub records a known `failed` with no auto-retry and no cooldown. Live 2026-12-18:
+        # the usage-limit text was reported as `rate_limit` (429) for the default High tier;
+        # this covers the Pro-tier path (`thinking_effort=pro` -> gateway `tier_limit`).
+        "tier_limit",
+        # ChatGPT ended the turn with reasoning only (the reply stream closed with no answer
+        # text and the conversation stopped changing). The gateway already retried once in a
+        # fresh chat and returned `empty_turn` (HTTP 502) only after that: no image exists,
+        # so it is a known provider-side failure, not an uncertain timeout; no auto-retry.
+        "empty_turn",
     }
 )
 
@@ -112,7 +125,13 @@ def parse_gateway_failure(status: int, data: object) -> GatewayFailure:
             kind = "browser_launch_failed"
     if not kind and message:
         lowered = message.lower()
-        if "page did not load" in lowered or "content failed to load" in lowered:
+        if "ended the turn without an answer" in lowered or "answer stopped unfinished" in lowered:
+            # Older gateway builds only had the message for an empty turn (HTTP 502).
+            kind = "empty_turn"
+        elif "pro tier limit" in lowered:
+            # Older gateway builds only had the message for an exhausted Pro tier.
+            kind = "tier_limit"
+        elif "page did not load" in lowered or "content failed to load" in lowered:
             kind = "page_load_failed"
         elif "not logged in" in lowered or "login required" in lowered:
             kind = "login_failed"

@@ -126,3 +126,52 @@ def test_rate_limit_uses_top_level_error_kind(loaded, monkeypatch):
     assert job["status"] == "rate_limited", job
     account = [a for a in client.get("/api/accounts").json() if a["id"] == acc["id"]][0]
     assert account["cooldown_until"]
+
+
+@pytest.mark.parametrize(
+    ("status", "kind", "message"),
+    [
+        (503, "tier_limit", "ChatGPT reported the pro tier limit for this account: limit reached"),
+        (502, "empty_turn", "ChatGPT ended the turn without an answer: the reply stream closed with no answer text"),
+    ],
+)
+def test_tier_limit_and_empty_turn_are_known_failures_not_unknown(loaded, monkeypatch, status, kind, message):
+    """Known provider-side no-delivery outcomes must not create unknown/resolve work.
+
+    tier_limit: the gateway exhausted its own fallback tiers for a quota-limited tier and
+    returned 503 after retries; nothing was delivered and a whole-account rate-limit cooldown
+    would be wrong (the service is fine, only that tier is out of quota). empty_turn: the
+    gateway already retried the empty turn in a fresh chat before returning 502.
+    """
+    client, ctx = loaded
+    h = auth(client)
+    acc = client.post("/api/accounts", json={"name": "Known", "autostart": False}, headers=h).json()
+    response = SimpleNamespace(
+        status_code=status,
+        headers={},
+        data={"ok": False, "error_kind": kind, "error": {"message": message}},
+    )
+    job = _failed_job(client, ctx, monkeypatch, response, acc)
+    assert job["status"] == "failed", job
+    assert kind in job["error"]
+    assert "Nothing was delivered" in job["error"]
+    assert "safe to re-submit" in job["error"]
+    # Neither is a rate limit: the account must not be cooled down.
+    account = [a for a in client.get("/api/accounts").json() if a["id"] == acc["id"]][0]
+    assert not account["cooldown_until"]
+
+
+def test_older_gateway_tier_limit_and_empty_turn_message_fallback():
+    from hub.gateway_errors import parse_gateway_failure
+
+    parsed = parse_gateway_failure(
+        503, {"error": {"message": "ChatGPT reported the pro tier limit for this account"}}
+    )
+    assert parsed["kind"] == "tier_limit" and parsed["certain_failure"] is True
+    parsed = parse_gateway_failure(
+        502, {"error": {"message": "ChatGPT ended the turn without an answer: reasoning only"}}
+    )
+    assert parsed["kind"] == "empty_turn" and parsed["certain_failure"] is True
+    # A generic 502 with no recognizable message still stays unknown (never guessed).
+    plain = parse_gateway_failure(502, {"error": {"message": "boom"}})
+    assert plain["kind"] == "" and plain["certain_failure"] is False

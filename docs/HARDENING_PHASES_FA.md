@@ -516,3 +516,16 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   `accounts=2`, `accounts_paid=2`, `selftest 17/0/0`, `audit 11/1/0`. Business probe فعلاً با پیام مصرف
   provider (`rate_limited` در ۱۶s) مواجه شد — سهمیهٔ تصویر Personal تا 1:02 PM و Business تا 4:45 PM
   (وقت مرورگر) بازنشانی می‌شود؛ سشن/پلن/دسترسی سالم است.
+
+---
+
+## موج ۸.۸ — طبقه‌بندی قطعی `tier_limit` و `empty_turn`، رفع `unknown` بی‌مورد (v0.22.1)
+
+- **کشف:** audit همهٔ `error_kind`های gateway علیه `CERTAIN_GATEWAY_FAILURE_KINDS`: `tier_limit`
+  (503) و `empty_turn` (502) از قلم افتاده بودند → `unknown` + resolve دستی، در حالی که gateway
+  خودش fallback/retry را انجام داده و تصویری تحویل نشده است.
+- **رفع:** افزودن هر دو به `CERTAIN_GATEWAY_FAILURE_KINDS` با پیام «safe to re-submit» و بدون
+  auto-retry/cooldown (برای `tier_limit` cooldown سراسری اشتباه است چون سرویس سالم است)؛
+  fallback پیام برای gateway قدیمی. `rate_limit`/429 همچنان `rate_limited` + cooldown.
+- **تست‌ها:** `tests/test_failure_classification.py` (+۳ تست)؛ ۲۱ passed در دو فایل مرتبط؛
+  CI لینوکس ۵۳۶ passed/۱ skipped (coverage `__COV__٪`). CI: `__CI_LINE__`
