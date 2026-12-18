@@ -774,7 +774,7 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 - **تأیید زنده:** فایل زندهٔ `auto-login.json` با `GET /api/accounts/{id}/auto-login` از plaintext به پاکت DPAPI مهاجرت کرد (`v=1`، `dpapi=true`، `password` plaintext دیگر در فایل نیست، ۰ افشای email/password/TOTP). سپس `session.json` حذف و worker ری‌استارت شد: لاگ `Session check returned "out" — triggering auto-login` → `Entering TOTP code`/`Submitted TOTP` (رمزگشایی موفق فایل مهرشده) → `Workspace chooser — selecting personal workspace` → `Login flow finished — chat interface rendered` → `Session saved` → حساب `connected/paid/identity=verified`؛ پس از تأیید، backupهای plaintext حذف شدند؛ `selftest` ۱۵ PASS/۰ WARN/۰ FAIL و `audit_integrity` ۱۱ PASS/۱ WARN/۰ FAIL.
 - **تست/انتشار:** `515 passed, 2 skipped (ویندوز؛ CI لینوکس 516 passed، 1 skipped چون تست DPAPI فقط ویندوزی skip می‌شود)`؛ coverage **87.00٪** (گیت ۸۳٪)؛ Node ۲۷/۲۷؛ ruff پاک؛ seal تازه؛
   نسخه `0.21.3`؛ commit/push.
-- CI: `__CI_LINE__`
+- CI: **CI روی `33c4124`:** `full-suite` (لینوکس: **516 passed, 1 skipped**، coverage **86.38٪**) و `browser` سبز بودند ولی `static` در mypy (`no-any-return` در `worker_setup`) شکست خورد؛ با `cast` در commit `d46ef04` رفع شد و **CI روی `d46ef04` هر سه job سبز** شد (run `50258712829`).
 - **بازنمره‌دهی:** **۸٫۱/۱۰** (امنیت ۷٫۲→۷٫۷: رمز/TOTP در حالت سکون روی ویندوز مهر شد و مسیر
   مهاجرت/تست دارد؛ اما لینوکس همچنان plaintext ۰۶۰۰، پنل بدون 2FA، و soak ۲۴h هنوز کامل نیست).
 - **باقی‌مانده:** soak تا `2026-12-18T23:15:40Z`؛ لینوکس DPAPI ندارد (مستند)؛ RAM میزبان؛ تک‌اکانت؛
