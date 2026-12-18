@@ -1067,4 +1067,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   را می‌سازد.
 - **تست:** `tests/test_workspaces.py` (+۱ تست: خطای `store_auto_login` → بدون ردیف/پوشه، retry موفق
   sibling را می‌سازد). کل این فایل: **۱۰ passed**؛ `hub/workspaces.py` coverage ۷۶٪→۷۷٪.
-- CI: `__CI_LINE__`
+- CI: **CI روی `4137f09`: سبز** — هر سه job (`static`، `full-suite` لینوکس **537 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50280015281`، 10:53:37Z).

@@ -539,4 +539,4 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
 - **رفع:** نوشتن credential/پوشه → سپس insert ردیف؛ خطا per-workspace با پاک‌کردن پوشهٔ نیمه‌ساخته و
   `continue`؛ audit/start worker فقط پس از موفقیت؛ retry پس از رفع خطا sibling را می‌سازد.
 - **تست:** `tests/test_workspaces.py` (+۱ تست، ۱۰ passed در فایل)؛ CI لینوکس ۵۳۷ passed/۱ skipped،
-  coverage `__COV__٪`. CI: `__CI_LINE__`
+  coverage `__COV__٪`. CI: **CI روی `4137f09`: سبز** — هر سه job (`static`، `full-suite` لینوکس **537 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50280015281`، 10:53:37Z).

@@ -1071,8 +1071,8 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
   و credential آن خوانده می‌شود). کل فایل: **۱۰ passed**؛ coverage ماژول ۷۶٪→۷۷٪؛ ruff/mypy پاک.
 
 ### تست/انتشار
-- CI روی commit تمیز لینوکس: **۵۳۷ passed، ۱ skipped**، coverage **__COV__٪**. نسخه `0.22.2`؛ seal؛
+- CI روی commit تمیز لینوکس: **۵۳۷ passed، ۱ skipped**، coverage **86.09٪**. نسخه `0.22.2`؛ seal؛
   commit/push.
-- CI: `__CI_LINE__`
+- CI: **CI روی `4137f09`: سبز** — هر سه job (`static`، `full-suite` لینوکس **537 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50280015281`، 10:53:37Z).
 - بازنمره‌دهی: **۸٫۲/۱۰** (پایداری سیاست چند‌ورک‌اسپیسه/ساخت حساب بهتر شد و حالت نیمه‌ساخته حذف شد؛
   اما soak ۲۴h کامل نشده و Business تا `13:15Z` در cooldown است).
