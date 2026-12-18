@@ -58,6 +58,11 @@ The docs above are the current description. Older versioned documents were remov
 - Idle-reaped workers (`idle_stopped`) are NOT revived by the crash supervisor; they wait
   for queued work, the login page or a manual Start. Only real crashes of non-idle
   autostart workers are restarted.
+- Multi-workspace sync (`hub/workspaces.py`) writes the cloned credentials and account
+  folder BEFORE inserting the account row; a credential-store or insert failure skips that
+  workspace, removes any partial folder and never leaves an orphan row (a row that could
+  never auto-login and that a later scan would skip as "existing"). Failures are per
+  workspace, so one bad sibling never aborts the others; a recovered retry still adds it.
 - Multi-workspace accounts land on `auth.openai.com/workspace` after TOTP. Auto-login must
   record every chooser entry to `auth/workspaces.json` and pick the account row's target
   workspace (`CHATGPT_WORKSPACE`: ""/"personal" = personal/normal; a chooser UUID = that
@@ -328,8 +333,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 535 passed, 2 skipped (local Windows)
-# Linux CI: 536 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 536 passed, 2 skipped (local Windows)
+# Linux CI: 537 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js

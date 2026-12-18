@@ -529,3 +529,14 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   fallback پیام برای gateway قدیمی. `rate_limit`/429 همچنان `rate_limited` + cooldown.
 - **تست‌ها:** `tests/test_failure_classification.py` (+۳ تست)؛ ۲۱ passed در دو فایل مرتبط؛
   CI لینوکس ۵۳۶ passed/۱ skipped (coverage `__COV__٪`). CI: **CI روی `dd32e8f`: سبز** — هر سه job (`static`، `full-suite` لینوکس **536 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50278582353`، 10:45:04Z).
+
+---
+
+## موج ۸.۹ — ساخت اتمیک sibling ورک‌اسپیس و پاک‌سازی حالت نیمه‌ساخته (v0.22.2)
+
+- **شکاف:** در `sync_workspace_accounts` ردیف حساب پیش از نوشتن پوشه/اعتبارنامه insert می‌شد؛ خطای
+  store → ردیف یتیم بدون credential (که اسکن بعدی آن را «موجود» می‌دید) و توقف کل حلقه.
+- **رفع:** نوشتن credential/پوشه → سپس insert ردیف؛ خطا per-workspace با پاک‌کردن پوشهٔ نیمه‌ساخته و
+  `continue`؛ audit/start worker فقط پس از موفقیت؛ retry پس از رفع خطا sibling را می‌سازد.
+- **تست:** `tests/test_workspaces.py` (+۱ تست، ۱۰ passed در فایل)؛ CI لینوکس ۵۳۷ passed/۱ skipped،
+  coverage `__COV__٪`. CI: `__CI_LINE__`

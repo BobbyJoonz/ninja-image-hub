@@ -1052,3 +1052,19 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   empty_turn → `failed` بدون cooldown؛ fallback پیام قدیمی؛ 502 ناشناس همچنان `unknown`).
   اجرای این فایل + `test_usage_limit_fastfail`: **۲۱ passed**؛ ruff پاک.
 - CI: **CI روی `dd32e8f`: سبز** — هر سه job (`static`، `full-suite` لینوکس **536 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50278582353`، 10:45:04Z).
+
+### به‌روزرسانی v0.22.2 — ساخت اتمیک حساب‌های ورک‌اسپیس (بدون ردیف یتیم)
+
+- **شکاف در `hub/workspaces.py`:** در ساخت حساب sibling برای ورک‌اسپیس پولی، ابتدا ردیف در DB
+  insert می‌شد و سپس پوشه/اعتبارنامهٔ auto-login نوشته می‌شد. اگر نوشتن اعتبارنامه (دیسک پر، مجوز،
+  خطای DPAPI) شکست می‌خورد، یک ردیف حساب بدون credential باقی می‌ماند که هرگز auto-login نمی‌شود و
+  اسکن بعدی هم آن را «موجود» می‌بیند و رد می‌کند؛ بدتر، خطا کل حلقه را قطع می‌کرد و ورک‌اسپیس‌های
+  بعدی هم ساخته نمی‌شدند.
+- **رفع:** ابتدا پوشهٔ حساب و اعتبارنامهٔ DPAPI نوشته می‌شود، سپس ردیف DB insert می‌شود؛ هر خطا در
+  سطح همان ورک‌اسپیس گرفته می‌شود، پوشهٔ نیمه‌ساخته پاک می‌شود (`shutil.rmtree` best-effort) و
+  حلقه برای ورک‌اسپیس‌های بعدی ادامه می‌یابد. audit و `start_worker_async` فقط پس از موفقیت ثبت
+  ردیف اجرا می‌شوند. هیچ ردیف یتیم/بدون credential باقی نمی‌ماند و retry پس از رفع خطا همان sibling
+  را می‌سازد.
+- **تست:** `tests/test_workspaces.py` (+۱ تست: خطای `store_auto_login` → بدون ردیف/پوشه، retry موفق
+  sibling را می‌سازد). کل این فایل: **۱۰ passed**؛ `hub/workspaces.py` coverage ۷۶٪→۷۷٪.
+- CI: `__CI_LINE__`

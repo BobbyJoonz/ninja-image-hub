@@ -23,6 +23,8 @@ cloning the source account's DPAPI-sealed auto-login credentials (never logged).
 
 import json
 import secrets
+import shutil
+import sys
 import uuid
 
 from sqlalchemy import update
@@ -237,12 +239,27 @@ def sync_workspace_accounts(ctx, source_account_id):
             "dispatch_enabled": source.get("dispatch_enabled", 1),
             "project_url": "",
         }
-        with ctx.engine.begin() as conn:
-            conn.execute(ctx.accounts.insert().values(**acc))
         folder = ctx.DATA / "accounts" / aid
-        folder.mkdir(parents=True, exist_ok=True)
-        accounts._restrict_file_permissions(folder, directory=True)
-        accounts.store_auto_login(ctx, aid, creds)
+        try:
+            # Write the cloned credentials first, then insert the row: a failure while
+            # storing credentials must never leave an account row that looks usable but
+            # can never auto-login (and that a later scan would skip as "existing").
+            folder.mkdir(parents=True, exist_ok=True)
+            accounts._restrict_file_permissions(folder, directory=True)
+            accounts.store_auto_login(ctx, aid, creds)
+            with ctx.engine.begin() as conn:
+                conn.execute(ctx.accounts.insert().values(**acc))
+        except Exception as exc:  # noqa: BLE001 - one workspace failure must not abort the rest
+            print(
+                f"[workspaces] skipping workspace {str(info.get('name') or '?')[:80]}: "
+                f"{type(exc).__name__}",
+                file=sys.stderr,
+            )
+            try:
+                shutil.rmtree(folder, ignore_errors=True)
+            except Exception:  # noqa: BLE001 - cleanup is best-effort
+                pass
+            continue
         existing_workspaces.add(key)
         created.append(aid)
         ctx.record_audit(

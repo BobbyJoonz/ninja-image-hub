@@ -240,6 +240,39 @@ def test_sync_adds_paid_business_when_personal_is_free_removed(monkeypatch, tmp_
     assert rows[0]["workspace_id"] == BUSINESS_ID
 
 
+def test_sync_leaves_no_orphan_row_when_credential_store_fails(monkeypatch, tmp_path):
+    """A failure while storing cloned credentials must not create an unusable account row.
+
+    A row inserted before its credentials would look usable but could never auto-login, and a
+    later scan would skip it as "existing". The sibling must also not abort later workspaces.
+    """
+    client, ctx = _hub(monkeypatch, tmp_path)
+    h = auth(client)
+    src = _add(client, h)
+    _auto_login(client, h, src)
+    _write_scan(ctx, src, _scan(plan_word="Plus", business_word="Business"))
+    real_store = accounts.store_auto_login
+    calls = {"n": 0}
+
+    def flaky_store(ctx_, aid, creds):
+        calls["n"] += 1
+        raise OSError("disk full while sealing credentials")
+
+    monkeypatch.setattr(accounts, "store_auto_login", flaky_store)
+    assert workspaces.sync_workspace_accounts(ctx, src) == []
+    assert calls["n"] == 1
+    # Only the source row exists; no orphan account/folder was left behind.
+    assert [r["id"] for r in _accounts(client, h)] == [src]
+    account_dirs = {p.name for p in (ctx.DATA / "accounts").iterdir() if p.is_dir()}
+    assert account_dirs == {src}
+    # A retry after the storage recovers still creates the sibling (nothing was blacklisted).
+    monkeypatch.setattr(accounts, "store_auto_login", real_store)
+    created = workspaces.sync_workspace_accounts(ctx, src)
+    assert len(created) == 1
+    assert len(_accounts(client, h)) == 2
+    assert accounts.read_auto_login(ctx, created[0])["password"] == PASSWORD
+
+
 def test_sync_skips_all_free_and_unknown_and_needs_credentials(monkeypatch, tmp_path):
     client, ctx = _hub(monkeypatch, tmp_path)
     h = auth(client)
