@@ -323,7 +323,7 @@
   "tests/test_secure_store.py": "0545a5ea53e0164f1a91fe2709dde7ab19d737d3b8c94a950092fd4378b0a2d1",
   "tests/test_selftest.py": "6756947b67516850207e409907ff3f66626a231a3f125a04ce95befb3566c85b",
   "tests/test_soak.py": "da27992be7768e7ca18cbc304805f5eb253f3ca78c2fe486cdb105346949e2df",
-  "tests/test_text_overlay_busy.py": "7861cc4bff3dfb14f2ab5e9f7bbba280517a59bf282aaae5af6c60b91790209b",
+  "tests/test_text_overlay_busy.py": "c2da6caca961d374747a3c423f43a3c1f4fb290ed0d029ac4a8e0ae972429b23",
   "tests/test_text_overlay_contrast.py": "b69850ae02c0d15c824d312d96fd9a70afebef5154b314648f787ee1baef9834",
   "tests/test_timeout_regression.py": "fef87ddd624fd8a0f5f2219be416d8024eb8c3974986f81334bc43d93daf240f",
   "tests/test_unknown_backlog.py": "67ce07d58df8b4d81dbd374cd67f9511e961559d456fe42763a5116e5c481df8",
