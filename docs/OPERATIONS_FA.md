@@ -1092,3 +1092,27 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   `selftest` ۱۶ PASS/۳ WARN/۰ FAIL؛ `audit` ۱۱ PASS/۱ WARN/۰ FAIL؛ soak تا 11:07Z: ۸۲ چرخه،
   ۸۲ reachable، ۰ unreachable، `effective_hours=6.7` (پوشش ۵۶٫۴۲٪).
 - CI روی `24de64e`: **سبز** — `static`، `full-suite` (لینوکس **537 passed, 1 skipped**، coverage **86.14٪**) و `browser` موفق (run `50283687705`، 11:16:21Z).
+
+### به‌روزرسانی v0.22.4 — تأیید زندهٔ مسیر «بازبینی → اصلاح same-chat → بازبینی» Quality Loop
+
+- **روش تست:** برای اینکه مسیر اصلاح در عمل trigger شود، `quality_threshold` موقتاً از ۸ به ۱۰
+  بالا برده شد (`PATCH /api/control`) و یک Job با متن فارسی/عدد چالشی (`quality_rounds=1`) ارسال شد؛
+  پس از پایان تست، threshold به ۸ برگشت.
+- **نتیجهٔ زنده (Job `8a283464`، 11:19:03Z→11:25:10Z، ۳۶۶٫۳s، `completed`):**
+  - بازبینی ۱: `overall=7`, `text=7`, `numbers=7`, `verdict=fix`، دو ایراد: جداکنندهٔ هزارگان
+    ویرگول لاتین `,` به‌جای `٬` و علامت درصد لاتین `%` به‌جای `٪` (req `2cf865c8`، ۷۷٫۳s).
+  - **اصلاح same-chat:** درخواست «Regenerate … Change ONLY the text/number defects» در همان چت
+    (`conversation_id=6b2516b2…`) ارسال شد؛ تصویر جدید در **۱۱۶٫۶s** تولید شد (`req b2a666d4`،
+    `ready_card` detect ۵۱٫۴s + extract ۱٫۳s).
+  - بازبینی ۲: `overall=7`, `text=7`, `numbers=7`, `spelling=10`, `layout=10`, `verdict=fix`، یک
+    ایراد باقی‌مانده: «جداکنندهٔ هزارگان اصلاح شده، اما علامت درصد همچنان لاتین `%` است» (req `b41af9a4`، ۶۹٫۷s).
+  - `improved()` با `overall` برابر و تعداد ایراد کمتر (۲→۱) اصلاح را پذیرفت →
+    `refined=true`, `refine_method=same_chat`, `attempts=1`, `score=7`, `verdict=fix`.
+  - تصویر نهایی ذخیره‌شده: PNG **۱٬۰۸۵٬۱۹۹ بایت** (`/api/images/8a283464…` HTTP 200، sha256 `ae5d753c…`)؛
+    `thinking_requested/applied=high`, `thinking_verified=1`؛ `error=None`.
+  - جمع‌ها: `completed=361`, `unknown=105` (۱۰۴ تاریخی + ۱ resolveشده)، `unresolved_unknown=0`,
+    `rate_limited=6`.
+- **نکتهٔ رفتاری:** Job با `quality_verdict=fix` همچنان `completed` است (Quality Loop مشورتی است و
+  تصویر اصلاح‌شده را نگه می‌دارد؛ هرگز Job را fail نمی‌کند). threshold موقت ۱۰ فقط برای trigger تست بود
+  و اکنون به ۸ برگشته است.
+- soat تا 11:22Z: ۸۵ چرخه، ۰ unreachable؛ ۳ probe قبلی موفق.
