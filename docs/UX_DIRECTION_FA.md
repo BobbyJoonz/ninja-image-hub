@@ -79,6 +79,83 @@ Ninja Image Hub یک ابزار تک‌اپراتوری است برای تولی
 - **نگهداری:** تست‌های واحد Node برای منطق خالص (lint پرامپت، دلیل صف، فرمت خطا، فیلتر
   پالت)، تست‌های پایتون برای APIهای جدید، و browser smoke واقعی روی پنل seed شده.
 
+---
+
+## ۷. فاز ۴ بصری — «Night Darkroom / Contact Sheet» (جایگزین زبان بصری فاز ۱–۳)
+
+جهت بصری نهایی در تاریخ ۲۰۲۶-۱۲-۱۷–۱۸ با اسکیل `web-designer` (به‌همراه روند
+superpowers: بریف → سه کاوش → انتخاب → ساخت → اسکن/ماتریس → نقد) بازطراحی شد. سند
+انگلیسیِ کامل: [design/DIRECTION.md](design/DIRECTION.md)؛ نقد صادقانه و نتایج اسکن:
+[design/CRITIQUE.md](design/CRITIQUE.md)؛ سه کاوش رندرشده:
+[design/explore/](design/explore/) (`a.html` اتاق تاریک، `b.html` لایت‌باکس، `c.html` میدان رنگ).
+
+**انتخاب:** «Night Darkroom / Contact Sheet» — اتاق تاریک گرم با یک لهجهٔ safelight؛
+خروجی‌های واقعی روی **Contact sheet** صفحهٔ اول، صف به‌شکل **ریل فیلم** با دلیل هر Job، و
+امضای «develop شدن فریم تازه» با مهر کیفیت. کاوش روشن (Paper/Lightbox) به‌خاطر تداعی
+ویرایشی/کاغذی و خستگی چشم کنار تصاویر رنگ‌سنجی‌شده رد شد؛ میدان رنگ اشباع برای ابزار
+تمام‌روز مناسب نبود.
+
+**تغییرات کلیدی نسبت به فاز ۱–۳:**
+
+- **زمینه/پالت:** گرم `#0d0c0b`، سطح‌ها `#151311/#1c1815`، لهجهٔ safelight `#ff5d3d`
+  برای کنش اصلی/«نیاز به تو»/مهر کیفیت؛ وضعیت‌ها sage/amber/coral (حداکثر سه خانوادهٔ رنگی
+  به‌علاوهٔ نوترال گرم). همهٔ جفت‌ها در تست واحد AA هستند (متن اصلی ≥ ۷:۱).
+- **فونت‌ها (OFL، محلی، بدون CDN):** Big Shoulders Display (عنوان/برند/اعداد درشت)،
+  Public Sans (UI/جدول)، IBM Plex Mono (شناسه/زمان/کد صف/شمارهٔ فریم) و Vazirmatn
+  (fallback فارسی). DM Sans و Space Grotesk حذف شدند.
+- **Overview از نو:** بدون hero بازاریابی، بدون ردیف KPI-card، بدون glow/dot-grid؛
+  `bench-line` آرام → ops strip → هشدارها → **Recent frames (contact sheet)** → **ریل صف** →
+  Waiting-and-why / Bench log → آنبوردینگ → Account health → اعلان‌ها. رندرJobs/قواعد
+  صف/کشوی Job/اکشن‌ها و همهٔ IDها حفظ شدند.
+- **امضا:** وقتی Job تازه‌ای کامل می‌شود، فریم با slide/opacity وارد شیت می‌شود و مهر
+  `Q 8.3`/`OK` با spring مهر می‌خورد (`frame.is-new`، `frame-develop`/`mark-stamp`)؛
+  رندر اول و `prefers-reduced-motion`/`data-motion="reduce"` ساکن‌اند و در
+  `browser_smoke.mjs` با تزریق Job تکمیل‌شده تست می‌شود.
+- **همهٔ نماها و دیالوگ‌ها:** Jobs، Accounts، Studio (نتیجه به‌صورت فریم ۴:۳ کامل)، Gallery
+  (برچسب‌های جمله‌ای ۱۳px)، Analytics/Operations/Settings، کشوی Job، پالت، Help، تور،
+  لایت‌باکس، toast، auth و ناوبری پایین موبایل روی توکن‌های جدید؛ تگ‌ها مستطیلی «لبهٔ فیلم»
+  به‌جای pill همه‌جا؛ حذف gradient/glow/dot-grid از لایهٔ `darkroom.css` (assert در تست).
+- **پاس دوم پس از بازبینی چشمی اسکرین‌شات:** رفع باگ نقطهٔ عنوان (تداخل `.dot` وضعیت با
+  عنوان؛ حالا `.title-dot`)، رفع باکس/برش عمودی نتیجهٔ Studio با `.has-result`، کارت‌های
+  موبایل Jobs به پنل گرم، جا شدن هر ۸ آیتم ناوبری در ۳۹۰px، Help بدون شکستن مسیر فایل‌ها،
+  پاک‌سازی باقیماندهٔ پالت قدیمی و فاوآیکون هماهنگ (`#0d0c0b` + `#ff5d3d`).
+- **اسکرین‌شات‌ها:** ۴۱ فریم در [UX_GALLERY_FA.md](UX_GALLERY_FA.md) و `docs/images/ux/`
+  (شامل ۷ دیالوگ: Add account، Account details، Login، Auto-login، Resolve، Logs، Preset؛
+  به‌علاوهٔ Overview راست‌به‌چپ فارسی و شیت More موبایل)؛
+  README به گالری جدید لینک می‌دهد. اسکرین‌شات‌های دیالوگ/Login هم در همین پاس با پالت
+  Darkroom بازتولید و به گالری اضافه شدند؛ صفحه‌های مستقل `/accounts/<id>/login` و `/live`
+  هم به همان توکن‌ها/فونت‌ها مهاجرت کردند. فریم‌های وابسته به استریم واقعی (Live view /
+  remote interaction) که با fake gateway قابل بازتولید نیستند از راهنمای Login حذف شدند
+  (توضیح متنی باقی است).
+- **شواهد:** `shoot.mjs --app` صفر FAIL (۳۹۰/۱۴۴۰)، `matrix.mjs` صفر FAIL (windows-125/150،
+  High Contrast، linux، mac، android، reflow-320، motion، l10n/l10n-phone؛ Firefox/Safari
+  روی میزبان نصب نبودند)، `browser_smoke.mjs` سبز با axe صفر و overlap audit صفر،
+  `node --test` ۲۷ تست، تست‌های static UI ۱۶ پاس، pytest کامل ۴۹۷ پاس/۲ skip (coverage ۸۷٪)؛ seal پس از نهایی‌سازی.
+- **فاز ۵ — RTL واقعی فارسی و ناوبری موبایل (پیاده‌شده):**
+  - **RTL:** انتخاب locale فارسی حالا `dir="rtl"` را روی `<html>` می‌گذارد
+    (`locale.js` → `layoutDir`، و `preferences.js`). پوسته آینه می‌شود: سایدبار به راست،
+    نوار فعال/شمارنده‌ها، هشدارها/نوتیس‌ها/کارت blocked، جداکننده‌های bench-line، جدول
+    Jobs، کشوی Job (از چپ)، toast و CTA. متن‌های انگلیسی با `unicode-bidi: plaintext` و
+    `<bdi>` برای متادیتای ترکیبی (حساب · زمان · نسبت) جهت طبیعی خود را حفظ می‌کنند تا
+    نقطه/عدد جابه‌جا نشود؛ Vazirmatn به استک فونت مونو هم اضافه شد تا ارقام فارسی در
+    ستون‌های داده درست دیده شوند. برگشت به انگلیسی `dir="ltr"` را برمی‌گرداند.
+  - **موبایل:** نوار پایین از ۸ آیتم به ۶ آیتم رسید: Overview، Accounts، Image Studio،
+    Jobs، Gallery، More. Analytics/Operations/Settings به شیت پایینی `#moreSheet` منتقل
+    شدند که Search or jump، Help و Run the tour را هم دارد و More وقتی نمای مخفی فعال است
+    `aria-current` می‌گیرد. دکمهٔ شناور «Open Studio» (`#mobileStudioCta`) در همهٔ نماها
+    به‌جز Studio دیده می‌شود و در Studio مخفی است. شیت قبل از ناوبری بسته می‌شود تا View
+    Transition داخل top-layer باز نشود. ناوبری دسکتاپ بدون تغییر است.
+  - **تست:** `tests/browser_smoke.mjs` حالا `dir=rtl` + آینه‌شدن قواعد CSS، ۶ آیتم ناوبری،
+    باز/بسته شدن شیت، ناوبری به Settings از More، `aria-current` و ظاهر/مخفی‌شدن CTA را
+    چک می‌کند؛ `tests/frontend.test.mjs` (۲۷ تست) و تست‌های static UI هم قرارداد را
+    pin می‌کنند.
+
+**محدودیت‌های باقی‌مانده:** تم روشن ارائه نشد (انتخاب آگاهانه برای کنار تصاویر)؛ ترجمهٔ
+کامل رشته‌های UI به فارسی انجام نشد (چیدمان RTL کامل است ولی برچسب‌ها انگلیسی می‌مانند؛
+فقط اعداد/تاریخ و fallback فونت فارسی است)؛ بازبینی screen-reader دستی و موتور
+Firefox/WebKit انجام نشد؛ اسکرین‌شات استریم واقعی Live view/remote interaction با
+fake gateway قابل ثبت نیست.
+
 ## ۶. معیار پذیرش
 
 - [x] هیچ Job صف‌شده‌ای بدون دلیل نمایش داده نمی‌شود (`queue_reason`/`queue_message` + ریل/کشو/کارت).

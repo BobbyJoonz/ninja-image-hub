@@ -206,13 +206,29 @@ The docs above are the current description. Older versioned documents were remov
   toolbars in their own modules, account dialogs in `account_login.js` /
   `resolve_dialog.js`, and each large view renderer in its own `*_view.js`. Mission Control
   lives in `command.js` + `command_model.js` (+ `job_detail.js`, `compare.js`, `lightbox.js`),
-  Studio Pro in `presets.js` / `prompt_lint.js`, and Phase 3 craft in `onboarding.js` /
-  `onboarding_model.js` / `tour_model.js` / `help.js` / `preferences.js` / `locale.js`. Do not
-  grow app.js, accounts.js or views.js back into god files.
+  Studio Pro in `presets.js` / `prompt_lint.js`, Phase 3 craft in `onboarding.js` /
+  `onboarding_model.js` / `tour_model.js` / `help.js` / `preferences.js` / `locale.js`, and
+  Phase 5 phone navigation in `mobile_nav.js` (More bottom sheet + floating Studio CTA). Do
+  not grow app.js, accounts.js or views.js back into god files.
+- Persian locale is a real RTL layout: `locale.js` exports `layoutDir()` and
+  `setLocale`/`applyPreferences` set `document.documentElement.dir` to `rtl` (Persian) or
+  `ltr` (English). Keep `darkroom.css` `html[dir="rtl"]` mirroring for the sidebar edge/nav
+  marker, alerts/notices/blocked cards, bench separators, tables, Job drawer, toast, frame
+  corners and the mobile CTA, and keep `unicode-bidi: plaintext` / `<bdi>` isolation on
+  mixed English + Persian metadata so numbers and punctuation do not jump. Persian digits
+  in data columns need the Vazirmatn fallback in `--font-mono`. Tests pin this in
+  `frontend.test.mjs` (`layoutDir`, mobile/RTL contract), `test_wave3_frontend.py`, and
+  `browser_smoke.mjs` (dir + mirrored borders/table, More sheet, CTA).
+- On phones (<=800px) the bottom bar is exactly six items — Overview, Accounts, Image
+  Studio, Jobs, Gallery, More. Analytics/Operations/Settings live in `#moreSheet` with
+  Search/Help/Tour tools; `#navMore` carries `aria-expanded`/`aria-current`; the floating
+  `#mobileStudioCta` shows on every view except Studio. Close the More sheet in the capture
+  phase before a `[data-view]` click starts a View Transition, and keep desktop nav intact.
 - `tests/vendor/axe.min.js` (axe-core 4.10.3, MPL-2.0, license alongside) is test-only: never
   reference it from `frontend/`. `tests/browser_smoke.mjs` injects it and fails on any
   serious/critical WCAG 2 A/AA violation across the 8 views plus Help, palette and the job
-  drawer; keep the audit green when touching markup.
+  drawer; it also covers RTL, the mobile More sheet and the floating CTA; keep the audit
+  green when touching markup.
 - `.github/workflows/ci.yml` runs static checks (ruff real errors, strict mypy for the pure
   modules in `pyproject.toml`, compile, JS syntax, node tests, icons, seal, offline test
   subset), the full suite with a coverage gate, a pip-audit of the runtime lock, and a
@@ -244,7 +260,7 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 495 passed, 2 skipped (skips: symlink test and POSIX file-mode test on Windows)
+python -m pytest -q          # 497 passed, 2 skipped (skips: symlink test and POSIX file-mode test on Windows)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js
 python scripts/doctor.py     # exit 0 = ready

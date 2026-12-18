@@ -10,7 +10,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Node.js](https://img.shields.io/badge/node-22%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/wal.html)
-[![Tests](https://img.shields.io/badge/tests-495%20passed%20%C2%B7%202%20skipped-2ea043)](#verification)
+[![Tests](https://img.shields.io/badge/tests-497%20passed%20%C2%B7%202%20skipped-2ea043)](#verification)
 [![Accounts](https://img.shields.io/badge/accounts-1%20to%2016-8957e5)](#multi-account-model)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20windows-6e7681)](#quick-start)
@@ -52,7 +52,7 @@ One FastAPI process owns a **durable job queue**; each ChatGPT account is a **se
 
 **Offline-first interface.** Every icon is a bundled **Lucide** SVG (ISC) served from `/static/icons/sprite.svg` — no CDN, no Unicode fallbacks, one optical size and inherited colour. Jobs are searchable and filterable (status chips), the mobile layout turns tables into cards, account actions collapse into a keyboard-friendly overflow menu, first paint uses skeletons instead of empty boxes, and notifications stack with icons and dismiss buttons. Accessibility: skip link, `aria-current` navigation, labelled icon-only buttons, AA contrast and `prefers-reduced-motion` support. Regenerate icons with `python scripts/build_icons.py`.
 
-**Night Darkroom interface (v0.19+).** The whole panel is a warm darkroom bench, not a generic dashboard: one safelight accent, a contact sheet of real originals on the Overview, a film-strip queue with the dispatcher's reason on every waiting frame, and a develop signature when a job finishes. Self-hosted OFL type (Big Shoulders Display, Public Sans, IBM Plex Mono, Vazirmatn) — no Google Fonts or CDN. The operator layer includes a `Ctrl/⌘+K` command palette, guided tour, Help, onboarding checklist, prompt presets and coach, before/after Quality Loop compare, lightbox, Persian numbers/Jalali dates, high-contrast / density / reduced-motion preferences and a 390 px phone layout. Design brief, three rendered explorations and the honest critique: [docs/design/DIRECTION.md](docs/design/DIRECTION.md), [docs/design/CRITIQUE.md](docs/design/CRITIQUE.md); all 32 screenshots: [docs/UX_GALLERY_FA.md](docs/UX_GALLERY_FA.md).
+**Night Darkroom interface (v0.19+).** The whole panel is a warm darkroom bench, not a generic dashboard: one safelight accent, a contact sheet of real originals on the Overview, a film-strip queue with the dispatcher's reason on every waiting frame, and a develop signature when a job finishes. Self-hosted OFL type (Big Shoulders Display, Public Sans, IBM Plex Mono, Vazirmatn) — no Google Fonts or CDN. The operator layer includes a `Ctrl/⌘+K` command palette, guided tour, Help, onboarding checklist, prompt presets and coach, before/after Quality Loop compare, lightbox, a **real Persian RTL layout** with Jalali dates and Persian digits, high-contrast / density / reduced-motion preferences, and a 390 px phone layout with a 6-item bottom bar, a **More sheet** and a floating **Open Studio** CTA. Design brief, three rendered explorations and the honest critique: [docs/design/DIRECTION.md](docs/design/DIRECTION.md), [docs/design/CRITIQUE.md](docs/design/CRITIQUE.md); all 41 screenshots: [docs/UX_GALLERY_FA.md](docs/UX_GALLERY_FA.md).
 
 **Operational safety.** A background housekeeping tick only ever removes derived data
 (WebP previews, leftover export ZIPs, interrupted `.incoming-*` spools, rotated worker
@@ -118,9 +118,11 @@ A script that fires ten prompts in parallel "works" until the first `429`, the f
 
 All screens below are the **Night Darkroom** interface, captured from the real panel
 (FastAPI + headless Chrome) on a fake-gateway demo with synthetic fixtures — never real
-ChatGPT output, never a stock image. The complete set of 32 screenshots (palette, help,
-tour, lightbox, job drawer, Persian locale, high contrast, mobile) lives in
-[docs/UX_GALLERY_FA.md](docs/UX_GALLERY_FA.md).
+ChatGPT output, never a stock image. The complete set of 41 screenshots (views, dialogs
+and login, palette, help, tour, lightbox, job drawer, Persian RTL, high contrast, mobile +
+More sheet) lives in [docs/UX_GALLERY_FA.md](docs/UX_GALLERY_FA.md). Login and reconciliation
+dialogs, the guided tour, palette, Help and the standalone login/live pages share the same
+warm palette.
 
 <table>
 <tr>
@@ -169,13 +171,24 @@ tour, lightbox, job drawer, Persian locale, high contrast, mobile) lives in
 <br/><sub><b>The contact sheet</b> — Overview, Studio, Jobs, Accounts, Gallery, Analytics, job drawer, command palette, guided tour; more in the full gallery</sub>
 </td>
 </tr>
+<tr>
+<td width="50%">
+<a href="docs/images/ux/dialogs-add-account.png"><img src="docs/images/ux/dialogs-add-account.png" alt="Add account dialog with existing accounts, plan and identity" /></a>
+<br/><sub><b>Add account</b> — existing accounts with plan/identity/dispatch state, email-label and project-URL hints</sub>
+</td>
+<td width="50%">
+<a href="docs/images/ux/dialogs-account-details.png"><img src="docs/images/ux/dialogs-account-details.png" alt="Account details dialog with plan, identity and runtime" /></a>
+<br/><sub><b>Account details</b> — plan, session, identity verification and runtime facts in one dialog</sub>
+</td>
+</tr>
 </table>
 
 <p align="center">
-<img src="docs/images/ux/mobile-overview.png" alt="Mobile Overview" width="230" />
-<img src="docs/images/ux/mobile-jobs.png" alt="Mobile Jobs" width="230" />
-<img src="docs/images/ux/mobile-studio.png" alt="Mobile Image Studio" width="230" />
-<br/><sub>The same bench at a 390 px viewport: bottom navigation, single-column contact sheet, job cards and a full-width drawer.</sub>
+<img src="docs/images/ux/mobile-overview.png" alt="Mobile Overview with More and floating Open Studio CTA" width="210" />
+<img src="docs/images/ux/mobile-jobs.png" alt="Mobile Jobs with job cards and CTA" width="210" />
+<img src="docs/images/ux/mobile-studio.png" alt="Mobile Image Studio" width="210" />
+<img src="docs/images/ux/mobile-more.png" alt="Mobile More sheet with Analytics, Operations, Settings and bench tools" width="210" />
+<br/><sub>The same bench at a 390 px viewport: 6-item bottom bar, More sheet for Analytics/Operations/Settings, floating Open Studio CTA, single-column contact sheet, job cards and a full-width drawer. Persian RTL mirrors the whole layout.</sub>
 </p>
 
 ---
@@ -608,10 +621,10 @@ Guardrails:
 ## Verification
 
 ```bash
-python -m pytest -q --cov=hub --cov-fail-under=83   # 495 passed, 2 skipped, coverage 86.94%
-node --test tests/frontend.test.mjs                 # 26 passed
+python -m pytest -q --cov=hub --cov-fail-under=83   # 497 passed, 2 skipped, coverage 87.03%
+node --test tests/frontend.test.mjs                 # 27 passed
 node --check frontend/app.js                        # + all modules + preview/demo.js
-node tests/browser_smoke.mjs                        # headless: 8 views, contact sheet + develop signature, axe 0, overlap 0
+node tests/browser_smoke.mjs                        # headless: 8 views, RTL, More sheet + CTA, axe 0, overlap 0
 pip-audit -r requirements.lock                      # no known vulnerabilities
 python scripts/doctor.py                            # exit 0 = ready
 python scripts/selftest.py --password ...           # live: paid+fresh plan, connected session, notices
@@ -625,7 +638,7 @@ human-readable range file for operators.
 
 Covered by the suite: account lifecycle, CSRF/Bearer auth, legacy SQL migration, fairness and caps, a 500-job queue, multi-image responses, partial/unknown outcomes, cooldown without rotation, byte-identical originals, Range requests, paginated gallery, ZIP export, redirect/symlink/SSRF rejection, size budgets and rollback cleanup, plus hardening regressions (JS MIME, worker env, SQLite WAL, requeue, supervisor, RAM guard, Xvfb command, deploy assets, on-demand wake/reap), Phase 4 operations (unknown reconciliation one-shot and audited, retention that never touches originals/sessions/db, live-worker log protection, disk-low dispatch stop, backup create/verify/restore round-trip, alert evaluation and capacity math), and v0.19–0.20 plan policy (signed-in snapshots, 24 h TTL, paid-only dispatch, Settings-confirmed Free removal with history preserved, owner notices, workspace chooser, login-modal fallback, live selftest and integrity audit).
 
-**Interface QA.** The Night Darkroom layer is checked separately from the Python suite: `node --test tests/frontend.test.mjs` (26 tests, incl. token contrast, tour targets, onboarding, palette, locale, contact-sheet/signature and heading-period regression), `browser_smoke.mjs` (command palette, reference reuse, presets, drawer, compare, lightbox, onboarding, tour, preferences, axe-core 0 serious/critical and a 0-overlap audit at 1440/390), `shoot.mjs --app` (slop scan, 0 FAIL at 390/1440) and `matrix.mjs` (Windows 125/150%, High Contrast, Linux, macOS, Android, 320 px reflow, reduced motion, l10n — 0 FAIL; Firefox/Safari passes are skipped on hosts without those engines). Results and honest gaps: [docs/design/CRITIQUE.md](docs/design/CRITIQUE.md).
+**Interface QA.** The Night Darkroom layer is checked separately from the Python suite: `node --test tests/frontend.test.mjs` (27 tests, incl. token contrast, tour targets, onboarding, palette, locale + `layoutDir` RTL, contact-sheet/signature, heading-period regression and the mobile More/CTA/RTL markup contract), `browser_smoke.mjs` (command palette, reference reuse, presets, drawer, compare, lightbox, onboarding, tour, preferences, **Persian `dir=rtl` + mirrored layout**, **6-item mobile nav / More sheet navigation / floating CTA**, axe-core 0 serious/critical and a 0-overlap audit at 1440/390), `shoot.mjs --app` (slop scan, 0 FAIL at 390/1440) and `matrix.mjs` (Windows 125/150%, High Contrast, Linux, macOS, Android, 320 px reflow, reduced motion, l10n — 0 FAIL; Firefox/Safari passes are skipped on hosts without those engines). Results and honest gaps: [docs/design/CRITIQUE.md](docs/design/CRITIQUE.md).
 
 Live smoke tests on a real account: `n=2` job → `completed` with two distinct originals, gallery and ZIP verified; worker killed mid-flight → automatic recovery; idle worker reaped in 37 s → next job woke it and completed.
 
@@ -649,7 +662,7 @@ Credentials from the iframe form are stored only in `data/accounts/<id>/auto-log
 | [docs/HARDENING_PHASES_FA.md](docs/HARDENING_PHASES_FA.md) | Strict P0–P7 hardening plan, executed waves, evidence and honest remaining limits |
 | [docs/QUALITY_LOOP_FA.md](docs/QUALITY_LOOP_FA.md) | Quality Loop: per-job review/repair rounds, strict text/number rubric, master prompt + `{request}` customization, API |
 | [docs/UX_DIRECTION_FA.md](docs/UX_DIRECTION_FA.md) | Persian design brief for the operator experience: brief, keep/lose decisions, accessibility and motion |
-| [docs/UX_MISSION_CONTROL_FA.md](docs/UX_MISSION_CONTROL_FA.md) | Mission Control + Studio Pro + Craft: live SSE feed, alerts, queue reasons, job drawer, command palette, prompt presets/coach, before/after compare, lightbox, reference reuse, regenerate-as-new-job, onboarding checklist/guided tour, help, locale-aware numbers/dates, contrast/density/motion preferences, axe accessibility, Night Darkroom round-2 fixes |
+| [docs/UX_MISSION_CONTROL_FA.md](docs/UX_MISSION_CONTROL_FA.md) | Mission Control + Studio Pro + Craft + Phase 5: live SSE feed, alerts, queue reasons, job drawer, command palette, prompt presets/coach, before/after compare, lightbox, reference reuse, regenerate-as-new-job, onboarding checklist/guided tour, help, Persian RTL layout/numbers/Jalali dates, contrast/density/motion preferences, phone More sheet + floating Studio CTA, axe accessibility, Night Darkroom round-2 fixes |
 | [docs/UX_GALLERY_FA.md](docs/UX_GALLERY_FA.md) | Screenshot gallery of the Night Darkroom redesign (desktop views, contact sheet, job drawer, palette, help, tour, Persian locale, high contrast, mobile) captured from a seeded fake-gateway demo |
 | [docs/design/DIRECTION.md](docs/design/DIRECTION.md) | Design brief, three rendered explorations in [docs/design/explore/](docs/design/explore/), chosen Night Darkroom tokens/typography/signature and keep-inventory; [CRITIQUE.md](docs/design/CRITIQUE.md) holds the honest critique, scan/matrix results and the round-2 screenshot review |
 | [docs/OPERATIONS_FA.md](docs/OPERATIONS_FA.md) | Capacity, failure modes, monitoring, on-demand workers |
@@ -667,6 +680,7 @@ Credentials from the iframe form are stored only in `data/accounts/<id>/auto-log
 - **PostgreSQL and multiple replicas are not supported.** Single process, single SQLite file (WAL).
 - `Best` / `Balanced` / `Draft` are **prompt guidance only**, not upstream API quality parameters.
 - Plans are read from ChatGPT's own signed-in payloads (`/login/plan` + Settings → Account); a manual label can never override them. Snapshots are trusted only from a signed-in probe, expire after 24 h (a stale snapshot surfaces `plan_stale` and blocks dispatch) and are refreshed every 6 h or on demand, so the provider can still change the plan between probes. Confirmed-Free accounts are removed only with signed-in proof (Settings-confirmed where the entitlement endpoint reports guest); their job history and gallery are preserved and the owner is notified.
+- **Persian is an RTL layout, not a full translation.** Choosing فارسی sets `dir="rtl"` and mirrors the shell, tables, drawer, dialogs and mobile nav, and formats numbers/dates with Persian digits and the Jalali calendar; the UI labels themselves stay English. A manual screen-reader pass and Firefox/WebKit engines were not available on the build host; real CDP live-stream frames are not captured in the gallery (they need a signed-in worker, not the fake gateway).
 - **No video generation.**
 
 ---

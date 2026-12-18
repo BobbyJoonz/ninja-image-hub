@@ -255,7 +255,7 @@ function renderContactSheet() {
     return `<button type="button" class="frame${newIds.has(job.id) ? " is-new" : ""}" data-ux-action="open-job" data-job-id="${esc(job.id)}"
       aria-label="Open job sheet for ${esc(trunc(job.prompt, 70))}">
       <span class="frame-shot">${jos}<span class="frame-no">${String(index + 1).padStart(2, "0")}</span>${frameMark(job)}${extra}</span>
-      <span class="frame-cap"><b>${esc(trunc(job.prompt, 96))}</b><small>${esc(accountName(job.account_id))} · ${esc(relativeTime(job.created_at))}${job.aspect_ratio ? ` · ${esc(job.aspect_ratio)}` : ""}</small></span>
+      <span class="frame-cap"><b>${esc(trunc(job.prompt, 96))}</b><small><bdi>${esc(accountName(job.account_id))}</bdi> · <bdi>${esc(relativeTime(job.created_at))}</bdi>${job.aspect_ratio ? ` · <bdi>${esc(job.aspect_ratio)}</bdi>` : ""}</small></span>
     </button>`;
   });
 
@@ -264,7 +264,7 @@ function renderContactSheet() {
       (job) => `<button type="button" class="frame frame-developing" data-ux-action="open-job" data-job-id="${esc(job.id)}"
         aria-label="Open developing job ${esc(job.id.slice(0, 8))}">
         <span class="frame-shot"><span class="developing-mark">${uiIcon("loading")} Developing</span></span>
-        <span class="frame-cap"><b>${esc(trunc(job.prompt, 96))}</b><small>${esc(accountName(job.account_id))} · in the darkroom now</small></span>
+        <span class="frame-cap"><b>${esc(trunc(job.prompt, 96))}</b><small><bdi>${esc(accountName(job.account_id))}</bdi> · in the darkroom now</small></span>
       </button>`,
     )
     .join("");
@@ -345,7 +345,7 @@ function renderActivity() {
         <span class="activity-dot" data-status="${esc(job.status)}" aria-hidden="true"></span>
         <span class="activity-main">
           <span class="activity-prompt">${esc(trunc(job.prompt, 64))}</span>
-          <span class="activity-meta">${esc(accountName(job.account_id))} · ${esc(job.status)} · ${esc(job.image_count || 0)}/${esc(job.n || 1)} images</span>
+          <span class="activity-meta"><bdi>${esc(accountName(job.account_id))}</bdi> · <bdi>${esc(job.status)}</bdi> · <bdi>${esc(job.image_count || 0)}/${esc(job.n || 1)}</bdi> images</span>
         </span>
         <span class="activity-time" title="${esc(job.created_at || "")}">${esc(relativeTime(job.created_at))}</span>
       </button>`,

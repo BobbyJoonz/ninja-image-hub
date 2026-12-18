@@ -6,30 +6,35 @@ PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Live view · __TITLE__</title>
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <style>
-  :root{--bg:#080f1e;--panel:#0f1b2d;--line:#2b4160;--txt:#e8eefb;--muted:#9caccc;--accent:#b9f85c;--warn:#eab974;}
+  :root{--bg:#0d0c0b;--panel:#151311;--panel2:#1c1815;--line:#4a3f35;--line-soft:#2c2620;--txt:#f4eee4;--muted:#a39684;--sub:#cbbdab;--accent:#ff5d3d;--accent-ink:#1b0905;--warn:#f0b45e;--good:#a9d8ad;}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;padding:14px}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:"Public Sans","Vazirmatn",system-ui,"Segoe UI",Roboto,Arial,sans-serif;font-size:13.5px;padding:14px}
   main{max-width:1280px;margin:auto}
   header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
-  h1{font-size:18px;margin:0}
+  h1{font-family:"Big Shoulders Display","Vazirmatn","Arial Narrow",sans-serif;font-size:26px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;margin:0;line-height:1}
   .badges{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  .badge{padding:4px 10px;border-radius:999px;border:1px solid var(--line);font-size:12px;color:var(--muted)}
-  .badge.good{color:var(--accent);border-color:rgba(185,248,92,.45)}
-  .badge.warn{color:var(--warn);border-color:rgba(234,185,116,.45)}
-  button{border:1px solid #3b506f;background:#172940;color:#fff;border-radius:9px;padding:8px 12px;cursor:pointer;font:inherit}
-  button.primary{background:var(--accent);color:#0a1220;border-color:var(--accent);font-weight:600}
+  .badge{padding:4px 8px;border-radius:3px;border:1px solid var(--line);font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--muted)}
+  .badge.good{color:var(--good);border-color:#3d5c40}
+  .badge.warn{color:var(--warn);border-color:#5a452a}
+  button{border:1px solid var(--line);background:var(--panel);color:var(--txt);border-radius:5px;padding:8px 12px;cursor:pointer;font:inherit;font-size:12.5px;font-weight:600}
+  button:hover:not(:disabled){background:var(--panel2);border-color:#6a5a4a}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
   .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
   .stage{position:relative;display:block;max-width:1280px;line-height:0}
-  #stream{display:block;width:100%;height:auto;max-width:1280px;border:1px solid var(--line);border-radius:12px;background:#0b1627;cursor:default;min-height:200px;touch-action:none;user-select:none}
+  #stream{display:block;width:100%;height:auto;max-width:1280px;border:1px solid var(--line);border-radius:3px;background:#070605;cursor:default;min-height:200px;touch-action:none;user-select:none}
   #ripple{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid var(--accent);border-radius:50%;pointer-events:none;opacity:0;transform:scale(.4)}
   #ripple.go{animation:ripple .45s ease-out}
   @keyframes ripple{0%{opacity:.95;transform:scale(.4)}100%{opacity:0;transform:scale(2.2)}}
   #stream{will-change:transform}
-  .status{color:var(--muted);font-size:13px;margin:8px 0}
+  .status{color:var(--sub);font-size:12.5px;margin:8px 0}
   .status b{color:var(--txt)}
-  .hint{color:var(--muted);font-size:12px;line-height:1.5}
-  input#type{flex:1;min-width:220px;background:#111f32;border:1px solid var(--line);color:#fff;border-radius:9px;padding:10px 12px;font:inherit}
+  .hint{color:var(--sub);font-size:12px;line-height:1.55}
+  input#type{flex:1;min-width:220px;background:var(--bg);border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:10px 12px;font:inherit}
+  input#type:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,93,61,.16)}
 </style>
 </head>
 <body>

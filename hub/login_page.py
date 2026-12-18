@@ -13,29 +13,32 @@ PAGE = r"""<!doctype html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Connect __TITLE__ · Ninja Image Hub</title>
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <style>
-  :root { --bg:#080f1e; --panel:#0f1b2d; --line:#2b4160; --text:#e8eefb; --muted:#9caccc; --accent:#b9f85c; --good:#68dfbe; --bad:#ff8080; }
+  :root { --bg:#0d0c0b; --panel:#151311; --panel2:#1c1815; --line:#4a3f35; --line-soft:#2c2620; --text:#f4eee4; --muted:#a39684; --sub:#cbbdab; --accent:#ff5d3d; --accent-ink:#1b0905; --good:#a9d8ad; --bad:#ff7e63; }
   * { box-sizing: border-box; }
-  body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; margin: 0; padding: 22px; }
+  body { background: var(--bg); color: var(--text); font-family: "Public Sans", "Vazirmatn", system-ui, "Segoe UI", Roboto, Arial, sans-serif; font-size: 13.5px; line-height: 1.5; margin: 0; padding: 22px; }
   main { max-width: 1280px; margin: auto; }
   header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-  h2 { margin: 0 0 4px; } p { color: var(--muted); margin: 4px 0; }
-  button { border: 1px solid #3b506f; background: #172940; color: #fff; border-radius: 9px; padding: 10px 14px; cursor: pointer; font: inherit; }
-  button:hover:not(:disabled) { background: #284267; }
+  h2 { margin: 0 0 4px; font-family: "Big Shoulders Display", "Vazirmatn", "Arial Narrow", sans-serif; font-size: 28px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; line-height: 1; } p { color: var(--sub); margin: 4px 0; }
+  button { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 5px; padding: 9px 13px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:hover:not(:disabled) { background: var(--panel2); border-color: #6a5a4a; }
   button:disabled { opacity: .5; cursor: not-allowed; }
-  button.primary { background: var(--accent); color: #0a1220; border-color: var(--accent); font-weight: 600; }
-  input { flex: 1; min-width: 220px; background: #111f32; border: 1px solid var(--line); color: #fff; border-radius: 9px; padding: 11px 12px; font: inherit; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+  input { flex: 1; min-width: 220px; background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 5px; padding: 10px 12px; font: inherit; }
+  input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255,93,61,.16); }
   .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; align-items: center; }
-  .notice { padding: 12px 14px; background: #152137; border: 1px solid #2c496f; border-radius: 10px; color: var(--muted); font-size: 13px; }
-  #state { margin: 12px 0; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); background: #0c1727; color: var(--muted); font-size: 14px; }
-  #state.good { border-color: #2f6f57; color: var(--good); }
-  #state.bad { border-color: #6f3030; color: var(--bad); }
+  .notice { padding: 10px 13px; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 4px; color: var(--sub); font-size: 12.5px; line-height: 1.55; }
+  #state { margin: 12px 0; padding: 10px 12px; border-radius: 4px; border: 1px solid var(--line-soft); background: var(--panel); color: var(--sub); font-size: 13px; font-family: "IBM Plex Mono", ui-monospace, Consolas, monospace; }
+  #state.good { border-color: #3d5c40; color: var(--good); }
+  #state.bad { border-color: #5a352b; color: var(--bad); }
   .stage { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
-  .screen { display: block; width: 100%; max-width: 1280px; border: 1px solid var(--line); border-radius: 14px; background: #15243a; cursor: crosshair; min-height: 120px; user-select: none; -webkit-user-drag: none; touch-action: none; }
-  #marker { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border: 2px solid var(--accent); border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,.5); pointer-events: none; opacity: 0; transition: opacity .25s ease; }
+  .screen { display: block; width: 100%; max-width: 1280px; border: 1px solid var(--line); border-radius: 3px; background: #070605; cursor: crosshair; min-height: 120px; user-select: none; -webkit-user-drag: none; touch-action: none; }
+  #marker { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border: 2px solid var(--accent); border-radius: 50%; box-shadow: none; pointer-events: none; opacity: 0; transition: opacity .25s ease; }
   #marker.show { opacity: 1; }
   .screen:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .hint { color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .hint { color: var(--muted); font-size: 12px; line-height: 1.55; }
   .hint b { color: var(--text); }
 </style>
 </head>
@@ -57,7 +60,7 @@ PAGE = r"""<!doctype html>
     <button onclick="manualRefresh()">Refresh</button>
     <button onclick="sendKey('PageUp')">PgUp</button>
     <button onclick="sendKey('PageDown')">PgDn</button>
-    <button id="directBtn" onclick="toggleDirect()" style="background:var(--accent);color:#0a1220">Type directly: on</button>
+    <button id="directBtn" onclick="toggleDirect()" style="background:var(--accent);color:#1b0905">Type directly: on</button>
   </div>
   <div class="toolbar">
     <input id="type" type="password" placeholder="Type into the focused browser field" autocomplete="off">
@@ -340,7 +343,7 @@ function toggleDirect() {
   directMode = !directMode;
   directBtn.textContent = 'Type directly: ' + (directMode ? 'on' : 'off');
   directBtn.style.background = directMode ? 'var(--accent)' : '';
-  directBtn.style.color = directMode ? '#0a1220' : '#fff';
+  directBtn.style.color = directMode ? '#1b0905' : '#f4eee4';
   setState(directMode
     ? 'Direct typing is ON — click the browser field, then type or paste anywhere. Enter/Tab/Backspace work.'
     : 'Direct typing is OFF — type in the box and press Enter.');

@@ -382,14 +382,25 @@ async function main() {
     const tourClosed = await waitFor(() => evaluate(`document.getElementById('tourDialog')?.open === false && !document.querySelector('.tour-target')`), 3000);
     if (!tourClosed) fail('Escape did not close the tour and clear the spotlight');
 
-    // Preferences: locale (Persian digits), contrast, density, motion; then reset.
+    // Preferences: locale (Persian digits + RTL layout), contrast, density, motion; then reset.
     await evaluate(`document.querySelector('[data-view="settings"]').click(); true`);
     await waitFor(() => evaluate(`Boolean(document.getElementById('localeSelect'))`), 4000);
     const localeOptions = await evaluate(`document.querySelectorAll('#localeSelect option').length`);
     if (localeOptions !== 2) fail('locale selector should offer English and Persian');
     await evaluate(`(() => { const s = document.getElementById('localeSelect'); s.value='fa'; s.dispatchEvent(new Event('change', {bubbles:true})); return true; })()`);
-    const fa = await waitFor(() => evaluate(`document.documentElement.lang === 'fa' && localStorage.getItem('ninja.locale') === 'fa'`), 3000);
-    if (!fa) fail('Persian locale was not applied/persisted');
+    const fa = await waitFor(() => evaluate(`document.documentElement.lang === 'fa' && document.documentElement.dir === 'rtl' && localStorage.getItem('ninja.locale') === 'fa'`), 3000);
+    if (!fa) fail('Persian locale was not applied/persisted with dir=rtl');
+    // The headless default viewport is phone-width, so the sidebar is the bottom bar; prove
+    // the RTL rules applied by checking the mirrored borders (sidebar edge + bench separators)
+    // and a right-aligned text column rather than a fixed desktop geometry.
+    const rtlLayout = await waitFor(() => evaluate(`(() => {
+      const side = getComputedStyle(document.querySelector('.sidebar'));
+      const bench = document.querySelector('.bench-line > span');
+      const bs = bench ? getComputedStyle(bench) : null;
+      const th = document.querySelector('.jobs-table th');
+      return document.documentElement.dir === 'rtl' && side.borderLeftWidth === '1px' && side.borderRightWidth === '0px' && (!bs || (bs.borderLeftWidth === '1px' && bs.borderRightWidth === '0px')) && (!th || getComputedStyle(th).textAlign === 'right');
+    })()`), 4000);
+    if (!rtlLayout) fail('Persian locale did not mirror the layout to RTL');
     await evaluate(`document.querySelector('[data-view="jobs"]').click(); true`);
     await waitFor(() => evaluate(`document.querySelectorAll('#jobsTable tr.job-row').length >= 2`), 6000);
     const faDigits = await waitFor(() => evaluate(`/[\u06F0-\u06F9]/.test(document.querySelector('#jobsTable tr.job-row .job-time')?.innerText || '')`), 5000);
@@ -400,7 +411,7 @@ async function main() {
     const prefState = await waitFor(() => evaluate(`(() => { const d=document.documentElement.dataset; return d.contrast==='high' && d.density==='compact' && d.motion==='reduce' && localStorage.getItem('ninja.contrast')==='high' && localStorage.getItem('ninja.density')==='compact' && localStorage.getItem('ninja.motion')==='reduce'; })()`), 3000);
     if (!prefState) fail('contrast/density/motion preferences were not applied and persisted');
     await evaluate(`(() => { const set=(id,v)=>{const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));}; set('localeSelect','en'); set('prefContrast','standard'); set('prefDensity','comfortable'); set('prefMotion','system'); return true; })()`);
-    const prefReset = await waitFor(() => evaluate(`(() => { const d=document.documentElement.dataset; return d.contrast==='standard' && d.density==='comfortable' && d.motion==='system' && document.documentElement.lang === 'en'; })()`), 3000);
+    const prefReset = await waitFor(() => evaluate(`(() => { const d=document.documentElement.dataset; return d.contrast==='standard' && d.density==='comfortable' && d.motion==='system' && document.documentElement.lang === 'en' && document.documentElement.dir === 'ltr'; })()`), 3000);
     if (!prefReset) fail('preferences did not reset to defaults');
     await evaluate(`document.querySelector('[data-view="studio"]').click(); true`);
   }
@@ -474,6 +485,35 @@ async function main() {
     }
     console.log(`layout ${w}x${h}: ok`);
   }
+  // Mobile More sheet + floating Studio CTA.
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await new Promise((r) => setTimeout(r, 250));
+  await evaluate(`document.querySelector('[data-view="overview"]').click(); true`);
+  await new Promise((r) => setTimeout(r, 500));
+  const mobileNav = await evaluate(`(() => {
+    const links = [...document.querySelectorAll('.sidebar .nav-link')].filter((b) => b.offsetWidth > 0).map((b) => b.innerText.trim().split(/\\s+/).join(' '));
+    const cta = document.getElementById('mobileStudioCta');
+    const more = document.getElementById('navMore');
+    return { links, moreVisible: Boolean(more && more.offsetWidth > 0), ctaShown: Boolean(cta && !cta.hidden && getComputedStyle(cta).display !== 'none'), overflow: document.documentElement.scrollWidth - innerWidth };
+  })()`);
+  if (mobileNav.overflow > 2) fail(`mobile nav overflows by ${mobileNav.overflow}px`);
+  if (mobileNav.links.length !== 6 || !mobileNav.moreVisible) fail(`mobile nav should show 6 items incl. More: ${JSON.stringify(mobileNav.links)}`);
+  if (!mobileNav.ctaShown) fail('floating Open Studio CTA is not shown on mobile overview');
+  await evaluate(`document.getElementById('navMore').click(); true`);
+  const sheetOpen = await waitFor(() => evaluate(`document.getElementById('moreSheet')?.open === true`), 3000);
+  if (!sheetOpen) fail('More sheet did not open from the bottom nav');
+  const sheetItems = await evaluate(`[...document.querySelectorAll('#moreSheet .more-item')].map((b) => b.dataset.view || b.dataset.moreAction || b.dataset.uxAction)`);
+  if (!sheetItems.includes('operations') || !sheetItems.includes('settings')) fail(`More sheet is missing views: ${JSON.stringify(sheetItems)}`);
+  await evaluate(`document.querySelector('#moreSheet [data-view="settings"]').click(); true`);
+  const settingsViaSheet = await waitFor(() => evaluate(`document.querySelector('[data-page="settings"]').hidden === false && document.getElementById('moreSheet').open === false && document.getElementById('navMore').getAttribute('aria-current') === 'page'`), 4000);
+  if (!settingsViaSheet) fail('More sheet did not navigate to Settings and mark More current');
+  await evaluate(`document.querySelector('[data-view="overview"]').click(); true`);
+  await new Promise((r) => setTimeout(r, 450));
+  await evaluate(`document.getElementById('mobileStudioCta').click(); true`);
+  const studioViaCta = await waitFor(() => evaluate(`document.querySelector('[data-page="studio"]').hidden === false && document.getElementById('mobileStudioCta').hidden === true`), 4000);
+  if (!studioViaCta) fail('floating CTA did not open Studio and hide itself');
+  await evaluate(`document.querySelector('[data-view="overview"]').click(); true`);
+  await new Promise((r) => setTimeout(r, 300));
   await cdp("Emulation.clearDeviceMetricsOverride");
 
   // ---- Accessibility sanity: no duplicate ids, no unnamed visible buttons.

@@ -61,6 +61,7 @@ export function applyPreferences(prefs = getPreferences()) {
   if (normalized.locale !== getLocale())
     setLocale(normalized.locale, { persist: true, notify: false });
   root.lang = normalized.locale === "fa" ? "fa" : "en";
+  root.dir = normalized.locale === "fa" ? "rtl" : "ltr";
   return normalized;
 }
 

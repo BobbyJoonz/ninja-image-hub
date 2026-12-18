@@ -1397,3 +1397,23 @@ def test_stream_events_bounds_heartbeat_disconnect_and_route(hub, monkeypatch):
     assert stream.headers["cache-control"] == "no-cache"
     assert stream.headers["x-accel-buffering"] == "no"
     assert "event: revision" in stream.text
+
+
+def test_login_and_live_pages_use_night_darkroom_palette():
+    """The standalone remote-login and live-view pages must match the Darkroom theme.
+
+    They are served outside the SPA shell, so they carry their own CSS; the old navy/lime
+    palette (#080f1e tile, #b9f85c accent) would otherwise flash a 2023 dashboard when the
+    operator opens a worker. Keep the shared self-hosted type and the warm tokens.
+    """
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    for name in ("live_page.py", "login_page.py"):
+        src = (root / "hub" / name).read_text(encoding="utf-8")
+        assert "/static/fonts/fonts.css" in src, f"{name} must load the self-hosted fonts"
+        assert "Big Shoulders Display" in src and "Public Sans" in src
+        for token in ("#0d0c0b", "#ff5d3d", "#f4eee4", "#ff5d3d"):
+            assert token in src, f"{name} missing Darkroom token {token}"
+        for legacy in ("#080f1e", "#0f1b2d", "#b9f85c", "#172940", "#0a1220", "system-ui, sans-serif"):
+            assert legacy not in src, f"{name} still uses legacy palette/font {legacy}"

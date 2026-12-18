@@ -289,3 +289,52 @@ def test_refresh_data_uses_all_settled_and_surfaces_partial_failure():
     assert "showAuth();" in refresh
     assert "failure.status === 401" in refresh
     assert "throw" not in refresh
+
+
+def test_mobile_more_sheet_cta_and_rtl_contract():
+    """Phase 5: phone nav sheet, floating Studio CTA and a real Persian RTL layout."""
+    html = _read(FRONTEND / "index.html")
+    css = _read(FRONTEND / "styles" / "darkroom.css")
+    locale = _module("locale.js")
+    prefs = _module("preferences.js")
+    mobile = _module("mobile_nav.js")
+    app = _read(FRONTEND / "app.js")
+
+    for element_id in ("navMore", "moreSheet", "moreClose", "mobileStudioCta"):
+        assert f'id="{element_id}"' in html
+    assert 'aria-controls="moreSheet"' in html and 'aria-haspopup="dialog"' in html
+    assert html.count('class="more-item"') >= 6
+    assert 'data-more-action="palette"' in html
+    assert 'data-ux-action="open-help"' in html and 'data-ux-action="open-tour"' in html
+    assert 'class="mobile-cta"' in html and 'data-go="studio"' in html
+
+    # Real Persian direction: locale + preferences set dir, CSS mirrors shell, tables, drawer.
+    assert "export function layoutDir" in locale
+    assert 'document.documentElement.dir = layoutDir(next)' in locale
+    assert 'root.dir = normalized.locale === "fa" ? "rtl" : "ltr"' in prefs
+    for needle in (
+        'html[dir="rtl"] .sidebar',
+        'html[dir="rtl"] .nav-link.active',
+        'html[dir="rtl"] dialog.job-drawer',
+        'html[dir="rtl"] .jobs-table th',
+        'html[dir="rtl"] .alert',
+        'unicode-bidi: plaintext',
+        '--font-mono: "IBM Plex Mono", "Vazirmatn"',
+    ):
+        assert needle in css, f"darkroom.css missing {needle}"
+
+    # Phone shell: Analytics/Operations/Settings leave the bottom bar for More; CTA floats.
+    for needle in (
+        '.sidebar .nav-link[data-view="analytics"]',
+        '.sidebar .nav-link[data-view="operations"]',
+        '.sidebar .navigation:last-of-type',
+        '.sidebar .nav-more',
+        'dialog.more-sheet',
+        '.more-item',
+        '.mobile-cta:not([hidden])',
+    ):
+        assert needle in css, f"darkroom.css missing mobile rule {needle}"
+    assert 'SHEET_VIEWS = ["analytics", "operations", "settings"]' in mobile
+    assert 'cta.hidden = view === "studio"' in mobile
+    assert 'document.addEventListener("ninja:view"' in mobile
+    assert "initMobileNav()" in app and "mobile_nav.js" in app

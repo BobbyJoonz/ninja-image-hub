@@ -1,4 +1,4 @@
-# گالری تصاویر UX — Mission Control / Studio Pro / Craft
+# گالری تصاویر UX — Night Darkroom / Mission Control / Studio Pro / Craft
 
 این تصاویر از **پنل واقعی** (FastAPI + Chrome headless) در تاریخ ۲۰۲۶-۱۲-۱۷ گرفته شده‌اند، روی یک
 پنل seed‌شده با **fake gateway** و تصاویر مصنوعی که فقط برای دموی اسکرین‌شات ساخته شده‌اند.
@@ -19,7 +19,10 @@
   ثبت نشوند (ترجیحات ذخیره‌شدهٔ کاربر دست‌نخورده است).
 - اسکریپت‌های fixture (seed و ضبط) در `D:\AAA\tmp\scripts\` هستند
   (`gen-shot-images.py`، `make-shot-vendor.py`، `seed-shots.py`، `take-shots.mjs`،
-  `make-contact-sheet.py`) و بخشی از محصول نیستند.
+  `take-dialog-shots.cjs`، `make-contact-sheet.py`) و بخشی از محصول نیستند.
+- مجموعاً **۴۱ تصویر** در `docs/images/ux/`: ۸ نمای اصلی + Contact sheet + کشوی Job (۲) +
+  پالت/Help/تور/لایت‌باکس + فارسی/RTL/کنتراست بالا + موبایل (۵، شامل شیت More) + **۷ دیالوگ**
+  (Add account، Account details، Login، Auto-login، Resolve، Logs، Preset).
 
 ![Contact sheet](images/ux/contact-sheet.png)
 
@@ -125,23 +128,51 @@
 
 ![Guided tour step 3](images/ux/tour.png)
 
-## ۱۰. فارسی، کنتراست بالا و فشردگی
+## ۱۰. فارسی/RTL، کنتراست بالا و فشردگی
 
-- `persian-jobs`: اعداد و زمان‌ها با ارقام فارسی/تقویم شمسی (locale = `fa`).
+- `persian-jobs` و `persian-rtl-overview`: locale = `fa` حالا **RTL واقعی** است — سایدبار
+  به راست، جدول/کشو/هشدارها/bench آینه، اعداد و تاریخ‌ها فارسی/شمسی، و متادیتای ترکیبی با
+  `bidi`/`<bdi>` در جهت طبیعی خود (بدون جابه‌جایی نقطه/عدد).
 - `high-contrast-compact`: کنتراست بالا (حذف blur/شفافیت، مرزهای قوی‌تر) + فشردگی، روی Jobs.
 
 ![Persian locale Jobs](images/ux/persian-jobs-viewport.png)
+
+![Persian RTL overview](images/ux/persian-rtl-overview.png)
 
 ![High contrast + compact Jobs](images/ux/high-contrast-compact-viewport.png)
 
 ## ۱۱. موبایل (۳۹۰×۸۴۴)
 
-ناوبری به نوار پایین ثابت تبدیل می‌شود، جدول Jobs کارتی می‌شود، کشوی Job تمام‌عرض است و
-هیچ سرریز افقی وجود ندارد (تست خودکار چیدمان).
+ناوبری پایین ۶ آیتم دارد (Overview، Accounts، Image Studio، Jobs، Gallery، More)؛
+Analytics/Operations/Settings در شیت **More** هستند و دکمهٔ شناور **Open Studio** در همهٔ
+نماها به‌جز Studio دیده می‌شود. جدول Jobs کارتی می‌شود، کشوی Job تمام‌عرض است و هیچ سرریز
+افقی وجود ندارد (تست خودکار چیدمان).
 
-| Overview | Jobs | Studio | Job drawer |
-|---|---|---|---|
-| ![Mobile overview](images/ux/mobile-overview.png) | ![Mobile jobs](images/ux/mobile-jobs.png) | ![Mobile studio](images/ux/mobile-studio.png) | ![Mobile job drawer](images/ux/mobile-job-drawer.png) |
+| Overview (+CTA) | Jobs (+CTA) | Studio (بدون CTA) | Job drawer | More sheet |
+|---|---|---|---|---|
+| ![Mobile overview](images/ux/mobile-overview.png) | ![Mobile jobs](images/ux/mobile-jobs.png) | ![Mobile studio](images/ux/mobile-studio.png) | ![Mobile job drawer](images/ux/mobile-job-drawer.png) | ![Mobile More sheet](images/ux/mobile-more.png) |
+
+---
+
+## ۱۲. دیالوگ‌ها و Login — پالت Night Darkroom
+
+همهٔ دیالوگ‌ها با پالت و فونت‌های Darkroom بازبینی و اصلاح شدند (رفع بلوک‌های سرمه‌ای
+موجود در Existing accounts، گزینه‌های Resolve، لاگ‌ها و ستون‌های باریک Account details).
+صفحه‌های مستقل `/accounts/<id>/login` و `/live` هم به همان توکن‌ها مهاجرت کردند؛
+اسکرین‌شات‌های وابسته به استریم واقعی (Live view / remote interaction) حذف شدند چون با
+fake gateway قابل ثبت نیستند.
+
+| دیالوگ | تصویر | توضیح |
+|---|---|---|
+| Add account | ![Add account](images/ux/dialogs-add-account.png) | حساب‌های موجود با پلن/هویت/dispatch، هینت‌های email و Project URL |
+| Account details | ![Account details](images/ux/dialogs-account-details.png) | پلن، سشن، هویت و Runtime در یک دیالوگ ۸۶۰px |
+| Login (سه روش) | ![Login](images/ux/dialogs-login.png) | Remote/Live، پنجرهٔ مرئی، و لاگین خودکار |
+| Auto-login | ![Auto-login](images/ux/dialogs-login-auto.png) | بخش Automatic login با فیلدهای ایمیل/رمز/TOTP |
+| Resolve unknown | ![Resolve](images/ux/dialogs-resolve.png) | سه گزینهٔ یک‌بارمصرف + یادداشت اپراتور |
+| Worker logs | ![Logs](images/ux/dialogs-logs.png) | لاگ مونواسپیس با کادر تیره (خطوط دموی fixture) |
+| Save preset | ![Preset](images/ux/dialogs-preset.png) | ذخیرهٔ پرامپت + تنظیمات فعلی Studio |
+
+> اسکرین‌شات Add account در ارتفاع ۱۱۴۰px گرفته شده تا کل دیالوگ دیده شود؛ بقیه ۱۴۴۰×۹۰۰ هستند.
 
 ---
 
@@ -152,10 +183,12 @@ python D:\AAA\tmp\scripts\gen-shot-images.py        # 3 تصویر مصنوعی 
 python D:\AAA\tmp\scripts\make-shot-vendor.py       # fake gateway با ۳ تصویر و یک 500
 # پنل را با DATA_DIR=D:\AAA\tmp\shots-data، GATEWAY_VENDOR_DIR=D:\AAA\tmp\shot-vendor و پورت 8095 اجرا کنید
 python D:\AAA\tmp\scripts\seed-shots.py             # حساب‌ها/Jobها/پریست‌ها/Quality Loop/زمان‌ها
-node D:\AAA\tmp\scripts\take-shots.mjs              # ضبط تصاویر در docs/images/ux
+node D:\AAA\tmp\scripts\take-shots.mjs              # ضبط ۸ نما/کشو/پالت/موبایل در docs/images/ux
 node D:\AAA\tmp\scripts\crop-status.mjs             # برش ۲x ستون STATUS
-python D:\AAA\tmp\scripts\make-before-after.py      # مقایسهٔ قبل/بعد ستون STATUS
+node D:\AAA\tmp\scripts\take-dialog-shots.cjs       # ۷ دیالوگ + Login (پنل و workerهای online)
+node D:\AAA\tmp\scripts\take-phase5-shots.cjs        # Overview راست‌به‌چپ فارسی + شیت More موبایل
 python D:\AAA\tmp\scripts\make-contact-sheet.py     # بهینه‌سازی + contact sheet
+# برای دیالوگ Logs، چند خط دموی worker.log به اکانت Campaign Lab (stopped) اضافه شد.
 ```
 
 > پایداری چیدمان در `tests/browser_smoke.mjs` هم به‌صورت خودکار بررسی می‌شود:

@@ -33,7 +33,7 @@
   --radius-lg: 12px;
   --font-ui: "Public Sans", "Vazirmatn", system-ui, "Segoe UI", Roboto, Arial, sans-serif;
   --font-display: "Big Shoulders Display", "Vazirmatn", "Arial Narrow", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --font-mono: "IBM Plex Mono", "Vazirmatn", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --spring: linear(0, 0.42 9%, 0.84 21%, 1.02 33%, 1.05 41%, 1.01 55%, 0.99 70%, 1);
 }
@@ -3747,14 +3747,22 @@ body h1 {
   min-width: 0;
   overflow: hidden;
 }
-.activity-prompt,
-.activity-meta {
+.activity-prompt {
   display: block;
   max-width: 100%;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.activity-meta {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
 }
 .activity-time {
   flex: 0 0 auto;
@@ -4241,4 +4249,702 @@ td {
   .drawer-images {
     grid-template-columns: 1fr;
   }
+}
+
+
+/* ---------------------------------------------------------------- dialog polish (round 3 screenshots) */
+/* Add-account: existing accounts on a warm panel (no navy legacy block), names readable. */
+dialog#addDialog {
+  width: min(680px, 94vw);
+  max-width: 94vw;
+}
+.existing-accounts {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 12px 12px 9px;
+  margin: 12px 0 14px;
+}
+.existing-head h3 {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.existing-list {
+  gap: 4px;
+  max-height: 236px;
+}
+.existing-row {
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 8px 9px;
+  gap: 8px;
+  align-items: center;
+}
+.existing-row.is-free {
+  border-color: #5a452a;
+}
+.existing-name {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+}
+.existing-chips {
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.existing-chips .chip {
+  font-size: 11px;
+  padding: 3px 6px;
+}
+.existing-chips .chip .dot {
+  width: 6px;
+  height: 6px;
+  background: var(--muted);
+}
+.existing-chips .chip.good .dot {
+  background: var(--good);
+}
+.existing-chips .chip.warn .dot {
+  background: var(--warning);
+}
+.existing-empty {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Account details: use the full 840px, let long e-mails wrap inside a calm right column. */
+dialog.account-details-modal {
+  width: min(860px, 94vw);
+  max-width: 94vw;
+}
+.account-details-body {
+  gap: 12px;
+}
+.detail-grid {
+  gap: 10px 12px;
+  align-items: start;
+}
+.detail-section {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.detail-section h3 {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin: 0 0 6px;
+}
+.detail-row {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.detail-label {
+  flex: 0 0 40%;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.detail-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.detail-value code {
+  font-size: 11.5px;
+}
+.detail-value .pill {
+  vertical-align: middle;
+}
+.detail-section .fine-print {
+  font-size: 11.5px;
+  line-height: 1.5;
+  margin: 6px 0 0;
+  color: var(--sub);
+}
+.detail-actions {
+  gap: 6px;
+}
+.detail-actions .btn {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.detail-actions-inline {
+  margin-top: 8px;
+}
+
+/* Resolve dialog: rectangular choice rows on the warm ground, no navy boxes. */
+.radio-stack {
+  gap: 6px;
+  margin: 12px 0 14px;
+}
+.radio-row {
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 4px;
+  padding: 10px 11px;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: border-color 0.14s var(--ease-out), background 0.14s var(--ease-out);
+}
+.radio-row:hover {
+  border-color: var(--line-strong);
+  background: var(--panel2);
+}
+.radio-row:has(input:checked) {
+  border-color: var(--accent);
+  background: #1a1310;
+}
+.radio-row input {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  accent-color: var(--accent);
+  padding: 0;
+}
+.radio-row strong {
+  display: block;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--txt);
+  line-height: 1.35;
+}
+.radio-row small {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--sub);
+  line-height: 1.45;
+}
+#resolveDialog textarea {
+  width: 100%;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--txt);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  line-height: 1.55;
+  padding: 9px 10px;
+  resize: vertical;
+}
+#resolveDialog textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(255, 93, 61, 0.16);
+}
+
+/* Logs: a darkroom logbook page, not a blue input. */
+dialog.log-modal {
+  width: min(780px, 94vw);
+  max-width: 94vw;
+}
+.log-modal pre,
+#logsContent {
+  margin: 10px 0 0;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--sub);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+  padding: 10px 12px;
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+
+/* ---------------------------------------------------------------- phase 5: mobile More sheet, floating CTA, RTL */
+.nav-more { display: none; }
+.mobile-cta { display: none; }
+
+dialog.more-sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 86dvh;
+  overflow: auto;
+  background: var(--panel);
+  color: var(--txt);
+  border: 1px solid var(--line-strong);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -24px 70px -20px rgba(0, 0, 0, 0.9);
+}
+dialog.more-sheet::backdrop {
+  background: rgba(7, 6, 5, 0.82);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+dialog.more-sheet[open] {
+  animation: sheet-up 0.26s var(--ease-out) both;
+}
+@keyframes sheet-up {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+.more-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.more-head .modal-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.more-head h2 {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  margin: 2px 0 0;
+  line-height: 1;
+}
+.more-sub {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--sub);
+  max-width: 48ch;
+}
+.more-section {
+  margin-top: 12px;
+}
+.more-label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.more-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.more-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--ground);
+  color: var(--txt);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+  transition: background 0.14s var(--ease-out), border-color 0.14s var(--ease-out);
+}
+.more-item .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+.more-item:hover {
+  background: var(--panel2);
+  border-color: var(--line-strong);
+}
+.more-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.more-item.is-current {
+  border-color: var(--accent);
+}
+.more-item.is-current .icon {
+  color: var(--accent);
+}
+.more-foot {
+  margin: 12px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.mobile-cta {
+  position: fixed;
+  inset-inline-end: 14px;
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  z-index: 55;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid #ff8062;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  box-shadow: 0 14px 34px -12px rgba(0, 0, 0, 0.85);
+  cursor: pointer;
+}
+.mobile-cta .icon {
+  width: 15px;
+  height: 15px;
+}
+.mobile-cta-arrow {
+  width: 13px !important;
+  height: 13px !important;
+  opacity: 0.7;
+}
+.mobile-cta:hover {
+  background: #ff7155;
+}
+.mobile-cta:focus-visible {
+  outline: 2px solid var(--txt);
+  outline-offset: 2px;
+}
+
+@media (max-width: 800px) {
+  .sidebar {
+    padding: 5px 6px;
+  }
+  .sidebar .nav-link[data-view="analytics"],
+  .sidebar .nav-link[data-view="operations"],
+  .sidebar .settings-label,
+  .sidebar .navigation:last-of-type {
+    display: none;
+  }
+  .sidebar .nav-more {
+    display: flex;
+  }
+  .sidebar .navigation {
+    gap: 1px;
+    overflow: visible;
+    justify-content: space-between;
+  }
+  .sidebar .nav-link {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 5px 2px;
+    font-size: 11px;
+    letter-spacing: 0.01em;
+    gap: 3px;
+    text-align: center;
+  }
+  .sidebar .nav-link .icon {
+    width: 18px;
+    height: 18px;
+  }
+  .sidebar .nav-link .count {
+    display: none;
+  }
+  .mobile-cta:not([hidden]) {
+    display: inline-flex;
+  }
+  .toast-region {
+    bottom: calc(130px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* RTL mirroring: real direction for the Persian locale, not only Persian digits. */
+html[dir="rtl"] body {
+  direction: rtl;
+}
+html[dir="rtl"] .sidebar {
+  border-right: 0;
+  border-left: 1px solid var(--line);
+}
+@media (min-width: 801px) {
+  html[dir="rtl"] .nav-link.active {
+    box-shadow: inset -3px 0 0 var(--accent);
+  }
+  html[dir="rtl"] .nav-link .count {
+    margin-left: 0;
+    margin-right: auto;
+  }
+  html[dir="rtl"] .title-actions {
+    flex-direction: row-reverse;
+  }
+}
+html[dir="rtl"] .alert {
+  border-left: 1px solid var(--line);
+  border-right: 3px solid var(--line-strong);
+}
+html[dir="rtl"] .alert.bad {
+  border-right-color: var(--accent);
+  border-left-color: #4f2f27;
+}
+html[dir="rtl"] .alert.warn {
+  border-right-color: var(--warning);
+  border-left-color: #4a3a26;
+}
+html[dir="rtl"] .alert.info {
+  border-left-color: var(--line);
+  border-right-color: var(--line-strong);
+}
+html[dir="rtl"] .notice {
+  border-left-color: var(--line);
+  border-right: 3px solid var(--line-strong);
+}
+html[dir="rtl"] .notice.warning {
+  border-left-color: #4a3a26;
+  border-right-color: var(--warning);
+}
+html[dir="rtl"] .account-card.is-blocked {
+  border-left-color: #5a352b;
+  border-right: 3px solid var(--accent);
+}
+html[dir="rtl"] .result-queued,
+html[dir="rtl"] .result-error,
+html[dir="rtl"] .result-generating,
+html[dir="rtl"] .dispatch-bar {
+  border-left: 1px solid var(--line-strong);
+  border-right: 3px solid var(--accent);
+}
+html[dir="rtl"] .dispatch-bar {
+  border-right-color: var(--accent);
+}
+html[dir="rtl"] .bench-line > span {
+  border-right: 0;
+  border-left: 1px solid var(--line);
+  padding: 0 14px;
+}
+html[dir="rtl"] .bench-line > span:first-child {
+  padding-right: 0;
+  padding-left: 14px;
+}
+html[dir="rtl"] .bench-line > span:last-child {
+  border-left: 0;
+  padding-left: 0;
+}
+html[dir="rtl"] .jobs-table th,
+html[dir="rtl"] .jobs-table td {
+  text-align: right;
+}
+html[dir="rtl"] .detail-value {
+  text-align: left;
+}
+html[dir="rtl"] .frame-no {
+  left: auto;
+  right: 8px;
+}
+html[dir="rtl"] .frame-mark {
+  right: auto;
+  left: 8px;
+}
+html[dir="rtl"] .frame-multi {
+  right: auto;
+  left: 8px;
+}
+html[dir="rtl"] .job-id,
+html[dir="rtl"] .job-time,
+html[dir="rtl"] .activity-time,
+html[dir="rtl"] .sheet-count {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: right;
+}
+html[dir="rtl"] .frame-cap small {
+  text-align: right;
+}
+html[dir="rtl"] .queue-reason .fine-print,
+html[dir="rtl"] .queue-reason > * {
+  unicode-bidi: plaintext;
+  text-align: right;
+}
+html[dir="rtl"] bdi {
+  unicode-bidi: isolate;
+}
+html[dir="rtl"] .shortcut-row .shortcut-keys,
+html[dir="rtl"] code,
+html[dir="rtl"] kbd,
+html[dir="rtl"] .frame-no {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+html[dir="rtl"] .chart-body,
+html[dir="rtl"] .bar-chart,
+html[dir="rtl"] .chart-foot,
+html[dir="rtl"] .chart-y {
+  direction: ltr;
+}
+html[dir="rtl"] .chart-foot {
+  text-align: right;
+}
+html[dir="rtl"] .toast-region {
+  right: auto;
+  left: 18px;
+}
+html[dir="rtl"] dialog.job-drawer {
+  right: auto;
+  left: 0;
+  border-right: 1px solid var(--line-strong);
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+  box-shadow: 30px 0 90px -24px rgba(0, 0, 0, 0.9);
+}
+html[dir="rtl"] .more-sheet {
+  text-align: right;
+}
+@media (max-width: 800px) {
+  html[dir="rtl"] dialog.job-drawer {
+    border: 0;
+    border-radius: 0;
+  }
+  html[dir="rtl"] .toast-region {
+    right: 10px;
+    left: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.more-sheet[open] {
+    animation: none !important;
+  }
+}
+html[data-motion="reduce"] dialog.more-sheet[open] {
+  animation: none !important;
+}
+
+
+/* RTL bidi: mirror the layout, but let English prose/numbers keep their natural
+   left-to-right order (period at the end, "3 accounts" not "accounts 3"). Each
+   paragraph resolves its base direction from its first strong character; Persian-only
+   text still reads RTL, and mixed rows keep Persian time runs intact. */
+html[dir="rtl"] h1,
+html[dir="rtl"] .subtitle,
+html[dir="rtl"] .alert-text,
+html[dir="rtl"] .sheet-sub,
+html[dir="rtl"] .frame-cap b,
+html[dir="rtl"] .frame-cap small,
+html[dir="rtl"] .job-prompt,
+html[dir="rtl"] .job-id,
+html[dir="rtl"] .job-time,
+html[dir="rtl"] .job-resolution,
+html[dir="rtl"] .queue-reason,
+html[dir="rtl"] .queue-group-title,
+html[dir="rtl"] .queue-group-detail,
+html[dir="rtl"] .queue-examples,
+html[dir="rtl"] .queue-empty,
+html[dir="rtl"] .activity-prompt,
+html[dir="rtl"] .activity-meta,
+html[dir="rtl"] .activity-time,
+html[dir="rtl"] .account-name,
+html[dir="rtl"] .account-email,
+html[dir="rtl"] .account-fact dt,
+html[dir="rtl"] .account-fact dd,
+html[dir="rtl"] .detail-label,
+html[dir="rtl"] .detail-value,
+html[dir="rtl"] .setting-item,
+html[dir="rtl"] .modal p,
+html[dir="rtl"] .modal label,
+html[dir="rtl"] .tour-card p,
+html[dir="rtl"] .help-section,
+html[dir="rtl"] .prompt-block,
+html[dir="rtl"] .result-summary,
+html[dir="rtl"] .result-queued,
+html[dir="rtl"] .result-generating,
+html[dir="rtl"] .result-error,
+html[dir="rtl"] .quality-card,
+html[dir="rtl"] .empty,
+html[dir="rtl"] .gallery-meta h2,
+html[dir="rtl"] .gallery-meta p,
+html[dir="rtl"] .more-sub,
+html[dir="rtl"] .more-item,
+html[dir="rtl"] .more-foot,
+html[dir="rtl"] .more-head h2,
+html[dir="rtl"] .notice,
+html[dir="rtl"] .ops-strip,
+html[dir="rtl"] .frame-multi,
+html[dir="rtl"] .onboarding-step,
+html[dir="rtl"] .onboarding-head,
+html[dir="rtl"] .jobs-table td,
+html[dir="rtl"] .jobs-table th {
+  unicode-bidi: plaintext;
+  text-align: right;
+}
+html[dir="rtl"] h1 {
+  direction: ltr;
+}
+html[dir="rtl"] .bench-line > span {
+  direction: ltr;
+  text-align: right;
+}
+html[dir="rtl"] .title-row > div:first-child {
+  text-align: right;
+}
+html[dir="rtl"] .modal p,
+html[dir="rtl"] .modal label,
+html[dir="rtl"] .tour-card p {
+  text-align: start;
+}
+html[dir="rtl"] .more-item {
+  text-align: start;
+}
+
+
+/* RTL: block children inside a flex/text container need their own bidi resolution
+   (unicode-bidi does not inherit). */
+html[dir="rtl"] .alert-text strong,
+html[dir="rtl"] .alert-text span,
+html[dir="rtl"] .queue-group-title,
+html[dir="rtl"] .queue-group-title *,
+html[dir="rtl"] .queue-group-actions,
+html[dir="rtl"] .frame-cap > *,
+html[dir="rtl"] .activity-main > *,
+html[dir="rtl"] .onboarding-step .step-copy,
+html[dir="rtl"] .onboarding-step .step-copy *,
+html[dir="rtl"] .modal p,
+html[dir="rtl"] .modal p * {
+  unicode-bidi: plaintext;
+}
+html[dir="rtl"] .queue-group-title,
+html[dir="rtl"] .queue-group-title *,
+html[dir="rtl"] .frame-cap > *,
+html[dir="rtl"] .activity-main > *,
+html[dir="rtl"] .onboarding-step .step-copy,
+html[dir="rtl"] .onboarding-step .step-copy * {
+  text-align: right;
 }

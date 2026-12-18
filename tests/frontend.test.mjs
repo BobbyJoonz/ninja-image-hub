@@ -7,7 +7,7 @@ import {uniqueId, relativeTime} from '../frontend/modules/dom.js';
 import {api, formatApiDetail, extractFieldErrors} from '../frontend/modules/api.js';
 import {
   formatCompact, formatDate, formatDateTime, formatNumber, getLocale,
-  normalizeLocale, relativeLabel, setLocale,
+  normalizeLocale, relativeLabel, setLocale, layoutDir,
 } from '../frontend/modules/locale.js';
 import {
   setupSteps, setupProgress, nextSetupStep, isRequiredStep,
@@ -313,11 +313,46 @@ test('locale formats numbers and dates for English and Persian',()=>{
   const faMin=relativeLabel('2026-12-01T11:55:00Z',now,'fa');
   assert.ok(faMin.includes('دقیقه پیش')&&/[\u06F0-\u06F9]/.test(faMin));
   assert.equal(relativeLabel('not-a-date',now,'en'),'—');
+  // Persian is a real RTL layout, not only Persian digits.
+  assert.equal(layoutDir('fa'),'rtl');
+  assert.equal(layoutDir('en'),'ltr');
+  assert.equal(layoutDir('de'),'ltr');
   // Default locale in Node is English; switching is in-memory without storage and restores cleanly.
   assert.equal(getLocale(),'en');
   assert.equal(setLocale('fa',{persist:false,notify:false}),'fa');
   assert.equal(getLocale(),'fa');
   assert.equal(setLocale('xx',{persist:false,notify:false}),'en');
+});
+
+test('mobile More sheet, floating Studio CTA and RTL hooks are wired',()=>{
+  const read=rel=>fs.readFileSync(new URL(`../${rel}`,import.meta.url),'utf8');
+  const html=read('frontend/index.html');
+  const css=read('frontend/styles/darkroom.css');
+  const locale=read('frontend/modules/locale.js');
+  const mobile=read('frontend/modules/mobile_nav.js');
+  const prefs=read('frontend/modules/preferences.js');
+  const app=read('frontend/app.js');
+  // Markup: More button, sheet, CTA and desktop nav untouched.
+  for(const id of ['navMore','moreSheet','moreClose','mobileStudioCta']){
+    assert.ok(html.includes(`id="${id}"`),`index.html missing #${id}`);
+  }
+  assert.ok(html.includes('aria-controls="moreSheet"') && html.includes('aria-haspopup="dialog"'));
+  assert.ok((html.match(/class="more-item"/g)||[]).length >= 6);
+  assert.ok(html.includes('data-view="operations"') && html.includes('data-view="settings"'));
+  assert.ok(html.includes('data-ux-action="open-help"') && html.includes('data-ux-action="open-tour"'));
+  assert.ok(html.includes('class="mobile-cta"') && html.includes('data-go="studio"'));
+  // RTL: locale sets dir, preferences applies it, CSS mirrors the shell/drawer/table.
+  assert.ok(locale.includes('export function layoutDir') && locale.includes('document.documentElement.dir = layoutDir(next)'));
+  assert.ok(prefs.includes('root.dir = normalized.locale === "fa" ? "rtl" : "ltr"'));
+  for(const needle of ['html[dir="rtl"] .sidebar','html[dir="rtl"] .nav-link.active','html[dir="rtl"] dialog.job-drawer','html[dir="rtl"] .jobs-table th','unicode-bidi: plaintext']){
+    assert.ok(css.includes(needle),`darkroom.css missing RTL rule ${needle}`);
+  }
+  // Mobile shell: six items + More, hidden Settings/Operations/Analytics links, CTA + sheet styles.
+  assert.ok(css.includes('.sidebar .nav-link[data-view="analytics"]') && css.includes('.sidebar .navigation:last-of-type'));
+  assert.ok(css.includes('dialog.more-sheet') && css.includes('.mobile-cta') && css.includes('.more-item'));
+  assert.ok(mobile.includes('SHEET_VIEWS = ["analytics", "operations", "settings"]'));
+  assert.ok(mobile.includes('cta.hidden = view === "studio"') && mobile.includes('sheet.close()'));
+  assert.ok(app.includes('initMobileNav()'));
 });
 
 test('first-run checklist derives steps and progress from live state',()=>{

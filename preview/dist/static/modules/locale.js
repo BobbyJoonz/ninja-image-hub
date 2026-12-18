@@ -1,9 +1,10 @@
-// Locale-aware formatting for the UI (Phase 3). Pure helpers are unit-tested; DOM
-// access is guarded so the module can be imported in Node.
+// Locale-aware formatting for the UI (Phase 3 + RTL phase). Pure helpers are unit-tested;
+// DOM access is guarded so the module can be imported in Node.
 //
-// English stays the default UI language. Choosing Persian formats numbers with
-// Persian digits and dates with the Jalali calendar via Intl (fa-IR), while prompts
-// and account names already render with dir="auto".
+// English stays the default UI language. Choosing Persian sets the document direction to
+// RTL (the whole layout mirrors: sidebar, tables, drawer, dialogs, mobile nav), formats
+// numbers with Persian digits and dates with the Jalali calendar via Intl (fa-IR), and
+// lets Vazirmatn render Persian text; prompts and account names already use dir="auto".
 
 const STORAGE_KEY = "ninja.locale";
 const memory = { locale: null };
@@ -15,6 +16,11 @@ export const LOCALES = [
 
 export function normalizeLocale(value) {
   return value === "fa" ? "fa" : "en";
+}
+
+/** Layout direction for a locale: Persian is a real RTL layout, not just digits. */
+export function layoutDir(locale = getLocale()) {
+  return normalizeLocale(locale) === "fa" ? "rtl" : "ltr";
 }
 
 export function getLocale() {
@@ -45,6 +51,7 @@ export function setLocale(value, { persist = true, notify = true } = {}) {
   }
   if (typeof document !== "undefined" && document.documentElement) {
     document.documentElement.lang = next === "fa" ? "fa" : "en";
+    document.documentElement.dir = layoutDir(next);
     if (notify && typeof document.dispatchEvent === "function")
       document.dispatchEvent(new Event("ninja:locale"));
   }

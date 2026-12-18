@@ -1,4 +1,4 @@
-# Mission Control، Studio Pro و Craft — راهنمای UX (فاز ۱ تا ۳)
+# Mission Control، Studio Pro، Craft و Night Darkroom — راهنمای UX (فاز ۱ تا ۵)
 
 این سند قابلیت‌های رابط کاربری اضافه‌شده در فازهای ۱ (Mission Control)، ۲ (Studio Pro) و
 ۳ (Craft: طراحی، دسترس‌پذیری، آنبوردینگ، ترجیحات) را شرح می‌دهد: چه چیزی اضافه شد، چطور
@@ -411,13 +411,40 @@ CRITIQUE بر پایهٔ scan/matrix/axe/هندسهٔ DOM است نه تماشا
 نصب نبود و دو pass آن skipped شد. تم روشن اضافه نشد؛ زبان برچسب‌ها انگلیسی و فارسی فقط
 برای اعداد/تاریخ است. اندازه‌گذاری ۷۶۸px tablet و دستگاه‌های واقعی انجام نشد.
 
+## فاز ۵ — RTL واقعی فارسی، شیت More و CTA موبایل
+
+- **RTL:** `locale.js` تابع `layoutDir()` را دارد و `setLocale`/`applyPreferences` وقتی locale
+  فارسی است `document.documentElement.dir = "rtl"` می‌گذارند (و `ltr` برای انگلیسی).
+  `darkroom.css` پوسته را آینه می‌کند: `html[dir="rtl"] .sidebar` (مرز چپ، سایدبار راست)،
+  نوار فعال/شمارنده، هشدارها/نوتیس‌ها/کارت blocked/result/dispatch-bar، جداکننده‌های
+  bench-line، جدول Jobs، کشوی Job از چپ، toast، فریم‌ها (شماره/مهر) و CTA.
+  متن‌ها با `unicode-bidi: plaintext` و `<bdi>` در رندرهای contact sheet/activity
+  ایزوله شده‌اند تا جمله‌ها و «حساب · زمان · نسبت» در RTL به‌هم نریزند؛ `--font-mono` هم
+  Vazirmatn را به‌عنوان fallback دارد تا ارقام فارسی در ستون‌های داده دیده شوند.
+- **موبایل (≤۸۰۰px):** از ۸ آیتم به ۶ آیتم: Overview، Accounts، Image Studio، Jobs،
+  Gallery، More. `#navMore` شیت `#moreSheet` را باز می‌کند: Analytics، Operations،
+  Settings + Search or jump (پالت)، Help، Run the tour. More وقتی نمای مخفی فعال باشد
+  `aria-current="page"` می‌گیرد و `aria-expanded` با باز/بسته شدن شیت همگام است. شیت در
+  فاز capture بسته می‌شود تا View Transition با top-layer تداخل نکند.
+  `#mobileStudioCta` («Open Studio») در همهٔ نماها به‌جز Studio شناور است (44px، بالاى
+  نوار پایین) و در Studio مخفی می‌شود؛ `data-go="studio"` از bootstrap استفاده می‌کند.
+- **تست‌ها:** `tests/frontend.test.mjs` تابع `layoutDir`، قرارداد HTML/CSS/ماژول
+  `mobile_nav.js` و `initMobileNav()` را چک می‌کند؛ `tests/test_wave3_frontend.py` قرارداد
+  static را pin می‌کند (`test_mobile_more_sheet_cta_and_rtl_contract`)؛
+  `browser_smoke.mjs` در locale فارسی `dir=rtl` و آینه‌شدن مرزها/جدول را، و در موبایل ۶
+  آیتم، شیت More، ناوبری به Settings با `aria-current`، و CTA (نمایش/مخفی‌شدن) را تست
+  می‌کند. `test_login_and_live_pages_use_night_darkroom_palette` هم پالت صفحه‌های مستقل
+  Login/Live را تضمین می‌کند.
+- **محدودیت:** برچسب‌های UI هنوز انگلیسی‌اند (RTL چیدمان + اعداد/تاریخ فارسی، نه ترجمهٔ
+  کامل)؛ اسکرین‌شات استریم واقعی Live/remote interaction با fake gateway قابل ثبت نیست.
+
 ## تست‌ها و شواهد
 
 | لایه | پوشش |
 |---|---|
-| `tests/test_ux_backend.py` (پایتون، ۱۴ تست) | دلایل صف و اولویت، cancel-queued و race/audit، CRUD پریست + ۴۰۹/۴۲۲/سقف، regenerate + ۴۰۹/۴۰۴/idempotency، پروکسی تصویر اصلی + رد URL/مسیر/سیم‌لینک، شمارنده‌های health، revision و SSE |
-| `tests/frontend.test.mjs` (Node، ۲۵ تست) | `command_model` (هویت، گروه‌های صف، هشدارها، پالت)، `prompt_lint`، `formatApiDetail`، زمان نسبی، `renderLatest`، رگرسیون importها، locale/تقویم شمسی، مدل آنبوردینگ و تور (هدف‌ها در `index.html`)، نرمال‌سازی ترجیحات، نسبت کنتراست توکن‌ها و قرارداد `craft.css` |
-| `tests/browser_smoke.mjs` (Chrome واقعی، گسترش‌یافته) | ۸ نما، هشدار روی unknown seed، SSE زنده، `Ctrl+K` و فیلتر/Enter پالت، «Use as reference» از گالری، ذخیره/اعمال پریست، کشوی Job از ردیف، اسلایدر مقایسه (مقدار + کیبورد)، لایت‌باکس (زوم/ریست/بستن)، چک‌لیست آنبوردینگ + بستن/بازگردانی از پالت، Help، تور (شروع/گام بعد/Spotlight/`Esc`)، ترجیحات (فارسی با ارقام فارسی در Jobs، کنتراست/فشردگی/حرکت و persist)، **contact sheet با تصویر بارگذاری‌شده**، **امضای develop/mark**، عدم سرریز در ۱۴۴۰ و ۳۹۰، ناوبری پایین موبایل، نبود id تکراری/دکمهٔ بی‌نام، **axe: صفر نقض serious/critical در ۸ نما + Help + پالت + کشوی Job**، **overlap audit: صفر هم‌پوشانی pill/chip/badge/button و فاصلهٔ ≥۳px در `.status-stack` (دسکتاپ + موبایل + کشو + پالت + Help)**، zero exceptions |
+| `tests/test_ux_backend.py` (پایتون، ۱۵ تست) | دلایل صف و اولویت، cancel-queued و race/audit، CRUD پریست + ۴۰۹/۴۲۲/سقف، regenerate + ۴۰۹/۴۰۴/idempotency، پروکسی تصویر اصلی + رد URL/مسیر/سیم‌لینک، شمارنده‌های health، revision و SSE |
+| `tests/frontend.test.mjs` (Node، ۲۷ تست) | `command_model` (هویت، گروه‌های صف، هشدارها، پالت)، `prompt_lint`، `formatApiDetail`، زمان نسبی، `renderLatest`، رگرسیون importها، locale/تقویم شمسی، مدل آنبوردینگ و تور (هدف‌ها در `index.html`)، نرمال‌سازی ترجیحات، نسبت کنتراست توکن‌ها و قرارداد `craft.css` |
+| `tests/browser_smoke.mjs` (Chrome واقعی، گسترش‌یافته) | ۸ نما، هشدار روی unknown seed، SSE زنده، `Ctrl+K` و فیلتر/Enter پالت، «Use as reference» از گالری، ذخیره/اعمال پریست، کشوی Job از ردیف، اسلایدر مقایسه (مقدار + کیبورد)، لایت‌باکس (زوم/ریست/بستن)، چک‌لیست آنبوردینگ + بستن/بازگردانی از پالت، Help، تور (شروع/گام بعد/Spotlight/`Esc`)، ترجیحات (فارسی با ارقام فارسی در Jobs، کنتراست/فشردگی/حرکت و persist)، **contact sheet با تصویر بارگذاری‌شده**، **امضای develop/mark**، عدم سرریز در 1440 و 390، **RTL فارسی (`dir=rtl` + آینه‌سازی)**, **شیت More و CTA شناور موبایل**، ناوبری پایین موبایل، نبود id تکراری/دکمهٔ بی‌نام، **axe: صفر نقض serious/critical در ۸ نما + Help + پالت + کشوی Job**، **overlap audit: صفر هم‌پوشانی pill/chip/badge/button و فاصلهٔ ≥۳px در `.status-stack` (دسکتاپ + موبایل + کشو + پالت + Help)**، zero exceptions |
 | `shoot.mjs --app` + `matrix.mjs` (web-designer) | **۰ FAIL** در ۳۹۰/۱۴۴۰ و passهای windows-125/150، high-contrast، linux، mac، android، reflow-320، motion، l10n/l10n-phone (Firefox/Safari skipped)؛ گزارش در `docs/design/` |
 | `pytest -q` کامل + doctor + `build_icons --check` + `preview/build.py` | در گزارش نهایی برنچ ثبت شده |
 

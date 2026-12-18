@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -75,6 +75,9 @@
           </button>
           <button data-view="gallery" class="nav-link">
             <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-gallery"></use></svg> Gallery
+          </button>
+          <button type="button" class="nav-link nav-more" id="navMore" aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-more"></use></svg> More
           </button>
         </nav>
         <div class="workspace-label settings-label">SYSTEM</div>
@@ -1044,6 +1047,11 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
           </section>
         </div>
       </main>
+      <button type="button" class="mobile-cta" id="mobileStudioCta" data-go="studio" hidden>
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-sparkles"></use></svg>
+        Open Studio
+        <svg class="icon mobile-cta-arrow" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-arrow-right"></use></svg>
+      </button>
     </div>
     <div class="toast-region" id="toastRegion" role="status" aria-live="polite" aria-atomic="false"></div>
     <dialog id="addDialog" class="modal">
@@ -1331,6 +1339,47 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
           </button>
         </div>
       </form>
+    </dialog>
+    <dialog id="moreSheet" class="more-sheet" aria-labelledby="moreSheetTitle">
+      <div class="more-head">
+        <div>
+          <span class="modal-tag">BENCH MENU</span>
+          <h2 id="moreSheetTitle">More</h2>
+        </div>
+        <button type="button" class="close-btn" id="moreClose" aria-label="Close menu">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-x"></use></svg>
+        </button>
+      </div>
+      <p class="more-sub">Views that need more room on a phone, plus the bench tools.</p>
+      <div class="more-section">
+        <span class="more-label">Views</span>
+        <div class="more-grid">
+          <button type="button" class="more-item" data-view="analytics">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-analytics"></use></svg> Analytics
+          </button>
+          <button type="button" class="more-item" data-view="operations">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-operations"></use></svg> Operations
+          </button>
+          <button type="button" class="more-item" data-view="settings">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-settings"></use></svg> Settings
+          </button>
+        </div>
+      </div>
+      <div class="more-section">
+        <span class="more-label">Bench tools</span>
+        <div class="more-grid">
+          <button type="button" class="more-item" data-more-action="palette">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-search"></use></svg> Search or jump
+          </button>
+          <button type="button" class="more-item" data-ux-action="open-help">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-logs"></use></svg> Help &amp; shortcuts
+          </button>
+          <button type="button" class="more-item" data-ux-action="open-tour">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-sparkles"></use></svg> Run the tour
+          </button>
+        </div>
+      </div>
+      <p class="more-foot">Command palette: Ctrl/⌘+K on desktop.</p>
     </dialog>
     <dialog id="jobDrawer" class="job-drawer" aria-labelledby="jobDrawerTitle">
       <div class="drawer-head">

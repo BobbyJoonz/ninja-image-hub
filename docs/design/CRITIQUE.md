@@ -133,3 +133,77 @@ var(--accent) }` only coloured the text while the background circle stretched to
 directly (vision-capable review of the recaptured PNGs), so the "no human/vision critic"
 limitation from round 1 is now partly lifted for this round; scores in the table above
 are not rewritten, the fixes are recorded here.
+
+
+## Round 3 — dialogs, login/live pages and repo screenshot cleanup
+
+Screenshots were opened and read again (vision review) after the README refresh:
+
+- **Dialog fixes found from the screenshots:** the Add-account dialog still had a navy
+  `#0a1728` "Existing accounts" block and truncated account names (`.existing-name`
+  ellipsis); the Account-details dialog was 486px wide and wrapped e-mails mid-word; the
+  Resolve dialog still used navy radio rows and uppercase labels; the Logs dialog rendered
+  an empty blue input-like bar. All four are now warm hairline surfaces with readable
+  rows: Add-account dialog is 680px with wrapping names and chips; Account-details is 860px
+  with a right-aligned wrapping column; Resolve choices are panel rows with a vermilion
+  selected state and sentence-case labels; Logs is a mono logbook `pre` (demo fixture
+  lines were written to the stopped Campaign account's `worker.log` only for the shot).
+- **Standalone pages:** `/accounts/<id>/login` and `/accounts/<id>/live` had their own
+  inline CSS in the legacy navy/lime palette with `system-ui`. Both were migrated to the
+  Night Darkroom tokens and self-hosted fonts (Big Shoulders headings, Public Sans body,
+  IBM Plex Mono badges/state, warm panel, vermilion primary, 3–5px radii). Covered by
+  `tests/test_ux_backend.py::test_login_and_live_pages_use_night_darkroom_palette`.
+- **New gallery set:** 7 dialog/login screenshots added (`dialogs-add-account`,
+  `dialogs-account-details`, `dialogs-login`, `dialogs-login-auto`, `dialogs-resolve`,
+  `dialogs-logs`, `dialogs-preset`), linked from UX_GALLERY and a new README row. The old
+  navy root screenshots that no longer had references were deleted; the stream-dependent
+  shots (`login-interaction`, `login-remote`, `live-view`, `live-typing`) were removed
+  from LOGIN_FA (the pages themselves are restyled and the guide stays textual for those
+  steps) because they cannot be captured against the fake gateway without faking a
+  ChatGPT session. `account-details`, `accounts-add`, `overview`, `overview-mobile`,
+  `accounts`, `studio`, `gallery`, `operations` were removed as unreferenced.
+- **Still not captured:** real CDP live-view frames and remote-login interaction rings;
+  these need a signed-in worker and stay documented as a limitation.
+
+
+## Round 4 — Persian RTL layout and the phone More sheet / CTA
+
+**Implemented and reviewed from screenshots (vision pass):**
+
+- Persian locale is now a real RTL layout, not just Persian digits (`locale.js` →
+  `dir="rtl"`, `preferences.js` applies it, `darkroom.css` mirrors). Screenshots opened:
+  the RTL Overview and Jobs look like a mirrored product, not a flipped English page.
+  Fixes found while reading the RTL screenshots:
+  - Mixed English sentences reordered leading/trailing digits and periods
+    ("account blocked ... 1", ".The bench ..."). Added `unicode-bidi: plaintext` for prose
+    and tables, `<bdi>` isolation for contact-sheet/activity metadata, and explicit block
+    bidi for `.alert-text` children (flex items do not inherit plaintext).
+  - Persian digits in bench counters/time columns were invisible in the mono fetch: the
+    mono stack had no Vazirmatn fallback. `--font-mono` now falls back to Vazirmatn.
+  - The Jobs prompt was clipped from the wrong side; plaintext + right alignment fixed it,
+    and queue-reason periods are correct.
+  - Frame corners (number/mark), alert borders, sidebar edge/nav marker, table alignment,
+    drawer edge, toast and CTA are mirrored. Charts keep LTR time direction.
+- **Mobile:** the bottom bar is 6 items (Overview, Accounts, Studio, Jobs, Gallery, More);
+  More opens a native `<dialog>` bottom sheet with Analytics, Operations, Settings and
+  bench tools. A floating "Open Studio" CTA appears on every mobile view except Studio.
+  The sheet closes in the capture phase before navigation, so View Transitions never run
+  with the sheet in the top layer (an uncaught "Transition was aborted" appeared when the
+  sheet was closed after `switchView`).
+- **Standalone Login/Live pages** restyled earlier are verified in a live capture; the
+  stream-dependent screenshots remain intentionally absent.
+- **Tests:** node 27 (includes `layoutDir` + static contract), static UI test for RTL/mobile
+  markup/CSS, and browser smoke checks for `dir=rtl` + mirrored borders/table, 6-item nav,
+  More sheet navigation/aria-current, and CTA show/hide. shoot scan 0 FAIL; matrix 0 FAIL
+  after letting activity metadata wrap at 320/l10n (it was the only clipped text).
+  Full pytest/pytest-count evidence is recorded in the release commit; remaining limits:
+  UI labels stay English, no manual screen-reader pass, Firefox/WebKit engines absent.
+
+
+Final evidence for this round: `python -m pytest -q --cov=hub --cov-fail-under=83` → **497
+passed, 2 skipped**, coverage **87.03%**; `node --test tests/frontend.test.mjs` → **27
+passed**; targeted static UI/parity/page-palette contracts → **16 passed**; `shoot.mjs
+--app` → **0 FAIL** at 390/1440; `matrix.mjs` → **0 FAIL** in every installed pass
+(windows-125/150, windows-hc, linux, mac, android, reflow-320, motion, l10n, l10n-phone;
+Firefox/Safari skipped — engines not installed); `browser_smoke.mjs` → **OK** (8 views,
+RTL, More sheet + CTA, contact sheet + signature, axe 0, overlap audit 0, zero exceptions).
