@@ -902,9 +902,9 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
 
 ### تست/انتشار
 - تست‌های هدفمند: `tests/test_selftest.py` ۱۲/۱۲؛ ruff پاک؛ mypy strict پاک.
-- CI روی commit تمیز لینوکس: **۵۲۳ passed، ۱ skipped**، coverage **__COV__٪** (اجرای کامل محلی در
+- CI روی commit تمیز لینوکس: **۵۲۳ passed، ۱ skipped**، coverage **86.36٪** (اجرای کامل محلی در
   working tree مشترک با WIP session هم‌زمان انجام نشد؛ CI ملاک است). Node ۲۷/۲۷؛ نسخه `0.21.6`؛ seal؛
   commit/push.
-- CI: `__CI_LINE__`
+- CI: **CI روی `add4177`: سبز** — هر سه job (`static`، `full-suite` لینوکس **523 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50271025461`).
 - بازنمره‌دهی: **۸٫۱/۱۰** (قابلیت مشاهده/اعتماد عملیاتی بهتر شد: cooldown دیگر پنهان نمی‌ماند؛ اما
   سهمیهٔ provider ارسال Job زنده را بسته، soak کامل نشده و WIP هم‌زمان/تک‌اکانت‌های وابسته باقی‌اند).

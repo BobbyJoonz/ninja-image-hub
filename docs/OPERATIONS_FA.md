@@ -943,4 +943,4 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   قابلیت multi-workspace session هم‌زمان که هنوز commit نشده است).
 - **تست‌ها:** `tests/test_selftest.py` (+۲ تست: WARN cooldown برای یک/همه اکانت‌ها و PASS برای
   cooldown منقضی؛ شمارندهٔ health فقط non-archived future و بدون افشای timestamp/نام).
-- CI: `__CI_LINE__`
+- CI: **CI روی `add4177`: سبز** — هر سه job (`static`، `full-suite` لینوکس **523 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50271025461`).

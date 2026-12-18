@@ -482,4 +482,4 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
 - **تأیید زنده:** health `accounts_cooldown=2`؛ selftest **۱۷ PASS/۳ WARN/۰ FAIL** (cooldownهای
   `10:01:45Z` و `13:15:00Z`)؛ audit ۱۱/۱/۰؛ doctor ۲۴/۱ (RAM).
 - **تست‌ها:** `tests/test_selftest.py` (+۲)؛ کل ۵۲۲ passed/۲ skipped (ویندوز)، CI لینوکس ۵۲۳ passed/۱ skipped.
-  CI: `__CI_LINE__`
+  CI: **CI روی `add4177`: سبز** — هر سه job (`static`، `full-suite` لینوکس **523 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50271025461`).
