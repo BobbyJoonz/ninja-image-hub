@@ -1242,3 +1242,76 @@ Free بود استفاده نشود؛ در کل فقط **حالت‌های پو�
 - CI: **CI روی `62b4e17`: سبز** — هر سه job (`static`، `full-suite` لینوکس **544 passed, 1 skipped** با coverage **86.05٪**، `browser`) موفق (run `50293565465`، 12:19:35Z).
 - بازنمره‌دهی: **۸٫۳/۱۰** (P3/output با خوانایی روی تصاویر شلوغ و سوژهٔ تیره کامل‌تر شد و روی تصویر
   واقعی اثبات شد؛ اما تأیید Job زندهٔ Overlay پس از cooldown، تست Business، و soak ۲۴h باقی است).
+## v0.23.0 — بهینه‌سازی لاگین/ساخت سشن: یک لاگین، سوییچ به Business و Personal، فقط سشن‌های پولی
+
+### درخواست
+- «لاگین و ساخت سشنش را بهینه کن؛ یک‌بار لاگین کند و یک‌بار به Business و یک‌بار هم به Personal سوییچ
+  کند و حتماً باید غیر Free باشد.»
+- سؤال دوم: «آیا از اکانت‌های Free هم می‌توانیم پول در بیاوریم و عکس بسازیم؟» — پاسخ در بخش «نظر دربارهٔ
+  اکانت‌های Free» پایین‌تر.
+
+### پیاده‌سازی
+- **پچ `hub/patches/workspace_choose.js`:**
+  - `ninja:workspace-scan` حالا یک صفحهٔ موقت را بین ورک‌اسپیس‌ها بازاستفاده می‌کند و به‌جای sleep
+    ثابت ۴٫۵s، با polling تا ۱۵s منتظر متن `Plan …` در Settings می‌ماند.
+  - سوییچ ورک‌اسپیس در اسکن همیشه با **UUID دقیق دکمهٔ chooser** انجام می‌شود (`_account=<UUID>`).
+    این یک باگ واقعی بود که در تست زنده دیده شد: استفاده از alias `_account=personal` هنگام سوییچ
+    از Business باعث شد Settings برای Personal هم Business نمایش دهد و پلن منبع `business` ذخیره شود.
+    با UUID واقعی (`7dc061e0-…`) Personal دوباره `Plus` خوانده شد.
+  - تنها اگر پلن Settings همان workspace پولی باشد (`PAID_PLANS`) `context.storageState({path})` در
+    `gateway/auth/workspaces/<key>.json` (key: `personal` یا UUID؛ 0600) ذخیره می‌شود. برای Free/unknown
+    هیچ snapshot نوشته نمی‌شود، snapshot قبلی همان workspace حذف و در پایان فایل‌های غیرپولی/قدیمی هم
+    prune می‌شوند. کوکی ورک‌اسپیس انتخاب‌شده بازیابی و سپس `saveSession()` سشن منبع ذخیره می‌شود.
+  - مارکر `ninja:workspace-session-snapshot-v2` اجباری شد تا workerهای موجود upgrade شوند؛
+    `_patch_workspace_choose` تمام بلوک‌های قدیمی chooser/scan (شامل scan تکراریِ باقی‌مانده از
+    upgrade قدیمی در worker زنده) را حذف و asset جدید را یک‌بار درج می‌کند.
+- **`hub/workspaces.py`:**
+  - `workspace_session_path` / `_read_paid_snapshot`: فقط snapshot یک ورک‌اسپیس `paid` با کوکی
+    `_account` منطبق پذیرفته می‌شود (Personal: UUID chooser یا `personal`؛ Business: UUID دقیق).
+  - `_prune_session_snapshots`: snapshotهای Free/unknown/قدیمی حذف می‌شوند.
+  - `_install_session_snapshot`: نصب اتمیک snapshot روی `gateway/auth/session.json` sibling.
+    در ساخت sibling جدید پیش از insert ردیف نصب می‌شود؛ sibling قدیمی و متوقف که `session.json` ندارد
+    هم ترمیم می‌شود؛ اگر worker در حال اجرا باشد overwrite نمی‌شود. نبود/خرابی snapshot همان
+    auto-login هدفمند قبلی را نگه می‌دارد.
+  - `account.workspace_added` فقط فیلد `session_snapshot: true/false` را اضافه می‌کند.
+- **تست‌ها:** `tests/test_workspaces.py` (۱۲ تست) — snapshot فقط paid، prune Free/stale، رد کوکی
+  اشتباه، ترمیم sibling متوقف بدون session، عدم بازنویسی worker فعال، پذیرش UUID/alias برای Personal،
+  و upgrade حذف scan تکراری؛ JS scan test `pages==1` و فقط دو snapshot پولی را assert می‌کند.
+  کل suite محلی: **545 passed, 2 skipped**، coverage `86.84%`.
+
+### تأیید زنده (2026-12-18)
+- هر دو worker متوقف و `session.json` هر دو حذف شد (auto-login اکانت Business برای تست fallback دست‌نخورده
+  ماند). سپس فقط منبع Personal Start شد:
+  - **یک** `[auto-login] Starting headless login...` (count=1) → TOTP → chooser Personal →
+    `Workspace plan probed: business … Business [paid session saved]` و
+    `Workspace plan probed: personal … Plus [paid session saved]` →
+    `Workspace scan complete in 18407 ms; paid workspace sessions: 2` → `Session saved`.
+  - snapshotها: `workspaces/ae73f19f-…json` با `_account=ae73f19f-…` و `workspaces/personal.json` با
+    `_account=7dc061e0-…`؛ سشن منبع `_account=personal`.
+  - منبع در `+72.6s` `connected`؛ snapshot در `+82.5s` نصب؛ با Start دستی Business، worker آن با
+    **هیچ auto-login** (`written 0 auto-login starts`) در `+17.4s` `connected` شد و log
+    `[startup] session ready — state=in` را نشان داد. کل زمان از شروع منبع تا اتصال هر دو **۱۱۰٫۰s**
+    (در v0.22 لاگین کامل جدا برای sibling حدود ۸۸s دیگر لازم بود).
+  - وضعیت نهایی: `health`: `version=0.23.0`, `accounts=2`, `accounts_paid=2`,
+    `accounts_free_plan=0`, `accounts_plan_stale=0`, `running_workers=2`;
+    `Thomas Plus`: پلن `plus/paid`, `online/connected`, identity verified, workspace `personal`;
+    `Thomas Plus · Không gian làm việc của GDC`: پلن `business/paid`, `online/connected`,
+    identity verified, workspace `ae73f19f-…`.
+  - در لحظهٔ ثبت provider هر دو حساب را تا `2026-12-18T13:15:00Z` روی cooldown داشته
+    (`accounts_cooldown=2`)؛ `selftest`: **17 PASS / 3 WARN / 0 FAIL** (همهٔ WARNها فقط cooldown provider؛ وضعیت سشن/لاگین سالم است). این نسخه
+    عکس‌سازی جدیدی انجام نداده است.
+- **CI این commit:** `__CI_LINE__`
+
+### نظر دربارهٔ اکانت‌های Free برای «پول درآوردن / عکس ساختن»
+- **نه؛ به نظر من روی Free نباید کسب‌وکار/خط تولید بنا کرد.** سه دلیل:
+  1. **سهمیه و پایداری:** Free/Guest سهمیهٔ بسیار محدود و ناپایدار دارد (و در یافته‌های زندهٔ همین
+     سامانه، workspace شخصی/Free در برابر workspace پولی Business/Plus جدا بررسی می‌شود)؛ برای فروش
+     تصویر یا حجم قابل‌اتکا کافی نیست و هر لحظه rate-limit/cooldown می‌گیرد.
+  2. **ریسک سیاست‌ها/بن:** اتوماسیون رابط وب ChatGPT غیررسمی است و Free با محدودیت‌های سخت‌گیرانه‌تر
+     و ریسک تعلیق حساب همراه است؛ درآمدی که به حساب‌های Free متکی باشد شکننده و در معرض از دست‌رفتن
+     یک‌شبه است.
+  3. **سیاست خود شما و همین Hub:** قبلاً تأکید کردید «با اکانت Free کار نکن اصلاً»؛ Hub هم فقط
+     `PAID_PLANS` را dispatch می‌کند و Free را خودکار حذف می‌کند. تغییر این سیاست توصیه نمی‌شود.
+- **مسیر منطقی درآمد:** فروش خروجی به مشتری با اکانت‌های **پولی** (Plus/Business/Pro) و مدیریت
+  سهمیه/cooldown؛ Free حداکثر برای تست دستی/یادگیری، نه موتور کسب‌وکار. (اگر ChatGPT برای Free چند
+  تصویر آزمایشی هم بدهد، نه تضمینی است و نه مبنای قیمت‌گذاری/تعهد به مشتری.)

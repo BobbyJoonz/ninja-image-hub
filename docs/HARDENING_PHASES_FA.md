@@ -496,7 +496,7 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   `completed` ۳۵۶؛ `unknown` ۱۰۴ تاریخی ثابت؛ `unresolved_unknown=0`؛ `rate_limited=6`؛
   cooldown حین ارسال رعایت شد و هیچ auto-retry نبود.
 - **تست‌ها:** ۳۷ passed/۱ skipped در modules مرتبط؛ CI لینوکس ۵۲۴ passed/۱ skipped، coverage
-  `__COV__٪`؛ CI: **CI روی `ae3233c`: سبز** — هر سه job (`static`، `full-suite` لینوکس **524 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50273102345`).
+  `86.36٪`؛ CI: **CI روی `ae3233c`: سبز** — هر سه job (`static`، `full-suite` لینوکس **524 passed, 1 skipped** با coverage **86.36٪**، `browser`) موفق (run `50273102345`).
 
 ---
 
@@ -528,7 +528,7 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   auto-retry/cooldown (برای `tier_limit` cooldown سراسری اشتباه است چون سرویس سالم است)؛
   fallback پیام برای gateway قدیمی. `rate_limit`/429 همچنان `rate_limited` + cooldown.
 - **تست‌ها:** `tests/test_failure_classification.py` (+۳ تست)؛ ۲۱ passed در دو فایل مرتبط؛
-  CI لینوکس ۵۳۶ passed/۱ skipped (coverage `__COV__٪`). CI: **CI روی `dd32e8f`: سبز** — هر سه job (`static`، `full-suite` لینوکس **536 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50278582353`، 10:45:04Z).
+  CI لینوکس ۵۳۶ passed/۱ skipped (coverage `86.09٪`). CI: **CI روی `dd32e8f`: سبز** — هر سه job (`static`، `full-suite` لینوکس **536 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50278582353`، 10:45:04Z).
 
 ---
 
@@ -539,7 +539,7 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
 - **رفع:** نوشتن credential/پوشه → سپس insert ردیف؛ خطا per-workspace با پاک‌کردن پوشهٔ نیمه‌ساخته و
   `continue`؛ audit/start worker فقط پس از موفقیت؛ retry پس از رفع خطا sibling را می‌سازد.
 - **تست:** `tests/test_workspaces.py` (+۱ تست، ۱۰ passed در فایل)؛ CI لینوکس ۵۳۷ passed/۱ skipped،
-  coverage `__COV__٪`. CI: **CI روی `4137f09`: سبز** — هر سه job (`static`، `full-suite` لینوکس **537 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50280015281`، 10:53:37Z).
+  coverage `86.09٪`. CI: **CI روی `4137f09`: سبز** — هر سه job (`static`، `full-suite` لینوکس **537 passed, 1 skipped** با coverage **86.09٪**، `browser`) موفق (run `50280015281`، 10:53:37Z).
 
 ---
 
@@ -552,7 +552,7 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   روشن، سفید روی تیره)؛ deterministic؛ fallback میانگین کل تصویر.
 - **اثبات:** روی همان `original-1.bin` واقعی، diff از max ۲ به max ۲۳۸ و ۶۳٬۸۳۶ پیکسل تغییر رسید؛
   extrema تصویر ترکیبی `(17, 255)`. چهار تست جدید (`tests/test_text_overlay_contrast.py`)؛ ۷۲ passed
-  در تست‌های مرتبط؛ CI لینوکس ۵۴۱ passed/۱ skipped، coverage `__COV__٪`. CI: **CI روی `0d0ae69`: سبز** — هر سه job (`static`، `full-suite` لینوکس **541 passed, 1 skipped** با coverage **86.06٪**، `browser`) موفق (run `50287551524`، 11:40:59Z).
+  در تست‌های مرتبط؛ CI لینوکس ۵۴۱ passed/۱ skipped، coverage `86.06٪`. CI: **CI روی `0d0ae69`: سبز** — هر سه job (`static`، `full-suite` لینوکس **541 passed, 1 skipped** با coverage **86.06٪**، `browser`) موفق (run `50287551524`، 11:40:59Z).
 
 ---
 
@@ -565,4 +565,32 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   بی‌حاشیه؛ deterministic و fail-safe.
 - **تست‌ها:** `tests/test_text_overlay_busy.py` (+۳ تست)؛ overlay/quality ۴۳ passed؛ روی تصویر واقعی
   `original-1.bin`: diff max ۲۳۸، ۶۳٬۸۲۵ پیکسل، extrema `(17,255)`.
-- **انتشار:** CI لینوکس ۵۴۴ passed/۱ skipped، coverage `__COV__٪`؛ CI: **CI روی `62b4e17`: سبز** — هر سه job (`static`، `full-suite` لینوکس **544 passed, 1 skipped** با coverage **86.05٪**، `browser`) موفق (run `50293565465`، 12:19:35Z).
+- **انتشار:** CI لینوکس ۵۴۴ passed/۱ skipped، coverage `86.05٪`؛ CI: **CI روی `62b4e17`: سبز** — هر سه job (`static`، `full-suite` لینوکس **546 passed, 1 skipped** با coverage **86.05٪**، `browser`) موفق (run `50293565465`، 12:19:35Z).
+---
+
+## موج ۸.۱۰ — یک لاگین برای همهٔ ورک‌اسپیس‌های پولی، ذخیرهٔ snapshot سشن (v0.23.0)
+
+- **قبل:** هر sibling ورک‌اسپیس یک لاگین کامل جدا (ایمیل/رمز/TOTP/chooser) می‌زد؛ زمان ساخت دو سشن
+  حدود دو برابر و هر بار ریسک چالش لاگین داشت.
+- **بعد:** auto-login منبع در همان مرحلهٔ `workspace-scan` با UUID دقیق هر ورک‌اسپیس یک‌بار سوییچ
+  می‌کند، پلن هرکدام را از Settings می‌خواند و فقط برای ورک‌اسپیس تأییدشدهٔ **PAID** همان storage state
+  را در `gateway/auth/workspaces/<key>.json` (0600) ذخیره می‌کند. Free/unknown snapshot ندارد و
+  snapshotهای قدیمی آن prune می‌شوند.
+- **Hub:** `workspaces.py` snapshot را validate می‌کند (کوکی `_account` = UUID دقیق؛ Personal: UUID یا
+  `personal`)، در ساخت sibling جدید یا ترمیم sibling متوقف بدون session آن را روی `session.json`
+  می‌نشاند؛ worker بدون لاگین دوم start می‌شود. worker در حال اجرا هرگز بازنویسی نمی‌شود.
+- **باگ زنده و رفع:** استفاده از alias `_account=personal` در سوییچ اسکن باعث شد Settings پلن
+  Personal را `Business` برگرداند و پلن منبع اشتباه ذخیره شود؛ با UUID دقیق chooser
+  (`ninja:workspace-session-snapshot-v2` + اجباری‌شدن مارکر برای upgrade) رفع و زنده تأیید شد
+  (Personal → Plus، Business → Business).
+- **scan بهینه:** یک صفحهٔ موقت بازاستفاده + polling برای `Plan …` (به‌جای sleep ثابت ۴٫۵s)؛ اسکن زندهٔ
+  دو ورک‌اسپیس ۱۰٫۵–۱۸٫۴s. پچ upgrade-aware همهٔ بلوک‌های قدیمی (از جمله scan تکراری) را حذف و asset جدید
+  را یک‌بار درج می‌کند.
+- **تأیید زنده:** یک `Starting headless login` فقط برای منبع؛ snapshotها برای Business و Personal؛
+  Business از snapshot در `+17.4s` بدون auto-login متصل شد؛ Personal در `+72.6s`؛ کل `110s` (قبلاً
+  لاگین دوم sibling ~۸۸s اضافه داشت). `accounts=2`, `accounts_paid=2`، هر دو
+  `online/connected/verified`؛ `accounts_cooldown=2` (quota مستقل provider تا 13:15Z).
+- **تست‌ها:** `tests/test_workspaces.py` (۱۲ تست) شامل: snapshot فقط paid، حذف snapshotهای
+  Free/stale، رد کوکی اشتباه، ترمیم sibling متوقف، عدم بازنویسی worker فعال، پذیرش UUID/alias
+  Personal و upgrade حذف scan تکراری؛ total محلی 545 passed/2 skipped، coverage `86.84%`.
+  CI لینوکس پس از push.

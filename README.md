@@ -10,7 +10,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Node.js](https://img.shields.io/badge/node-22%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/wal.html)
-[![Tests](https://img.shields.io/badge/tests-543%20passed%20%C2%B7%202%20skipped-2ea043)](#verification)
+[![Tests](https://img.shields.io/badge/tests-545%20passed%20%C2%B7%202%20skipped-2ea043)](#verification)
 [![Accounts](https://img.shields.io/badge/accounts-1%20to%2016-8957e5)](#multi-account-model)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20windows-6e7681)](#quick-start)
@@ -251,7 +251,7 @@ This is the heart of the project: **accounts are isolated execution slots, not r
 | **Live view** | real-time CDP screencast inside the worker: real cursor, click/drag/wheel/typing as trusted input, FPS+latency badges, classic-snapshot fallback; no extra ports, no VNC server |
 | **Quality Loop / Project** | review and repair turns carry the project-aware conversation URL (`/g/<project>/c/<id>`); a bare UUID 404s for project chats, which the v2 gateway patch fixes |
 | **Quality Loop** | optional per-generation review: the generated image goes back to ChatGPT in the same chat, text/numbers are scored strictly and up to N same-chat repairs run only when a literal is wrong; first image kept, no loops, no auto-fail |
-| **Multi-workspace accounts** | auto-login records every workspace from the login "Choose a workspace" page and probes each workspace's own Settings plan; Hub adds one account row per **PAID** workspace (own session/worker/port), skips Free/unknown workspaces, never uses a Free personal workspace, and lets a paid Business workspace survive when a Free personal row is auto-removed. Only paid workspaces may dispatch |
+| **Multi-workspace accounts** | one auto-login records every workspace from the login "Choose a workspace" page and probes each workspace's own Settings plan by its exact chooser UUID; only Settings-confirmed **PAID** workspaces keep a storage-state session snapshot (`gateway/auth/workspaces/<key>.json`, 0600) and become separate account rows (own session/worker/port). Siblings start from the saved paid session (no second full login); an existing stopped sibling missing `session.json` is repaired from the snapshot, while never overwriting a running worker. Free/unknown workspaces never get a snapshot and are skipped (a Free personal row is auto-removed while a paid Business sibling survives). Only paid workspaces may dispatch |
 | **Plan awareness** | reads the real plan from ChatGPT's own account API and the signed-in Settings page: Plus/Pro/Free, renewal/cancellation dates, days left, will-renew; `GET /api/accounts/<id>/plan`, `Refresh plan` in the dialog, health counters `accounts_paid`/`accounts_free_plan`/`accounts_plan_expiring`. **Paid-only policy:** only a confirmed paid plan may dispatch; confirmed Free/Guest accounts are removed automatically (queued jobs canceled, history/gallery preserved, "Deleted account" in Jobs) and the owner gets a durable banner notice when no usable account remains. Multi-workspace logins pick the Personal workspace (never Business); images are generated in normal Chat, not Work |
 | **Project (optional)** | a per-account **ChatGPT project URL**: new generation chats open inside that project (e.g. *Ninja Image Hub*) instead of the normal chat list — guarded gateway patch, applied on worker start |
 
@@ -622,7 +622,7 @@ Guardrails:
 ## Verification
 
 ```bash
-python -m pytest -q --cov=hub --cov-fail-under=83   # local Windows 543 passed, 2 skipped; CI Linux 544 passed, 1 skipped, coverage 86.05%
+python -m pytest -q --cov=hub --cov-fail-under=83   # local Windows 545 passed, 2 skipped (coverage 86.84%); CI Linux 546 passed, 1 skipped, coverage __CI_COV__%
 node --test tests/frontend.test.mjs                 # 27 passed
 node --check frontend/app.js                        # + all modules + preview/demo.js
 node tests/browser_smoke.mjs                        # headless: 8 views, RTL, More sheet + CTA, axe 0, overlap 0

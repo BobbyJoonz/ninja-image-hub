@@ -1217,7 +1217,15 @@ def _patch_refine_text_reply_fastfail(worker):
 
 WORKSPACE_CHOOSE_MARKER = "ninja:workspace-choose"
 WORKSPACE_SCAN_MARKER = "ninja:workspace-scan"
+WORKSPACE_SESSION_MARKER = "ninja:workspace-session-snapshot"
+WORKSPACE_SESSION_V2_MARKER = "ninja:workspace-session-snapshot-v2"
 WORKSPACE_CHOOSE_JS = _asset("workspace_choose.js")
+_WORKSPACE_CHOOSER_BLOCK = re.compile(
+    r"// ninja:workspace-choose[^\n]*\n(?://[^\n]*\n)*async function ninjaChoosePersonalWorkspace\(page\) \{[\s\S]*?\n\}\n(?:\n)*"
+)
+_WORKSPACE_SCAN_BLOCK = re.compile(
+    r"// ninja:workspace-scan[^\n]*\n(?://[^\n]*\n)*async function ninjaScanWorkspacePlans\(page\) \{[\s\S]*?\n\}\n(?:\n)*"
+)
 WORKSPACE_CHOICE_BLOCKER = "workspace_choice_required"
 LOGIN_MODAL_MARKER = "ninja:login-modal-fallback"
 
@@ -1314,7 +1322,7 @@ def _patch_login_modal_fallback(worker):
 
 
 def _patch_workspace_choose(worker):
-    """Select the account's target workspace at login and scan every workspace's plan.
+    """Select the target workspace at login, probe every workspace, save PAID sessions.
 
     Multi-workspace accounts land on ``auth.openai.com/workspace`` after TOTP. Entries are
     buttons ``button[name="workspace_id"]`` with a workspace UUID value (live 2026-12-18:
@@ -1323,10 +1331,15 @@ def _patch_workspace_choose(worker):
     ``CHATGPT_WORKSPACE`` env (from the account row's ``workspace_id``) selects the target
     ("personal"/"" = personal/normal workspace; a UUID = that exact entry; a missing target
     fails with ``workspace_choice_required`` instead of logging into the wrong/Free
-    workspace). After chat-ready and before ``saveSession``, ``workspace-scan`` probes each
-    workspace's Settings -> Account plan by temporarily switching the ``_account`` cookie
-    and restoring the selected workspace; Hub parses that scan and adds only paid
-    workspaces. Fail-open/idempotent; older helper-only installs are upgraded in place.
+    workspace). After chat-ready and before ``saveSession``, ``workspace-scan`` switches
+    the ``_account`` cookie once per workspace (personal via ``_account=personal``,
+    business via its chooser UUID), reads Settings -> Account, and restores the selected
+    workspace cookie. Only a Settings-confirmed PAID workspace gets its Playwright storage
+    state saved under ``auth/workspaces/<key>.json`` (0600); Free/unknown workspaces keep
+    no session and stale snapshot files are removed. Hub then starts each paid sibling
+    from its saved session (no second full login) and only paid workspaces may dispatch.
+    Fail-open/idempotent: older helper blocks (including duplicate scan definitions from
+    earlier upgrade paths) are removed before the current asset is inserted once.
     """
     auto = pathlib.Path(worker) / "src" / "auto-login.js"
     diag = pathlib.Path(worker) / "src" / "login-diagnostics.js"
@@ -1338,31 +1351,22 @@ def _patch_workspace_choose(worker):
     current_helper = (
         WORKSPACE_CHOOSE_MARKER in content
         and WORKSPACE_SCAN_MARKER in content
+        and WORKSPACE_SESSION_MARKER in content
+        and WORKSPACE_SESSION_V2_MARKER in content
         and "CHATGPT_WORKSPACE" in content
         and "ninjaScanWorkspacePlans" in content
         and "step(page, 'workspace-choose'" in content
         and "step(page, 'workspace-scan'" in content
     )
     if not current_helper:
-        if WORKSPACE_CHOOSE_MARKER in content:
-            # Upgrade an older helper (before multi-workspace scan) in place.
-            upgraded, count = re.subn(
-                r"// ninja:workspace-choose[\s\S]*?\n\}\n",
-                lambda _match: WORKSPACE_CHOOSE_JS.rstrip() + "\n",
-                content,
-                count=1,
-            )
-            if count != 1:
-                return False
-            content = upgraded
-        else:
-            anchor = "async function autoLogin(context) {"
+        # Remove every previous workspace helper block (including the duplicate scan
+        # definitions older upgrade paths left behind), then insert the current asset once.
+        content = _WORKSPACE_CHOOSER_BLOCK.sub("", content)
+        content = _WORKSPACE_SCAN_BLOCK.sub("", content)
+        if "step(page, 'workspace-choose'" not in content:
             step_anchor = "    // Step 6: Wait for ChatGPT to be ready (composer editor visible).\n"
-            if content.count(anchor) != 1 or content.count(step_anchor) != 1:
+            if content.count(step_anchor) != 1:
                 return False
-            content = content.replace(
-                anchor, WORKSPACE_CHOOSE_JS.rstrip() + "\n\n" + anchor, 1
-            )
             step = (
                 '    // ninja:workspace-choose — multi-workspace accounts land on "Choose a\n'
                 '    // workspace" after TOTP; pick the target workspace before chat-ready.\n'
@@ -1379,15 +1383,23 @@ def _patch_workspace_choose(worker):
             scan_step = (
                 "    // ninja:workspace-scan — after login, probe each recorded workspace's\n"
                 "    // Settings -> Account plan (switching _account temporarily, then restoring\n"
-                "    // the selected workspace) so Hub can add only the paid workspaces.\n"
+                "    // the selected workspace) and save only the PAID workspace sessions.\n"
                 "    await step(page, 'workspace-scan', async () => {\n"
                 "      await ninjaScanWorkspacePlans(page);\n"
                 "    });\n\n"
             )
             content = content.replace(scan_anchor, scan_step + scan_anchor, 1)
+        anchor = "async function autoLogin(context) {"
+        if content.count(anchor) != 1:
+            return False
+        content = content.replace(
+            anchor, WORKSPACE_CHOOSE_JS.rstrip() + "\n\n" + anchor, 1
+        )
     if (
         WORKSPACE_CHOOSE_MARKER not in content
         or WORKSPACE_SCAN_MARKER not in content
+        or WORKSPACE_SESSION_MARKER not in content
+        or WORKSPACE_SESSION_V2_MARKER not in content
         or "step(page, 'workspace-scan'" not in content
         or "step(page, 'workspace-choose'" not in content
     ):

@@ -22,6 +22,8 @@ cloning the source account's DPAPI-sealed auto-login credentials (never logged).
 """
 
 import json
+import os
+import re
 import secrets
 import shutil
 import sys
@@ -32,6 +34,7 @@ from sqlalchemy import update
 from . import accounts, plans
 
 WORKSPACE_SCAN_FILENAME = "workspaces.json"
+WORKSPACE_SESSIONS_DIR = "workspaces"
 KINDS = ("personal", "business")
 
 
@@ -57,6 +60,114 @@ def read_scan(ctx, account_id):
         return None
     return data if isinstance(data, dict) else None
 
+
+
+def _session_key(target):
+    key = accounts.workspace_key(target)
+    return re.sub(r"[^A-Za-z0-9_-]", "_", key)[:80] or "workspace"
+
+
+def workspace_session_path(ctx, account_id, target):
+    """Private per-workspace session snapshot written by one login's workspace scan."""
+    return (
+        ctx.DATA
+        / "accounts"
+        / str(account_id)
+        / "gateway"
+        / "auth"
+        / WORKSPACE_SESSIONS_DIR
+        / (_session_key(target) + ".json")
+    )
+
+
+def _read_paid_snapshot(ctx, source_account_id, info):
+    """A saved storage state for a Settings-confirmed paid workspace, or None.
+
+    Validation is deliberately strict: only a JSON storage state whose ``_account`` cookie
+    is the workspace target (personal -> its chooser UUID or "personal", business -> its
+    UUID) is accepted. A Free/unknown or malformed snapshot is never used.
+    """
+    if not info.get("paid"):
+        return None
+    key = accounts.workspace_key(info.get("target"))
+    path = workspace_session_path(ctx, source_account_id, info.get("target"))
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("cookies"), list):
+        return None
+    if key == "personal":
+        expected = {"personal", str(info.get("id") or "")}
+        expected.discard("")
+    else:
+        expected = {str(info.get("target") or "")}
+        expected.discard("")
+    if not expected or not any(
+        isinstance(cookie, dict)
+        and cookie.get("name") == "_account"
+        and str(cookie.get("value")) in expected
+        for cookie in data["cookies"]
+    ):
+        return None
+    return data
+
+
+def _prune_session_snapshots(ctx, source_account_id, paid_targets):
+    """Keep snapshots only for paid workspaces; remove Free/unknown/stale files."""
+    snap_dir = (
+        ctx.DATA
+        / "accounts"
+        / str(source_account_id)
+        / "gateway"
+        / "auth"
+        / WORKSPACE_SESSIONS_DIR
+    )
+    if not snap_dir.is_dir():
+        return
+    keep = {_session_key(target) for target in paid_targets}
+    try:
+        entries = list(snap_dir.iterdir())
+    except OSError:
+        return
+    for path in entries:
+        if path.is_file() and path.suffix == ".json" and path.stem not in keep:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
+def _install_session_snapshot(ctx, account_id, snapshot):
+    """Atomically install a validated storage state as an account's saved session."""
+    temporary = None
+    try:
+        auth_dir = ctx.DATA / "accounts" / str(account_id) / "gateway" / "auth"
+        auth_dir.mkdir(parents=True, exist_ok=True)
+        accounts._restrict_file_permissions(auth_dir, directory=True)
+        target = auth_dir / "session.json"
+        temporary = auth_dir / ".session.snapshot.tmp"
+        temporary.write_text(
+            json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        accounts._restrict_file_permissions(temporary)
+        os.replace(temporary, target)
+        accounts._restrict_file_permissions(target)
+        return True
+    except Exception as exc:  # noqa: BLE001 - snapshot is an optimization, auto-login stays
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+        print(
+            f"[workspaces] session snapshot install skipped ({type(exc).__name__})",
+            file=sys.stderr,
+        )
+        return False
 
 def classify_entry(entry):
     """Normalise one scanned workspace: plan verdict from its own Settings page."""
@@ -203,10 +314,20 @@ def sync_workspace_accounts(ctx, source_account_id):
     email = str(creds["email"]).strip().casefold()
 
     existing_workspaces = set()
+    existing_accounts = {}
     for row in accounts._accounts_snapshot(ctx):
         if email in _source_emails(ctx, row):
-            existing_workspaces.add(accounts.workspace_key(row))
-    existing_workspaces.add(accounts.workspace_key(source))
+            row_key = accounts.workspace_key(row)
+            existing_workspaces.add(row_key)
+            existing_accounts.setdefault(row_key, []).append(row)
+    source_key = accounts.workspace_key(source)
+    existing_workspaces.add(source_key)
+    existing_accounts.setdefault(source_key, []).append(source)
+
+    paid_targets = [info["target"] for info in infos if info["paid"]]
+    # Defense in depth: the gateway helper only writes paid snapshots, and Hub also
+    # deletes any Free/unknown/stale snapshot before using the scan.
+    _prune_session_snapshots(ctx, source_account_id, paid_targets)
 
     created = []
     for info in infos:
@@ -215,7 +336,30 @@ def sync_workspace_accounts(ctx, source_account_id):
             # (and its own source row is auto-removed by the Free plan policy).
             continue
         key = accounts.workspace_key(info["target"])
+        snapshot = _read_paid_snapshot(ctx, source_account_id, info)
         if key in existing_workspaces:
+            # An existing row without a session (e.g. removed with the old session) can
+            # take the snapshot from this one login instead of running a second login.
+            if snapshot is not None:
+                for existing in existing_accounts.get(key, []):
+                    if existing.get("archived_at"):
+                        continue
+                    eid = existing["id"]
+                    session_file = (
+                        ctx.DATA
+                        / "accounts"
+                        / str(eid)
+                        / "gateway"
+                        / "auth"
+                        / "session.json"
+                    )
+                    proc = getattr(ctx, "processes", {}).get(eid)
+                    running = (
+                        proc is not None
+                        and getattr(proc, "poll", lambda: 1)() is None
+                    )
+                    if not session_file.exists() and not running:
+                        _install_session_snapshot(ctx, eid, snapshot)
             continue
         aid = str(uuid.uuid4())
         base_name = f"{source.get('name') or 'Account'} · {info['name']}"
@@ -247,6 +391,8 @@ def sync_workspace_accounts(ctx, source_account_id):
             folder.mkdir(parents=True, exist_ok=True)
             accounts._restrict_file_permissions(folder, directory=True)
             accounts.store_auto_login(ctx, aid, creds)
+            if snapshot is not None:
+                _install_session_snapshot(ctx, aid, snapshot)
             with ctx.engine.begin() as conn:
                 conn.execute(ctx.accounts.insert().values(**acc))
         except Exception as exc:  # noqa: BLE001 - one workspace failure must not abort the rest
@@ -270,6 +416,7 @@ def sync_workspace_accounts(ctx, source_account_id):
                 "workspace": info["name"][:120],
                 "kind": info["kind"],
                 "plan": info["plan"],
+                "session_snapshot": snapshot is not None,
             },
         )
         if acc["autostart"] and ctx.runtime_installed():

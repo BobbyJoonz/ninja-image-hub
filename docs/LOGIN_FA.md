@@ -383,3 +383,21 @@ data/accounts/<ID>/gateway/auth/session.json
 - **محدودیت مصرف تصویر ChatGPT فعلاً روی هر دو ورک‌اسپیس فعال است** (Personal: available after 1:02 PM؛
   Business: after 4:45 PM به وقت مرورگر). Job آزمایشی Business با fast-fail `rate_limited` شد (بدون retry).
   لاگین/سشن/پلن/دسترسی هر دو سالم است؛ عکس‌سازی پس از بازنشانی سهمیه انجام می‌شود.
+### بهینه‌سازی v0.23.0 — یک لاگین، سشن هر دو ورک‌اسپیس پولی
+- دیگر لازم نیست هر ورک‌اسپیس جداگانه لاگین کنید: یک auto-login روی ورک‌اسپیس مبدأ کافی است. همان
+  ورود پس از TOTP وارد chooser می‌شود، سپس مرحلهٔ `workspace-scan` با **UUID دقیق هر ورک‌اسپیس** یک‌بار
+  به هر workspace سوییچ می‌کند (`_account=<UUID>`)، پلن آن را از Settings می‌خواند و در پایان کوکی
+  ورک‌اسپیس انتخاب‌شده را برمی‌گرداند.
+- فقط ورک‌اسپیس‌های **غیر Free** (پولی: Plus/Pro/Team/Business/Enterprise) snapshot سشن
+  (`gateway/auth/workspaces/<key>.json`، 0600) ذخیره می‌کنند؛ برای Free/نامشخص هیچ سشنی ذخیره
+  نمی‌شود و snapshot قبلی هم حذف می‌شود.
+- Hub هنگام ساخت sibling یا ترمیم sibling متوقفِ بدون session، همان snapshot را به
+  `gateway/auth/session.json` آن کپی می‌کند؛ worker بدون لاگین دوم بالا می‌آید. اگر snapshot موجود
+  نبود/خراب بود، fallback auto-login هدفمند مثل قبل کار می‌کند. اگر یک worker sibling در حال اجرا باشد،
+  سشن آن بازنویسی نمی‌شود.
+- **نکتهٔ مهم:** سوییچ اسکن با UUID انجام می‌شود نه alias `personal` (alias هنگام سوییچ از Business
+  باعث خوانده‌شدن پلن اشتباه شد). سشن نهایی Personal از سوی chooser با `_account=personal` ذخیره
+  می‌شود و پلن آن جداگانه probe می‌شود.
+- **تأیید زندهٔ 2026-12-18:** فقط یک بار auto-login (Personal) زده شد؛ اسکن Business را Business و
+  Personal را Plus نشان داد؛ snapshot هر دو پولی ذخیره شد؛ Business از snapshot در ~۱۷s بدون
+  auto-login متصل شد (`session ready — state=in`). جزئیات در `docs/OPERATIONS_FA.md` بخش v0.23.0.

@@ -105,6 +105,21 @@ def _write_scan(ctx, aid, payload):
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def _write_snapshot(ctx, aid, target, cookie_value, marker=None):
+    """Write a Playwright storage state for one workspace (as the JS scan does)."""
+    path = workspaces.workspace_session_path(ctx, aid, target)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "cookies": [
+            {"name": "_account", "value": cookie_value, "domain": "chatgpt.com", "path": "/"},
+            {"name": "__Secure-next-auth.session-token", "value": "fake-session", "domain": "chatgpt.com", "path": "/"},
+        ],
+        "origins": [{"origin": "https://chatgpt.com", "localStorage": [{"name": marker or "test", "value": "1"}]}],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
 def _accounts(client, h):
     return client.get("/api/accounts", headers=h).json()
 
@@ -168,6 +183,10 @@ def test_sync_creates_paid_business_sibling_and_skips_free(monkeypatch, tmp_path
     src = _add(client, h)
     _auto_login(client, h, src)
     _write_scan(ctx, src, _scan(plan_word="Free", business_word="Business"))
+    biz_snapshot = _write_snapshot(ctx, src, BUSINESS_ID, BUSINESS_ID)
+    # A stray personal (Free) snapshot and an old stale snapshot must never be used.
+    _write_snapshot(ctx, src, "personal", "personal")
+    stale = _write_snapshot(ctx, src, "old-workspace", "old-workspace")
 
     created = workspaces.sync_workspace_accounts(ctx, src)
     assert len(created) == 1
@@ -186,6 +205,15 @@ def test_sync_creates_paid_business_sibling_and_skips_free(monkeypatch, tmp_path
     assert cloned["email"] == EMAIL
     assert cloned["password"] == PASSWORD
     assert cloned["totp_secret"] == TOTP
+    # One login saved the paid Business session; the sibling starts from it without a
+    # second full login. Free/stale snapshots are gone (only paid workspaces keep sessions).
+    session_file = ctx.DATA / "accounts" / created[0] / "gateway" / "auth" / "session.json"
+    assert session_file.is_file()
+    session = json.loads(session_file.read_text(encoding="utf-8"))
+    assert [c["value"] for c in session["cookies"] if c["name"] == "_account"] == [BUSINESS_ID]
+    assert biz_snapshot.is_file()
+    assert not workspaces.workspace_session_path(ctx, src, "personal").exists()
+    assert not stale.exists()
     # Second sync (e.g. sibling login or plan save) is idempotent.
     assert workspaces.sync_workspace_accounts(ctx, src) == []
     assert len(_accounts(client, h)) == 2
@@ -296,6 +324,10 @@ def test_both_paid_workspaces_added_and_same_email_allowed_per_workspace(monkeyp
     _write_scan(ctx, src, _scan(plan_word="Plus", business_word="Business"))
     created = workspaces.sync_workspace_accounts(ctx, src)
     assert len(created) == 1
+    # No snapshot was written for this login: the sibling still exists with cloned
+    # auto-login credentials and simply falls back to the targeted auto-login later.
+    assert not (ctx.DATA / "accounts" / created[0] / "gateway" / "auth" / "session.json").exists()
+    assert accounts.read_auto_login(ctx, created[0])["password"] == PASSWORD
     # Same e-mail in a different workspace is allowed; same e-mail in the same workspace 409.
     dup_personal = client.post(
         "/api/accounts",
@@ -340,6 +372,63 @@ def test_both_paid_workspaces_added_and_same_email_allowed_per_workspace(monkeyp
         headers=h2,
     ).status_code == 409
 
+
+
+def test_sync_snapshot_for_existing_sibling_and_rejects_wrong_cookie(monkeypatch, tmp_path):
+    client, ctx = _hub(monkeypatch, tmp_path)
+    h = auth(client)
+    src = _add(client, h)
+    _auto_login(client, h, src)
+    _write_scan(ctx, src, _scan(plan_word="Plus", business_word="Business"))
+
+    # Pre-existing business row without a saved session (e.g. its session was removed).
+    res = client.post(
+        "/api/accounts",
+        json={"name": "Existing business", "email_label": EMAIL, "workspace_id": BUSINESS_ID},
+        headers=h,
+    )
+    assert res.status_code == 201, res.text
+    sib = res.json()["id"]
+    assert client.put(
+        f"/api/accounts/{sib}/auto-login",
+        json={"email": EMAIL, "password": PASSWORD, "totp_secret": TOTP},
+        headers=h,
+    ).status_code == 200
+    session_file = ctx.DATA / "accounts" / sib / "gateway" / "auth" / "session.json"
+
+    # A snapshot whose _account cookie is the wrong workspace is rejected.
+    _write_snapshot(ctx, src, BUSINESS_ID, "personal")
+    assert workspaces.sync_workspace_accounts(ctx, src) == []
+    assert not session_file.exists()
+    assert len(_accounts(client, h)) == 2
+
+    # Correct snapshot is installed only into the stopped existing sibling (no new row).
+    _write_snapshot(ctx, src, BUSINESS_ID, BUSINESS_ID, marker="snapshot-refresh")
+    processes = getattr(ctx, "processes", None)
+    if isinstance(processes, dict):
+        class _Running:
+            def poll(self):
+                return None
+        processes[sib] = _Running()
+        assert workspaces.sync_workspace_accounts(ctx, src) == []
+        assert not session_file.exists()  # never overwrite a running worker's session
+        processes.pop(sib, None)
+    assert workspaces.sync_workspace_accounts(ctx, src) == []
+    assert len(_accounts(client, h)) == 2
+    saved = json.loads(session_file.read_text(encoding="utf-8"))
+    assert [c["value"] for c in saved["cookies"] if c["name"] == "_account"] == [BUSINESS_ID]
+    assert saved["origins"][0]["localStorage"][0]["name"] == "snapshot-refresh"
+    # A paid snapshot is never used for a workspace classified Free/unknown.
+    free_info = {"paid": False, "target": BUSINESS_ID}
+    assert workspaces._read_paid_snapshot(ctx, src, free_info) is None
+    # The personal snapshot may carry its chooser UUID (new scan) or the "personal" alias.
+    personal_info = {"paid": True, "target": "personal", "id": PERSONAL_ID}
+    _write_snapshot(ctx, src, "personal", PERSONAL_ID)
+    assert workspaces._read_paid_snapshot(ctx, src, personal_info) is not None
+    _write_snapshot(ctx, src, "personal", "personal")
+    assert workspaces._read_paid_snapshot(ctx, src, personal_info) is not None
+    _write_snapshot(ctx, src, "personal", "someone-else")
+    assert workspaces._read_paid_snapshot(ctx, src, personal_info) is None
 
 def test_worker_env_carries_workspace_target(monkeypatch, tmp_path):
     client, ctx = _hub(monkeypatch, tmp_path)
@@ -443,7 +532,7 @@ const page = {
     assert data["selected"] == "ae73f19f-cea6-4860-89b8-5cd3a7469143"
 
 
-def test_scan_helper_probes_every_workspace_and_restores_cookie(tmp_path):
+def test_scan_helper_saves_only_paid_sessions_and_restores_cookie(tmp_path):
     if not NODE:
         pytest.skip("node is required")
     worker = tmp_path / "gw"
@@ -455,24 +544,38 @@ def test_scan_helper_probes_every_workspace_and_restores_cookie(tmp_path):
 
     assert patches._patch_workspace_choose(worker) is True
     patched = (src / "auto-login.js").read_text(encoding="utf-8")
+    assert patches.WORKSPACE_SESSION_MARKER in patched
+    assert patches.WORKSPACE_SESSION_V2_MARKER in patched
+    assert patched.count("async function ninjaScanWorkspacePlans(") == 1
+    assert patched.count("async function ninjaChoosePersonalWorkspace(") == 1
     start = patched.index("// ninja:workspace-choose")
     end = patched.index("async function autoLogin(")
     helpers = patched[start:end]
     harness = r"""
 let current = 'personal';
 const added = [];
-const events = [];
+const snaps = [];
+let pages = 0;
+const FREE_ID = '11111111-2222-3333-4444-555555555555';
 const context = {
   async cookies() { return [{ name: '_account', value: current, domain: 'chatgpt.com', path: '/', httpOnly: false, secure: true, sameSite: 'Lax' }]; },
-  async addCookies(list) { for (const c of list) { current = c.value; added.push(c.value); events.push('set:' + c.value); } },
-  async clearCookies() { current = null; events.push('clear'); },
+  async addCookies(list) { for (const c of list) { current = c.value; added.push(c.value); } },
+  async clearCookies() { current = null; },
+  async storageState({ path: target }) {
+    snaps.push([current, path.basename(target)]);
+    fs.writeFileSync(target, JSON.stringify({ cookies: [
+      { name: '_account', value: current },
+      { name: '__Secure-next-auth.session-token', value: 'fake' },
+    ], origins: [] }));
+  },
   async newPage() {
+    pages += 1;
     return {
-      async goto(url) { events.push('goto:' + current); },
+      async goto(url) {},
       async waitForTimeout() {},
       async evaluate() {
         const id = current;
-        const word = id === 'ae73f19f-cea6-4860-89b8-5cd3a7469143' ? 'Business' : 'Plus';
+        const word = id === 'ae73f19f-cea6-4860-89b8-5cd3a7469143' ? 'Business' : id === FREE_ID ? 'Free' : 'Plus';
         return { workspaceId: id, url: 'https://chatgpt.com/settings/account', title: 'Settings', text: 'Plan The plan for your current workspace ' + word };
       },
       isClosed() { return false; },
@@ -481,19 +584,30 @@ const context = {
   },
 };
 const page = { context: () => context };
-fs.mkdirSync(path.join(__dirname, '..', 'auth'), { recursive: true });
-fs.writeFileSync(path.join(__dirname, '..', 'auth', 'workspaces.json'), JSON.stringify({ entries: [
+const authDir = path.join(__dirname, '..', 'auth');
+fs.mkdirSync(path.join(authDir, 'workspaces'), { recursive: true });
+fs.writeFileSync(path.join(authDir, 'workspaces.json'), JSON.stringify({ entries: [
   { id: '7dc061e0-1121-44c6-80c5-ff75c1d3dd48', name: 'H Personal account HCY', kind: 'personal' },
   { id: 'ae73f19f-cea6-4860-89b8-5cd3a7469143', name: 'Không gian làm việc của GDC', kind: 'business' },
+  { id: FREE_ID, name: 'Free workspace', kind: 'business' },
 ] }));
+fs.writeFileSync(path.join(authDir, 'workspaces', 'stale.json'), '{}');
+fs.writeFileSync(path.join(authDir, 'workspaces', 'personal.json'), '{}');
 (async () => {
   const ok = await ninjaScanWorkspacePlans(page);
-  const data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'auth', 'workspaces.json'), 'utf8'));
-  console.log(JSON.stringify({ ok, current, added, plans: data.plans.map((p) => [p.id, p.text]) }));
+  const data = JSON.parse(fs.readFileSync(path.join(authDir, 'workspaces.json'), 'utf8'));
+  const snapDir = path.join(authDir, 'workspaces');
+  const files = {};
+  for (const name of fs.readdirSync(snapDir).sort()) {
+    files[name] = JSON.parse(fs.readFileSync(path.join(snapDir, name), 'utf8'));
+  }
+  console.log(JSON.stringify({
+    ok, current, added, pages, snaps,
+    plans: data.plans.map((p) => ({ id: p.id, kind: p.kind, paid: p.paid, saved: p.session_saved, text: p.text })),
+    files,
+  }));
 })();
 """
-    # Run from a script inside the worker src dir so __filename ends with auto-login.js
-    # and the helper resolves ../auth/workspaces.json exactly like the real gateway.
     script_path = src / "auto-login.js"
     script_path.write_text(
         "const fs = require('fs');\nconst path = require('path');\n"
@@ -509,8 +623,65 @@ fs.writeFileSync(path.join(__dirname, '..', 'auth', 'workspaces.json'), JSON.str
     out = json.loads(result.stdout.strip().splitlines()[-1])
     assert out["ok"] is True
     assert out["current"] == "personal"  # restored selected workspace cookie
+    assert out["pages"] == 1  # one temp page reused (scan optimization)
     assert "ae73f19f-cea6-4860-89b8-5cd3a7469143" in out["added"]
-    assert len(out["plans"]) == 2
-    texts = dict(out["plans"])
-    assert "Business" in texts["ae73f19f-cea6-4860-89b8-5cd3a7469143"]
-    assert "Plus" in texts["7dc061e0-1121-44c6-80c5-ff75c1d3dd48"]
+    assert "11111111-2222-3333-4444-555555555555" in out["added"]
+    plans = {p["id"]: p for p in out["plans"]}
+    assert len(plans) == 3
+    assert "Business" in plans["ae73f19f-cea6-4860-89b8-5cd3a7469143"]["text"]
+    assert "Plus" in plans["7dc061e0-1121-44c6-80c5-ff75c1d3dd48"]["text"]
+    assert "Free" in plans["11111111-2222-3333-4444-555555555555"]["text"]
+    assert plans["11111111-2222-3333-4444-555555555555"]["paid"] is False
+    # Only paid workspaces get a session snapshot; free/stale files are removed.
+    assert sorted(out["files"]) == [
+        "ae73f19f-cea6-4860-89b8-5cd3a7469143.json",
+        "personal.json",
+    ]
+    assert [c["value"] for c in out["files"]["personal.json"]["cookies"] if c["name"] == "_account"] == [
+        "7dc061e0-1121-44c6-80c5-ff75c1d3dd48"
+    ]
+    assert [
+        c["value"]
+        for c in out["files"]["ae73f19f-cea6-4860-89b8-5cd3a7469143.json"]["cookies"]
+        if c["name"] == "_account"
+    ] == ["ae73f19f-cea6-4860-89b8-5cd3a7469143"]
+    assert sorted(name for _who, name in out["snaps"]) == [
+        "ae73f19f-cea6-4860-89b8-5cd3a7469143.json",
+        "personal.json",
+    ]
+
+
+def test_workspace_patch_upgrades_old_helper_and_removes_duplicate_scan(tmp_path):
+    """Older worker copies (no session snapshot, duplicate scan) upgrade cleanly once."""
+    if not NODE:
+        pytest.skip("node is required")
+    worker = tmp_path / "gw"
+    src = worker / "src"
+    if not (VENDOR / "src" / "auto-login.js").is_file():
+        pytest.skip("vendor gateway and node are required")
+    shutil.copytree(VENDOR / "src", src, dirs_exist_ok=True)
+    from hub import gateway_patches as patches
+
+    auto = src / "auto-login.js"
+    assert patches._patch_workspace_choose(worker) is True
+    content = auto.read_text(encoding="utf-8")
+    # Simulate a pre-snapshot worker: no session marker and a duplicated old scan block.
+    content = content.replace(patches.WORKSPACE_SESSION_MARKER, "ninja:old-workspace-scan")
+    content = content.replace(patches.WORKSPACE_SESSION_V2_MARKER, "ninja:old-workspace-scan-v2")
+    scan_start = content.index("// ninja:workspace-scan")
+    scan_end = content.index("async function autoLogin(")
+    content = content[:scan_end] + content[scan_start:scan_end] + content[scan_end:]
+    auto.write_text(content, encoding="utf-8")
+    assert content.count("async function ninjaScanWorkspacePlans(") == 2
+
+    assert patches._patch_workspace_choose(worker) is True
+    upgraded = auto.read_text(encoding="utf-8")
+    assert upgraded.count("async function ninjaChoosePersonalWorkspace(") == 1
+    assert upgraded.count("async function ninjaScanWorkspacePlans(") == 1
+    assert upgraded.count("ninja:workspace-session-snapshot") >= 1
+    assert "storageState" in upgraded
+    assert patches._patch_workspace_choose(worker) is False
+    result = subprocess.run(
+        [NODE, "--check", str(auto)], capture_output=True, text=True, encoding="utf-8", timeout=60
+    )
+    assert result.returncode == 0, result.stderr

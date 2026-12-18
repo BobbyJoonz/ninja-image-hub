@@ -1187,3 +1187,65 @@ python scripts/resolve_unknown.py --password ... --resolution not_delivered \
   `13:15Z` اجرا و پیکسل‌های آن تأیید می‌شود. WIP session دیگر (session snapshot ورک‌اسپیس‌ها) هنوز
   commit‌نشده است و به آن دست نزدم.
 - CI: **CI روی `62b4e17`: سبز** — هر سه job (`static`، `full-suite` لینوکس **544 passed, 1 skipped** با coverage **86.05٪**، `browser`) موفق (run `50293565465`، 12:19:35Z).
+## v0.23.0 — یک لاگین، سشن جدا برای هر ورک‌اسپیس پولی (Business + Personal)
+
+**درخواست کاربر (2026-12-18):** «لاگین و ساخت سشن را بهینه کن؛ یک‌بار لاگین کند، یک‌بار به Business و
+یک‌بار به Personal سوییچ کند و حتماً غیر Free باشد.» پیش از این، هر sibling یک لاگین کامل جدا
+(chooser + TOTP) انجام می‌داد.
+
+### پیاده‌سازی
+- **`hub/patches/workspace_choose.js` (`ninja:workspace-scan` + `ninja:workspace-session-snapshot-v2`):**
+  - یک صفحهٔ موقت بین ورک‌اسپیس‌ها **بازاستفاده** می‌شود و به‌جای sleep ثابت ۴٫۵ ثانیه‌ای، تا دیده‌شدن
+    متن `Plan …` (پلن Settings) به‌صورت polling تا ۱۵s صبر می‌شود (میانگین اسکن زنده ~۱۰–۱۸s برای دو
+    ورک‌اسپیس).
+  - برای سوییچ به هر ورک‌اسپیس، **UUID دقیق دکمهٔ chooser** ست می‌شود (`_account=<UUID>`) — نه alias
+    `personal`؛ در تست زنده دیده شد که ست‌کردن `_account=personal` هنگام سوییچ از Business باعث شد
+    Settings برای Personal هم Business نشان دهد و پلن حساب منبع اشتباه (`business`) ذخیره شود. با UUID
+    واقعی، Personal دوباره `Plus` خوانده شد (`7dc061e0-…`).
+  - فقط اگر پلن Settings همان لحظه یکی از `PAID_PLANS` باشد (Enterprise/Business/Team/Pro/Plus)،
+    `context.storageState({path})` در `gateway/auth/workspaces/<key>.json` ذخیره می‌شود (key: `personal`
+    یا UUID؛ chmod ۰۶۰۰). برای Free/unknown هیچ snapshot ذخیره نمی‌شود و snapshotهای قبلی همان
+    workspace حذف می‌شوند؛ در پایان هر فایل snapshot خارج از مجموعهٔ پولی همین اسکن هم prune می‌شود.
+  - در پایان، کوکی `_account` ورک‌اسپیس انتخاب‌شده بازگردانده و سپس `saveSession()` سشن منبع را
+    ذخیره می‌کند. خروجی snapshot فقط شامل cookieهای معتبر همان ورک‌اسپیس است؛ هیچ محتوایی log نمی‌شود.
+- **`hub/workspaces.py`:**
+  - `_read_paid_snapshot` فقط snapshot یک ورک‌اسپیس `paid` را می‌پذیرد و کوکی `_account` آن را بررسی
+    می‌کند: Personal با UUID chooser یا alias `personal`، Business با UUID دقیق. snapshot ناسازگار/
+    خراب/Free هرگز استفاده نمی‌شود.
+  - `_prune_session_snapshots` هر snapshot مربوط به Free/unknown/قدیمی را از منبع حذف می‌کند.
+  - هنگام ساخت حساب sibling جدید، snapshot پیش از insert ردیف در `gateway/auth/session.json` نصب
+    می‌شود؛ worker sibling با همان سشن ذخیره‌شده بالا می‌آید و **هیچ auto-login دومی** اجرا نمی‌کند.
+  - یک sibling قدیمی و متوقف که `session.json` ندارد هم از snapshot همین لاگین ترمیم می‌شود؛ اگر
+    worker در حال اجرا باشد، سشن آن هرگز بازنویسی نمی‌شود. نبود/خرابی snapshot همان fallback
+    auto-login هدفمند قبلی را دارد.
+  - `audit account.workspace_added` فقط `session_snapshot: true/false` را اضافه می‌کند (بدون secret).
+- **پچ upgrade-aware:** مارکر `ninja:workspace-session-snapshot-v2` اجباری شد؛ `_patch_workspace_choose`
+  همهٔ بلوک‌های قدیمی chooser/scan (شامل scan تکراریِ ناشی از ارتقای قدیمی) را حذف وasset جاری را
+  یک‌بار درج می‌کند؛ idempotent است. workerهای موجود با همان Start بعدی upgrade می‌شوند.
+
+### تأیید زنده (2026-12-18)
+- هر دو worker متوقف و `session.json` هر دو حذف شد؛ auto-login اکانت Business هم دست‌نخورده ماند تا
+  fallback آن تست شود. سپس فقط **منبع Personal** Start شد:
+  - یک بار `[auto-login] Starting headless login...` (count=1)، TOTP و انتخاب Personal در chooser.
+  - اسکن: Business → `Plan … Business` و Personal (UUID `7dc061e0-…`) → `Plan … Plus`؛ هر دو
+    `[paid session saved]`؛ `Workspace scan complete in 18407 ms; paid workspace sessions: 2`.
+  - snapshotها: `workspaces/ae73f19f-….json` (`_account=ae73f19f-…`) و `workspaces/personal.json`
+    (`_account=7dc061e0-…`)؛ سشن منبع `_account=personal`.
+  - منبع در `+72.6s` `connected` شد؛ snapshot در `+82.5s` در پوشهٔ sibling Business نصب شد؛ سپس با
+    Start دستی Business، worker آن **بدون هیچ auto-login** در `+17.4s` `connected` شد
+    (`[startup] session ready — state=in`؛ `business new log auto-login starts: 0`). مجموع از شروع
+    منبع تا اتصال هر دو `110.0s` (قبلاً sibling یک لاگین کامل جدا در ~۸۸s اضافه داشت).
+  - وضعیت نهایی: `accounts=2`, `accounts_paid=2`, `accounts_plan_stale=0`, `running_workers=2`؛
+    Personal `plus/paid` و Business `business/paid`؛ هر دو `online + connected`, identity `verified`.
+- **تست‌ها:** `tests/test_workspaces.py` حالا ۱۲ تست دارد (از جمله snapshot فقط برای paid، prune
+  snapshotهای Free/stale، رد snapshot با کوکی اشتباه، ترمیم sibling متوقف بدون session، عدم
+  بازنویسی session worker در حال اجرا، پذیرش UUID/alias برای Personal، و upgrade حذف scan تکراری)؛
+  JS scan test یک `pages==1` و صرفاً دو snapshot پولی را assert می‌کند. کل suite محلی
+  **545 passed, 2 skipped**، coverage `86.84%`؛ CI لینوکس پس از push.
+
+### محدودیت‌ها
+- snapshot فقط در auto-login تازه (زمان اسکن) ساخته/به‌روزرسانی می‌شود؛ سشن ذخیره‌شدهٔ قدیمی تا لاگین
+  بعدی گسترش نمی‌یابد. اگر سشن یک sibling منقضی شود، همان sibling یک auto-login هدفمند کامل می‌زند
+  (سشن sibling دیگر دست‌نخورده می‌ماند). ورود دستی `/accounts/<id>/login` اسکن نمی‌کند.
+- در لحظهٔ ثبت، provider quota/cooldown هر دو حساب را تا `13:15Z` روی `accounts_cooldown=2` نگه داشته
+  است (`selftest` هشدار cooldown می‌دهد)؛ این موضوع مستقل از سشن/لاگین است.

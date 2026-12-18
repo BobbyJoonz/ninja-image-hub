@@ -58,24 +58,37 @@ The docs above are the current description. Older versioned documents were remov
 - Idle-reaped workers (`idle_stopped`) are NOT revived by the crash supervisor; they wait
   for queued work, the login page or a manual Start. Only real crashes of non-idle
   autostart workers are restarted.
-- Multi-workspace sync (`hub/workspaces.py`) writes the cloned credentials and account
-  folder BEFORE inserting the account row; a credential-store or insert failure skips that
-  workspace, removes any partial folder and never leaves an orphan row (a row that could
-  never auto-login and that a later scan would skip as "existing"). Failures are per
-  workspace, so one bad sibling never aborts the others; a recovered retry still adds it.
-- Multi-workspace accounts land on `auth.openai.com/workspace` after TOTP. Auto-login must
-  record every chooser entry to `auth/workspaces.json` and pick the account row's target
+- Multi-workspace sync (`hub/workspaces.py`) writes the cloned credentials, the paid
+  session snapshot (when available) and account folder BEFORE inserting the account row;
+  a credential-store/snapshot/insert failure skips that workspace, removes any partial
+  folder and never leaves an orphan row (a row that could never auto-login and that a
+  later scan would skip as "existing"). Failures are per workspace, so one bad sibling
+  never aborts the others; a recovered retry still adds it.
+- Multi-workspace accounts land on `auth.openai.com/workspace` after TOTP. One auto-login
+  records every chooser entry to `auth/workspaces.json` and picks the account row's target
   workspace (`CHATGPT_WORKSPACE`: ""/"personal" = personal/normal; a chooser UUID = that
   exact entry; a missing target fails `workspace_choice_required`, never guesses a
-  business/Free workspace). The `workspace-scan` step then probes each workspace's own
-  Settings plan by temporarily switching `_account` and restoring the selected workspace.
-  Hub (`hub/workspaces.py`) adds one account row per **PAID** workspace (only `PAID_PLANS`;
-  Free/unknown skipped) with cloned DPAPI-sealed auto-login credentials and its own
-  session/worker/port; a Free personal workspace is never used/added (its own row is
-  auto-removed while a paid Business sibling survives). Only paid workspaces dispatch;
-  images are generated in normal Chat, never the Work section (`ninja:workspace-choose` /
-  `ninja:workspace-scan`). `/auth/login` can boot as an empty shell; recover through the
-  home page's Log in modal (`ninja:login-modal-fallback`).
+  business/Free workspace). The `workspace-scan` step switches `_account` once per
+  workspace using its exact **chooser UUID** (never the `personal` alias while switching:
+  live 2026-12-18 that alias made the personal probe read Business and mis-set the source
+  plan), probes each workspace's own Settings plan, restores the selected workspace and
+  saves the Playwright storage state ONLY for Settings-confirmed PAID workspaces under
+  `auth/workspaces/<key>.json` (0600; key = `personal` or the workspace UUID; free/unknown/
+  stale snapshot files are deleted). The scan reuses one temporary page and polls for the
+  plan text instead of a fixed sleep. Hub (`hub/workspaces.py`) validates the snapshot
+  `_account` cookie (personal accepts its chooser UUID or `personal`; business its UUID),
+  prunes non-paid snapshots, and adds one account row per **PAID** workspace (only
+  `PAID_PLANS`; Free/unknown skipped) with cloned DPAPI-sealed auto-login credentials and
+  its own session/worker/port, installing the snapshot as the sibling's
+  `gateway/auth/session.json` before its row insert/start (no second full login). An
+  existing stopped sibling without `session.json` is repaired from the snapshot; a
+  running worker's session is never overwritten. Missing/invalid snapshots keep the
+  targeted auto-login fallback. A Free personal workspace is never used/added (its own
+  row is auto-removed while a paid Business sibling survives). Only paid workspaces
+  dispatch; images are generated in normal Chat, never the Work section
+  (`ninja:workspace-choose` / `ninja:workspace-scan` / `ninja:workspace-session-snapshot-v2`).
+  `/auth/login` can boot as an empty shell; recover through the home page's Log in modal
+  (`ninja:login-modal-fallback`).
 - Only a confirmed PAID plan may dispatch: Free/Guest accounts (including accounts that
   were previously Plus and are now Free) must never generate. A plan snapshot is trusted
   only from a signed-in probe (`signed_in`; a logged-out guest entitlement is never saved);
@@ -247,11 +260,15 @@ The docs above are the current description. Older versioned documents were remov
 - Plan policy and owner notifications live in `hub/plan_policy.py` and
   `hub/notices.py`; their UI is `frontend/modules/notices_ui.js` + `#ownerNotice`.
 - Multi-workspace scan/sync lives in `hub/workspaces.py` (parses `workspaces.json` with
-  `plans.parse_settings`; adds only paid workspace rows, idempotent per e-mail+workspace,
-  fail-open; called from `accounts.save_detected_plan` and before Free auto-removal).
-  Account rows carry `workspace_id`/`workspace_name`/`workspace_kind`; e-mail and
-  auto-login uniqueness is scoped per workspace (`accounts.workspace_key`: "" ≡ personal),
-  because workspace siblings share one login e-mail by design. Never log credentials.
+  `plans.parse_settings`; saves/validates/installs paid session snapshots, adds only paid
+  workspace rows and repairs an existing stopped sibling missing `session.json`;
+  idempotent per e-mail+workspace, fail-open; called from `accounts.save_detected_plan`
+  and before Free auto-removal). Paid snapshots live under
+  `gateway/auth/workspaces/<key>.json` (0700/0600; only Settings-confirmed paid workspaces;
+  Free/unknown/stale files removed). Account rows carry
+  `workspace_id`/`workspace_name`/`workspace_kind`; e-mail and auto-login uniqueness is
+  scoped per workspace (`accounts.workspace_key`: "" ≡ personal), because workspace
+  siblings share one login e-mail by design. Never log credentials or snapshot contents.
 - Credential-at-rest sealing lives in `hub/secure_store.py` (stdlib DPAPI envelope +
   pure encode/decode helpers; deterministic fake-seal tests in `tests/test_secure_store.py`,
   real DPAPI roundtrip tested on Windows). Never log credential values.
@@ -340,8 +357,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 543 passed, 2 skipped (local Windows)
-# Linux CI: 544 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 545 passed, 2 skipped (local Windows)
+# Linux CI: 546 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js

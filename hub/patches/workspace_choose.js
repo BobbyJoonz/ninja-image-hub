@@ -12,6 +12,8 @@
 // logging into the wrong (possibly Free) workspace. The workspace plan scan switches the
 // _account cookie per workspace, reads Settings, and restores the selected workspace so
 // the saved session stays bound to the account's target workspace. Idempotent; fail-open.
+// ninja:workspace-session-snapshot — one login saves the paid workspace sessions.
+// ninja:workspace-session-snapshot-v2 — each workspace probe uses its exact chooser UUID.
 async function ninjaChoosePersonalWorkspace(page) {
   const PERSONAL = /(?:^|[\s(])personal(?:\s+account)?\b|tài khoản (?:cá nhân|riêng)|حساب شخصی|حساب شخصي|cuenta personal|compte personnel|persönliches konto|личный|личный аккаунт|compte personnel|hesap|个人账户|个人帐号|個人アカウント|개인 계정|บัญชีส่วนตัว|akun pribadi/i;
   const BUSINESS = /workspace|không gian làm việc|business|team|organization|organisation|enterprise|company|công ty|doanh nghiệp|فضای کاری|سازمان|تیم|شرکت|espace de travail|arbeitsbereich|espacio de trabajo|unternehmen|предприят|рабоч|компан|организац|公司|团队|企業|組織|회사|팀|องค์กร|บริษัท|şirket|kurumsal/i;
@@ -186,6 +188,14 @@ async function ninjaChoosePersonalWorkspace(page) {
 // chooser sets) is temporary; the selected workspace's cookie is restored before the
 // session is saved. Runs right after chat-ready, before saveSession, when no job can be
 // dispatched yet. Raw Settings text is stored for Hub-side parsing (plans.parse_settings).
+//
+// ninja:workspace-session-snapshot — only a Settings-confirmed PAID workspace gets its
+// Playwright storage state saved under auth/workspaces/<key>.json (0600): one login thus
+// creates the session for every paid workspace (each via its chooser UUID), so Hub can
+// start a sibling worker straight from the saved
+// session without a second full login. Free/unknown workspaces never keep a session and
+// stale snapshot files for them are removed. Fail-open: a missing/failed snapshot keeps
+// the old targeted auto-login fallback.
 async function ninjaScanWorkspacePlans(page) {
   let fs;
   let path;
@@ -214,6 +224,19 @@ async function ninjaScanWorkspacePlans(page) {
     context = null;
   }
   if (!context) return false;
+  const authDir = path.dirname(file);
+  const snapDir = path.join(authDir, "workspaces");
+  const PAID = new Set(["enterprise", "business", "team", "pro", "plus"]);
+  const PLAN_RE = /\bPlan\b[\s\S]{0,160}?\b(Enterprise|Business|Team|Pro|Plus|Free|Guest)\b/i;
+  const planWord = (text) => {
+    const m = String(text || "").match(PLAN_RE);
+    return m ? m[1].toLowerCase() : "";
+  };
+  const safeKey = (value) =>
+    String(value || "").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80) || "workspace";
+  try {
+    fs.mkdirSync(snapDir, { recursive: true, mode: 0o700 });
+  } catch (e) {}
   let original = null;
   try {
     const cookies = await context.cookies("https://chatgpt.com");
@@ -222,78 +245,152 @@ async function ninjaScanWorkspacePlans(page) {
     original = null;
   }
   const plans = [];
-  for (const entry of entries) {
-    if (!entry || !entry.id) continue;
-    let temp = null;
+  const paidKeys = new Set();
+  let temp = null;
+  const startedAt = Date.now();
+  try {
     try {
-      await context.addCookies([{ name: "_account", value: String(entry.id), url: "https://chatgpt.com" }]);
       temp = await context.newPage();
-      await temp.goto("https://chatgpt.com/settings/account", {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await temp.waitForTimeout(4500);
-      const payload = await temp.evaluate(() => {
-        const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
-        const match = document.cookie.match(/(?:^|;\s*)_account=([^;]+)/);
-        return {
-          workspaceId: match ? decodeURIComponent(match[1]) : null,
-          url: location.href,
-          title: document.title,
-          text: document.body ? clean(document.body.innerText).slice(0, 6000) : "",
-        };
-      });
-      plans.push(Object.assign({ id: entry.id, name: entry.name, kind: entry.kind }, payload));
-      console.log(
-        "[auto-login] Workspace plan probed:",
-        entry.kind,
-        String(entry.name || "").slice(0, 50),
-        "->",
-        (payload.text.match(/Plan[\s\S]{0,140}/) || [""])[0].replace(/\s+/g, " ").slice(0, 90)
-      );
     } catch (e) {
-      plans.push({
-        id: entry.id,
-        name: entry.name,
-        kind: entry.kind,
-        error: String((e && e.message) || e).slice(0, 160),
-      });
-    } finally {
-      if (temp && !temp.isClosed()) {
+      temp = null;
+    }
+    for (const entry of entries) {
+      if (!entry || !entry.id) continue;
+      const personal = entry.kind === "personal";
+      const key = personal ? "personal" : safeKey(entry.id);
+      const cookieValue = String(entry.id);
+      const snapFile = path.join(snapDir, key + ".json");
+      try {
+        await context.addCookies([{ name: "_account", value: cookieValue, url: "https://chatgpt.com" }]);
+        if (!temp || (temp.isClosed && temp.isClosed())) temp = await context.newPage();
+        await temp.goto("https://chatgpt.com/settings/account", {
+          waitUntil: "domcontentloaded",
+          timeout: 45000,
+        });
+        let payload = {
+          workspaceId: null,
+          url: "https://chatgpt.com/settings/account",
+          title: "",
+          text: "",
+        };
+        const deadline = Date.now() + 15000;
+        while (true) {
+          try {
+            payload = await temp.evaluate(() => {
+              const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
+              const match = document.cookie.match(/(?:^|;\s*)_account=([^;]+)/);
+              return {
+                workspaceId: match ? decodeURIComponent(match[1]) : null,
+                url: location.href,
+                title: document.title,
+                text: document.body ? clean(document.body.innerText).slice(0, 6000) : "",
+              };
+            });
+          } catch (e) {}
+          if (planWord(payload.text) || Date.now() >= deadline) break;
+          await temp.waitForTimeout(250);
+        }
+        const word = planWord(payload.text);
+        const paid = PAID.has(word);
+        if (paid) {
+          await context.storageState({ path: snapFile });
+          try {
+            fs.chmodSync(snapFile, 0o600);
+          } catch (e) {}
+          paidKeys.add(key);
+        } else {
+          try {
+            fs.rmSync(snapFile, { force: true });
+          } catch (e) {}
+        }
+        plans.push(
+          Object.assign(
+            {
+              id: entry.id,
+              name: entry.name,
+              kind: entry.kind,
+              paid,
+              session_saved: paid,
+              session_key: key,
+            },
+            payload
+          )
+        );
+        console.log(
+          "[auto-login] Workspace plan probed:",
+          entry.kind,
+          String(entry.name || "").slice(0, 50),
+          "->",
+          (payload.text.match(/Plan[\s\S]{0,140}/) || [""])[0].replace(/\s+/g, " ").slice(0, 90),
+          paid ? "[paid session saved]" : "[not saved: free/unknown]"
+        );
+      } catch (e) {
         try {
-          await temp.close();
-        } catch (e) {}
+          fs.rmSync(snapFile, { force: true });
+        } catch (err) {}
+        plans.push({
+          id: entry.id,
+          name: entry.name,
+          kind: entry.kind,
+          error: String((e && e.message) || e).slice(0, 160),
+        });
       }
     }
-  }
-  try {
-    if (original) {
-      const restored = {
-        name: "_account",
-        value: original.value,
-        domain: original.domain,
-        path: original.path,
-        httpOnly: !!original.httpOnly,
-        secure: !!original.secure,
-        sameSite: original.sameSite || "Lax",
-      };
-      if (original.expires && original.expires > 0) restored.expires = original.expires;
-      await context.addCookies([restored]);
-    } else if (typeof context.clearCookies === "function") {
-      await context.clearCookies({ name: "_account" });
+  } finally {
+    if (temp && !(temp.isClosed && temp.isClosed())) {
+      try {
+        await temp.close();
+      } catch (e) {}
     }
-  } catch (e) {
-    console.log(
-      "[auto-login] workspace _account cookie restore failed:",
-      String((e && e.message) || e).slice(0, 120)
-    );
+    try {
+      if (original) {
+        const restored = {
+          name: "_account",
+          value: original.value,
+          domain: original.domain,
+          path: original.path,
+          httpOnly: !!original.httpOnly,
+          secure: !!original.secure,
+          sameSite: original.sameSite || "Lax",
+        };
+        if (original.expires && original.expires > 0) restored.expires = original.expires;
+        await context.addCookies([restored]);
+      } else if (typeof context.clearCookies === "function") {
+        await context.clearCookies({ name: "_account" });
+      }
+    } catch (e) {
+      console.log(
+        "[auto-login] workspace _account cookie restore failed:",
+        String((e && e.message) || e).slice(0, 120)
+      );
+    }
+    // Keep only paid workspace session snapshots; free/unknown/stale ones are removed.
+    try {
+      for (const name of fs.readdirSync(snapDir)) {
+        if (!name.endsWith(".json")) continue;
+        if (!paidKeys.has(name.slice(0, -5))) {
+          try {
+            fs.rmSync(path.join(snapDir, name), { force: true });
+          } catch (e) {}
+        }
+      }
+    } catch (e) {}
   }
   try {
     data.plans = plans;
     data.scanned_at = new Date().toISOString();
     fs.writeFileSync(file, JSON.stringify(data, null, 2));
   } catch (e) {
-    console.log("[auto-login] workspaces.json plan write failed:", String((e && e.message) || e).slice(0, 120));
+    console.log(
+      "[auto-login] workspaces.json plan write failed:",
+      String((e && e.message) || e).slice(0, 120)
+    );
   }
+  console.log(
+    "[auto-login] Workspace scan complete in",
+    Date.now() - startedAt,
+    "ms; paid workspace sessions:",
+    paidKeys.size
+  );
   return true;
 }
