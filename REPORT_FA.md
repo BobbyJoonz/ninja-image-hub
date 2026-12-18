@@ -820,7 +820,7 @@ execution/worker_process/accounts، و اطمینان از سبز بودن او�
   `effective_hours=4.68` (~۴۷٫۵٪ پوشش)؛ پایان `23:15:40Z`.
 - `516 passed, 2 skipped` (ویندوز؛ CI لینوکس `517 passed, 1 skipped`)، coverage **87.04٪** (گیت ۸۳٪)؛
   Node ۲۷/۲۷؛ ruff/mypy پاک؛ seal تازه؛ نسخه `0.21.4`؛ commit/push.
-- CI: `__CI_LINE__`
+- CI: **CI روی `992c560`: سبز** — هر سه job (`static`، `full-suite` با لینوکس **517 passed, 1 skipped** و coverage **86.39٪**، `browser`) موفق (run `50263601075`).
 - بازنمره‌دهی: **۸٫۱/۱۰** (قابلیت اطمینان/سیاست پلن اندکی بهتر: مسیر stale audit زنده تأیید شد و
   باگ cache نشست رفع شد؛ اما سقف مصرف تصویر provider اکنون ارسال Job زنده را موقتاً مسدود کرده،
   soak ۲۴h کامل نشده و تک‌اکانت/RAM میزبان باقی است).

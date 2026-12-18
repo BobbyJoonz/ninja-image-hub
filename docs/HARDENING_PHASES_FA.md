@@ -452,4 +452,4 @@ anchor) و نبود پلن paid در seed مرورگر قرمز بود؛ هر د
   سهمیه Job زندهٔ جدید ارسال نشود. (soak ۳ probe خود را قبلاً با موفقیت تمام کرده است.)
 - **soak تا 09:07Z:** ۵۸ چرخه، ۰ unreachable، ۲ login_issue گذرا (warm-up restart)، ۱ gap خواب
   میزبان ۳۱۰٫۴m، effective ۴٫۶۸h (۴۷٫۵٪). **هنوز در حال اجرا** تا `23:15:40Z`.
-- CI: `__CI_LINE__`
+- CI: **CI روی `992c560`: سبز** — هر سه job (`static`، `full-suite` با لینوکس **517 passed, 1 skipped** و coverage **86.39٪**، `browser`) موفق (run `50263601075`).
