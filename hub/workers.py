@@ -1,3 +1,4 @@
+from . import admission
 import re
 import httpx
 from . import plans
@@ -89,6 +90,9 @@ def safe_account(ctx, acc):
     } | ctx.account_status(acc)
     account["plan"] = plans.summary(acc)
     account["plan_status"] = plans.account_plan_status(acc)
+    account["plan_gate"] = admission.plan_gate(ctx, acc)
+    account["free_image_limit"] = admission.free_limit(ctx, acc) if account["plan_status"] == "free" else 0
+    account["cooldown_state"] = admission.cooldown(acc.get("cooldown_until"))
     account["plan_stale"] = plans.account_plan_stale(acc)
     # A corrupt/hand-edited file does not configure auto-login (read_auto_login would
     # return None and the worker would start without credentials), so the card must not

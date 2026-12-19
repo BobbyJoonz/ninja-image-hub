@@ -35,12 +35,7 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
         if ctx.process_state(acc) != "running" or not ctx.upstream_probe(acc):
             # Nothing was submitted upstream, so returning the job to the queue is safe.
             # Hard-failing here silently dropped a job the provider never saw.
-            with ctx.engine.begin() as conn:
-                conn.execute(
-                    update(ctx.jobs)
-                    .where(ctx.jobs.c.id == job_id, ctx.jobs.c.status == "running")
-                    .values(status="queued", started_at=None)
-                )
+            _requeue_job(ctx, job_id)
             return
         if quality_preference == "best":
             prompt += "\n\nProduction guidance: preserve requested details faithfully; aim for clean edges, intentional composition, readable text when requested, and a polished final result. Do not add unrelated objects."
@@ -61,7 +56,11 @@ def execute_job(ctx, job_id, acc, prompt, aspect, quality_preference, n=1):
         progressive = bool(job_row and job_row[3] and n>1)
         # Quality requested either per job (quality_rounds) or by the global gate. A skip
         # (no conversation handle / independent multi-image turn) is recorded explicitly.
-        quality_requested = quality_rounds > 0 or int(ctx.setting("quality_gate") or 0) > 0
+        # A Free grant permits a single image. A global refinement policy must
+        # never silently submit a second generation against that reservation.
+        from . import plans
+        quality_requested = (plans.account_plan_status(acc) != "free" and
+                             (quality_rounds > 0 or int(ctx.setting("quality_gate") or 0) > 0))
         overlay_texts = typography.extract_literals(prompt) if overlay_enabled else []
         files = None
         if upload_id:
@@ -472,11 +471,18 @@ def _requeue_job(ctx, job_id):
     ``finished_at``, no error, no provider cooldown.
     """
     with ctx.engine.begin() as conn:
-        conn.execute(
+        changed = conn.execute(
             update(ctx.jobs)
-            .where(ctx.jobs.c.id == job_id)
+            .where(ctx.jobs.c.id == job_id, ctx.jobs.c.status == "running")
             .values(status="queued", started_at=None, finished_at=None, error=None)
-        )
+        ).rowcount
+        if changed:
+            conn.execute(ctx.free_usage.delete().where(ctx.free_usage.c.job_id == job_id))
+    if changed:
+        with ctx.queue_guard:
+            if not hasattr(ctx, "pre_send_until"):
+                ctx.pre_send_until = {}
+            ctx.pre_send_until[job_id] = time.monotonic() + 5
 
 
 def _cooldown(ctx, account, headers):

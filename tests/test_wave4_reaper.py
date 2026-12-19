@@ -293,6 +293,7 @@ def test_scheduler_loop_calls_stale_reaper_between_reap_and_health(monkeypatch):
         scheduler, "_enforce_plan_policy", lambda c: order.append("plan_policy")
     )
 
+    monkeypatch.setattr(scheduler.admission, "budget", lambda c, **kwargs: {})
     scheduler.scheduler_loop(ctx)
 
     assert order == [

@@ -285,8 +285,8 @@ def test_wake_after_stop_reprobes_plan_and_identity(monkeypatch, tmp_path):
         assert refreshed == []
 
 
-def test_stale_free_account_removed_after_fresh_probe(monkeypatch, tmp_path):
-    """A stale Free reading is audited; once the fresh probe confirms Free it is removed."""
+def test_stale_free_account_preserved_after_fresh_probe(monkeypatch, tmp_path):
+    """A stale Free reading is audited; once the fresh probe confirms Free it is preserved."""
     module, ctx = _hub(monkeypatch, tmp_path)
     client = TestClient(module.app)
     if True:
@@ -303,5 +303,5 @@ def test_stale_free_account_removed_after_fresh_probe(monkeypatch, tmp_path):
         from hub import plan_policy
 
         ctx.plan_policy_at = 0.0
-        assert plan_policy.enforce_plan_policy(ctx) == 1
-        assert aid not in [a["id"] for a in client.get("/api/accounts", headers=h).json()]
+        assert plan_policy.enforce_plan_policy(ctx) == 0
+        assert aid in [a["id"] for a in client.get("/api/accounts", headers=h).json()]

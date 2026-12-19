@@ -262,10 +262,10 @@ def test_sync_adds_paid_business_when_personal_is_free_removed(monkeypatch, tmp_
 
     ctx.plan_policy_at = 0.0
     removed = plan_policy.enforce_plan_policy(ctx)
-    assert removed >= 1
+    assert removed == 0
     rows = _accounts(client, h)
-    assert [r["id"] for r in rows] == created
-    assert rows[0]["workspace_id"] == BUSINESS_ID
+    assert {r["id"] for r in rows} == {src, *created}
+    assert next(r for r in rows if r["id"] in created)["workspace_id"] == BUSINESS_ID
 
 
 def test_sync_leaves_no_orphan_row_when_credential_store_fails(monkeypatch, tmp_path):

@@ -183,10 +183,12 @@ def test_queue_reason_chain_precedence_and_messages(hub, monkeypatch):
         "queue_message"
     ].lower()
 
-    # A corrupt/naive cooldown string must not crash: an unparseable value simply
-    # does not count as a future cooldown.
+    # A broken timestamp blocks this account even while stopped. Show the real
+    # reason automatic wake cannot proceed instead of suggesting a restart.
     _update_account(ctx, account, identity_state="unknown", cooldown_until="not-a-date")
     monkeypatch.setattr(ctx, "process_state", lambda acc: "stopped")
+    assert reason()["queue_reason"] == "invalid_cooldown"
+    _update_account(ctx, account, cooldown_until=None)
     assert reason()["queue_reason"] == "worker_stopped"
 
     monkeypatch.setattr(ctx, "process_state", lambda acc: "running")

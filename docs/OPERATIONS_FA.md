@@ -239,14 +239,13 @@ python scripts/watch.py --once --panel http://127.0.0.1:8081   --webhook https:/
   (`queue_reason: plan_stale`، `accounts_plan_stale` در health، `plan_stale` در API اکانت). یک snapshot
   Free کهنه هرگز باعث حذف نمی‌شود.
 - **بیدارکردن برای re-verify (v0.21.2):** snapshot کهنه فقط dispatch را می‌بندد؛ برای جلوگیری از
-  deadlock، کار صف‌شده اکانتِ stale را بیدار می‌کند (`_wake_for_queue`؛ اکانت‌های fresh Free یا
+  deadlock، کار صف‌شده اکانتِ stale را بیدار می‌کند (`_wake_for_queue`؛ اکانت‌های Free بدون مجوز یا
   هرگز-تأییدنشده بیدار نمی‌شوند) و `_audit_stale_plans` در هر tick حساب‌های stopped با snapshot کهنه
   را حداکثر یک‌بار در `PLAN_AUDIT_RETRY_SECONDS` (۶ ساعت) بیدار می‌کند. Stop اپراتور
   (`suppressed_workers`) هرگز خودکار بیدار نمی‌شود. تا رسیدن خوانش تازهٔ signed-in، dispatch بسته
-  می‌ماند؛ بنابراین اکانت idle کهنه نه Job صف‌شده را قفل می‌کند و نه از حذف خودکار پس از Free شدن
-  فرار می‌کند. پس از اتصال worker، `_apply_session_states` probe پلن را زمان‌بندی می‌کند؛ اگر probe
+  می‌ماند. پس از اتصال، worker پلن را بررسی می‌کند. اگر خواندن پلن
   شکست بخورد snapshot کهنه می‌ماند و audit ۶ ساعت بعد دوباره تلاش می‌کند.
-- حذف خودکار Free فقط با **تأیید صفحهٔ Settings** (`settings_confirmed`) + تازه + signed-in انجام می‌شود.
+- احراز Free برای مجوز روزانه به تأیید Settings و ورود تازه نیاز دارد.
   entitlement شخصی ممکن است برای عضو workspace-Plus مقدار `guest/Free` بدهد؛ چنین خوانشی فقط
   dispatch را می‌بندد و **هرگز** حساب را حذف نمی‌کند. اگر Settings خوانده نشود، `plan_snapshot` مقدار
   قبلی را دست‌نخورده می‌گذارد (`None`).
@@ -304,24 +303,19 @@ python scripts/audit_integrity.py --strict   # warnings هم خروجی ۱
   برای ارتقای آگاهانه پس از سبز شدن patch tests؛ `npm`/`npx` روی ویندوز با `which` resolve می‌شوند.
   `doctor` باید gateway revision را PASS نشان دهد.
 
-## سیاست پلن: فقط اکانت غیرفری (v0.19.0)
+## مدیریت حساب و ظرفیت در ۰٫۲۴
 
-- **قانون:** هیچ Jobی روی اکانت Free/Guest (از جمله اکانتی که قبلاً Plus بوده و الان Free شده) اجرا نمی‌شود.
-  dispatch فقط وقتی انجام می‌شود که پلن **paid** از یک خوانش signed-in تأیید شده باشد؛ در غیر این صورت Job در
-  صف می‌ماند با دلیل `plan_free` یا `plan_unverified`.
-- **تشخیص پلن:** `/login/plan` (entitlement) + صفحهٔ Settings → Account. پلن workspace فعلی در Settings
-  نمایش داده می‌شود؛ ممکن است entitlement شخصی guest بدهد در حالی که Settings برای workspace فعلی Plus نشان دهد
-  — `plans.merge` قوی‌ترین پلن را نگه می‌دارد. خوانش logged-out هرگز ذخیره نمی‌شود (`signed_in`).
-- **حذف خودکار فری‌ها:** sweep هر ~۱۵ ثانیه (`hub/plan_policy.py`) اکانت Free **تأییدشده** (signed_in یا
-  session_expires) را حذف می‌کند: Jobهای queued آن `canceled` می‌شوند (هیچ‌چیز upstream نرفته)، worker متوقف،
-  `auto-login.json` و پوشهٔ worker پاک و ردیف اکانت حذف می‌شود. **Jobهای قبلی و تصاویر گالری حفظ می‌شوند** و در
-  ستون Account جدول Jobs «Deleted account» نمایش داده می‌شود. اگر Jobی در حال اجرا باشد، حذف تا پایان آن
-  به تعویق می‌افتد. حذف دستی «Delete forever» مثل قبل تاریخچهٔ آن اکانت را هم پاک می‌کند.
-- **اعلان مالک:** در جدول `owner_notices` و API ادمین: `GET /api/notices`، `POST /api/notices/{id}/ack`،
-  `POST /api/notices/ack-all`. بنر قرمز `#ownerNotice` بالای همهٔ ویوها نمایش داده می‌شود. حذف خودکار
-  notice `free_accounts_removed` و نبودِ هیچ اکانت paid notice `no_paid_accounts` («هیچ اکانت قابل‌استفاده‌ای
-  نداریم …») می‌سازد؛ با تأیید paid بعدی، `no_paid_accounts` خودکار بسته می‌شود. شمارنده‌ها در `/api/health`:
-  `accounts_paid`، `no_paid_accounts`، `notices_unread`.
+برای ثبت مستقیم منابع روی میزبان، `python scripts/fleet_report.py --data /path/to/data --lookback-hours 0 --minutes 120 --interval 30` را اجرا کنید. بدون minutes فقط یک نمونهٔ حافظه و آمار ۲۴ ساعت قبلی برمی‌گردد. برای هزینهٔ هر تصویر ثبت‌شده، هزینهٔ کل همان بازه را با `--period-cost` بدهید. زمان صف و تکمیل از SQLite خوانده می‌شود و وضعیت دانلود مقصد جداست.
+
+- تغییر پلن هیچ ردیف، پوشه، سشن یا درخواست صف‌شده‌ای را پاک نمی‌کند. هشدار نبود پلن پولی جداست. مجوز خودکار برای مهمان وجود ندارد. حساب پولی همچنان به بررسی تازهٔ پلن نیاز دارد.
+- برای نصب عادی SQLite، مالک ابتدا امکان واقعی ساخت تصویر در همان فضای کاری Free را بررسی می‌کند. سپس با کاربر سرویس، مثلاً `python scripts/hub_audit.py --data /path/to/data --account UUID --attest-free-images 2` را اجرا می‌کند. عدد ۰ مجوز همان هویت را لغو می‌کند. بودجه از ۱ تا ۲۰ برای همان روز UTC است و سقف اعلامی سرویس بیرونی محسوب نمی‌شود. مجوز را نمی‌توان به حساب یا فضای کاری دیگری منتقل کرد. تکرار فرمان مصرف را صفر نمی‌کند.
+- مجوز Free به ورود و تأیید تازهٔ Settings و هویت وابسته است. هر بار یک تصویر، هم‌زمانی یک، بدون بازسازی خودکار. قبل از ارسال، سهم در همان تراکنش رزرو می‌شود. در امتناع محلیِ قطعی سهم آزاد می‌شود. خروجی نامعلوم سهم را نگه می‌دارد. مسیر خصوصی NPN و حالت NINJA_HUB_LOW_RESOURCE=1 همچنان فقط پولی‌اند.
+- صف علت انتظار را در queue_reason، وضعیت دورهٔ محدودیت را در cooldown_state و سیاست پلن را در plan_gate نشان می‌دهد. زمان محدودیت خراب فقط همان حساب را متوقف می‌کند. حساب متوقف‌شده به‌دست اپراتور خودکار فعال نمی‌شود.
+- health شامل effective_slots، resource_reason، browser_waiting، accounts_invalid_cooldown و gallery_full است. ظرفیت با رم در دسترس، فضای آزاد swap و سقف‌های تنظیم‌شده تعیین می‌شود. در فشار شدید کار تازه نمی‌گیرد و بعد از دو نمونهٔ سالم باز می‌شود. صف‌های فعال قطع نمی‌شوند. اگر تعداد حساب‌های autostart بیشتر از ظرفیت باشد، مرورگرها با تقاضا بیدار می‌شوند. در صف انتظار مرورگر، زمان خروج مرورگر بی‌کار حداکثر ۳۰ ثانیه است. استقرار خصوصی مهلت راه‌اندازی اختصاصی خود را حفظ می‌کند.
+- HUB_GALLERY_LIMIT_MB سقف نرم اختیاری حجم فایل‌های ثبت‌شده است. صفر یعنی خاموش. هر ۱۵ ثانیه جمع می‌شود و کارهای در حال اجرا می‌توانند اندکی از سقف عبور کنند. فایل اصلی خودکار پاک نمی‌شود. کنترل فضای آزاد دیسک مستقل می‌ماند. scripts/watch.py برای این سقف، زمان محدودیت خراب و توقف حافظه همراه صف هشدار می‌دهد.
+- `python scripts/hub_audit.py --data /path/to/data` روی SQLite فقط‌خواندنی، بدون بالا آوردن برنامه، برای درخواست‌های مبهم یا ناقص شناسه و تطبیق SHA256 فایل را نشان می‌دهد. برای حل نهایی شواهد را با گفت‌وگوی مبدأ تطبیق دهید و از مسیر resolve استفاده کنید. اجرای مجدد خودکار وجود ندارد.
+- آزمون محلی با FLEET_DEPTH=20 و HUB_IO_BATCHES=25 و دستور `python -m pytest -q -s tests/test_fleet.py tests/test_fleet_io.py` صف، رزرو، قطع پاسخ و تطبیق فایل را بدون مصرف سهمیهٔ واقعی می‌سنجد. برای پایش طولانی از `python scripts/soak.py --hours 4 --interval 60` بدون submit استفاده کنید. ابزار capacity_report.py زمان صف و تحویل را جدا گزارش می‌کند. هزینهٔ ارائه‌دهنده از روی تعداد حساب تخمین زده نمی‌شود.
+
 - **ورک‌اسپیس:** auto-login در صفحهٔ «Choose a workspace» گزینهٔ Personal/عادی را انتخاب می‌کند (نه Business)؛
   در نبود گزینهٔ شخصی، blocker `workspace_choice_required` با راهنمای فارسی در پنل دیده می‌شود. اکانت جدید را
   بدون `project_url` اضافه کنید تا تصاویر در **چت عادی** ساخته شوند نه Work/پروژه.

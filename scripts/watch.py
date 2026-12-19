@@ -146,6 +146,13 @@ def evaluate(health, queue=None, options=None, *, system_drive_free_mb=None,
                 }
             )
     age_limit = float(options.get("queued_age_min", 0) or 0)
+    for key, message in (
+        ("accounts_invalid_cooldown", "Malformed account cooldown. Check timestamps."),
+        ("gallery_full", "Gallery budget reached. Review originals before resuming."),
+        ("resource_reason", "Memory admission paused. Running jobs are preserved."),
+    ):
+        if health.get(key) and (key != "resource_reason" or queued):
+            alerts.append({"key": key, "text": message})
     if queue and age_limit:
         oldest = queue.get("oldest_queued_age_min")
         if oldest is not None and oldest > age_limit:

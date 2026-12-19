@@ -5,7 +5,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from sqlalchemy import select, update, func
 
-from . import plan_policy, plans
+from . import plan_policy, plans, admission
 
 
 class ProviderLimit(Exception):
@@ -295,6 +295,9 @@ def _supervise_workers(ctx):
         ]
     now = time.monotonic()
     restarted = 0
+    with ctx.proc_guard:
+        running = {aid for aid, proc in ctx.processes.items() if proc.poll() is None}
+    starts = admission.room(ctx, running)
     for acc in rows:
         aid = acc["id"]
         if acc["archived_at"] or aid in ctx.suppressed_workers:
@@ -323,10 +326,13 @@ def _supervise_workers(ctx):
                     file=sys.stderr,
                 )
             continue
+        if restarted >= starts or admission.cooldown(acc.get("cooldown_until")):
+            continue
         delay = RESTART_BACKOFF_SEC[min(attempts, len(RESTART_BACKOFF_SEC) - 1)]
         ctx.worker_restart_state[aid] = {"attempts": attempts + 1, "next": now + delay}
         ctx.start_worker_async(acc)
         restarted += 1
+    ctx.supervisor_starts = restarted
     return restarted
 
 
@@ -346,6 +352,8 @@ def _wake_for_queue(ctx):
             ).all()
         )
         if not pending:
+            ctx.browser_waiting = []
+            ctx.browser_starts = 0
             return 0
         accounts = {
             r["id"]: dict(r) for r in conn.execute(select(ctx.accounts)).mappings()
@@ -353,18 +361,22 @@ def _wake_for_queue(ctx):
     with ctx.proc_guard:
         alive = {aid for aid, proc in ctx.processes.items() if proc.poll() is None}
     woke = 0
-    for aid in pending:
+    slots = admission.room(ctx, alive) - getattr(ctx, "supervisor_starts", 0)
+    ids = sorted(pending)
+    last = getattr(ctx, "last_woken", None)
+    if last in ids:
+        at = ids.index(last) + 1
+        ids = ids[at:] + ids[:at]
+    waiting = []
+    for aid in ids:
         if aid in alive:
             continue
         acc = accounts.get(aid)
         if not acc or acc["archived_at"] or not acc.get("dispatch_enabled", 1):
             continue
-        if plans.account_plan_status(acc) != "paid" and not plans.account_plan_stale(acc):
-            # Only a confirmed paid account may dispatch; never spend a browser start on
-            # fresh queued work for a confirmed-Free or never-verified account the plan
-            # gate would refuse. A STALE snapshot is different: wake it so the signed-in
-            # probe can refresh (paid) or confirm Free for auto-removal — otherwise a
-            # stale idle account could never be re-verified from queued work.
+        if admission.cooldown(acc.get("cooldown_until")):
+            continue
+        if admission.plan_gate(ctx, acc) not in (None, "plan_stale"):
             continue
         if acc.get("identity_state") in IDENTITY_BLOCKED_STATES:
             # A mismatch/workspace change blocks dispatch like dispatch_enabled=0:
@@ -372,14 +384,19 @@ def _wake_for_queue(ctx):
             continue
         if aid in ctx.suppressed_workers and aid not in ctx.idle_stopped:
             continue
-        if ctx.wake_worker_async(acc):
+        if woke >= slots:
+            waiting.append(aid)
+        elif ctx.wake_worker_async(acc):
+            ctx.last_woken = aid
             woke += 1
+    ctx.browser_waiting = waiting
+    ctx.browser_starts = woke
     return woke
 
 
 # A stopped worker whose plan snapshot aged past PLAN_MAX_AGE_SECONDS is woken to run the
 # signed-in plan probe (so a stale paid account can refresh and a downgraded Free account
-# can be auto-removed). One audit attempt per account per this window; a failed probe keeps
+# can be recognized). One audit attempt per account per this window; a failed probe keeps
 # the snapshot stale and blocks dispatch until the next attempt (or a queued job wake).
 PLAN_AUDIT_RETRY_SECONDS = 6 * 3600
 
@@ -403,8 +420,14 @@ def _audit_stale_plans(ctx):
     with ctx.proc_guard:
         alive = {aid for aid, proc in ctx.processes.items() if proc.poll() is None}
     woke = 0
+    slots = (admission.room(ctx, alive) - getattr(ctx, "browser_starts", 0)
+             - getattr(ctx, "supervisor_starts", 0))
     for acc in rows:
+        if woke >= slots:
+            break
         aid = acc["id"]
+        if admission.cooldown(acc.get("cooldown_until")) or not acc.get("dispatch_enabled", 1):
+            continue
         if acc["archived_at"] or not plans.account_plan_stale(acc):
             continue
         if aid in alive or aid in ctx.suppressed_workers:
@@ -442,7 +465,9 @@ def _reap_idle_workers(ctx):
         if queued.get(aid):
             continue
         last = ctx.account_activity.get(aid, now)
-        if now - last < timeout:
+        # A drained browser yields earlier when another account needs its slot.
+        grace = min(timeout, 30) if getattr(ctx, "browser_waiting", ()) else timeout
+        if now - last < grace:
             continue
         ctx.stop_worker(aid)
         # A reaped worker is not an operator stop: convert the suppression into an idle
@@ -555,7 +580,10 @@ def _reap_stale_running(ctx):
 
 def _dispatch_available(ctx):
     with ctx.queue_guard:
-        free = ctx.setting("global_max_inflight") - len(ctx.active_jobs)
+        state = admission.budget(ctx)
+        if state["gallery_full"]:
+            return 0
+        free = state["slots"] - len(ctx.active_jobs)
         if ctx.setting("dispatch_paused"):
             return 0
         if getattr(ctx, "disk_low", False):
@@ -582,16 +610,11 @@ def _dispatch_available(ctx):
             remaining = parallel - ctx.active_per_account[aid]
             if remaining <= 0:
                 continue
-            cooldown = acc.get("cooldown_until")
-            if cooldown:
-                try:
-                    if datetime.fromisoformat(cooldown) > datetime.now(timezone.utc):
-                        continue
-                except ValueError:
-                    continue
-            if plans.account_plan_status(acc) != "paid":
-                # Never generate on a Free/Guest account (or one whose plan is not yet
-                # verified as paid). The auto-purge sweep removes confirmed-Free accounts.
+            if admission.cooldown(acc.get("cooldown_until")) or admission.plan_gate(ctx, acc):
+                continue
+            if plans.account_plan_status(acc) == "free":
+                remaining = min(remaining, 1 - ctx.active_per_account[aid])
+            if remaining <= 0:
                 continue
             if not acc.get("dispatch_enabled", 1):
                 continue
@@ -613,13 +636,28 @@ def _dispatch_available(ctx):
                     continue
                 row = by_acc[aid].popleft()
                 jid = row["id"]
+                if getattr(ctx, "pre_send_until", {}).get(jid, 0) > time.monotonic():
+                    continue
+                getattr(ctx, "pre_send_until", {}).pop(jid, None)
                 acc = accs[aid]
                 with ctx.engine.begin() as conn:
+                    current = conn.execute(select(ctx.accounts).where(ctx.accounts.c.id == aid)).mappings().first()
+                    if not current:
+                        continue
+                    acc = dict(current)
+                    if (acc.get("archived_at") or not acc.get("dispatch_enabled", 1)
+                            or acc.get("identity_state") in IDENTITY_BLOCKED_STATES
+                            or admission.cooldown(acc.get("cooldown_until"))
+                            or admission.plan_gate(ctx, acc, row, conn)):
+                        continue
                     changed = conn.execute(
                         update(ctx.jobs)
                         .where(ctx.jobs.c.id == jid, ctx.jobs.c.status == "queued")
                         .values(status="running", started_at=ctx.now())
                     ).rowcount
+                    if changed and plans.account_plan_status(acc) == "free":
+                        conn.execute(ctx.free_usage.insert().values(
+                            account_id=aid, job_id=jid, day=ctx.now()[:10]))
                 if not changed:
                     continue
                 ctx.active_jobs.add(jid)
@@ -649,6 +687,7 @@ def _dispatch_available(ctx):
                             .where(ctx.jobs.c.id == jid)
                             .values(status="queued", started_at=None)
                         )
+                        conn.execute(ctx.free_usage.delete().where(ctx.free_usage.c.job_id == jid))
                     raise
             if not progressed:
                 break
@@ -656,7 +695,7 @@ def _dispatch_available(ctx):
 
 
 def _enforce_plan_policy(ctx):
-    """Run one account plan-policy sweep: auto-remove confirmed-Free accounts and tell
+    """Run one account plan-policy sweep: retain all accounts and tell
     the owner when no usable paid account remains. Wrapped so a policy failure never
     breaks the dispatch/health/maintenance tick.
     """
@@ -670,6 +709,11 @@ def _enforce_plan_policy(ctx):
 def scheduler_loop(ctx):
     while not ctx.queue_stop.is_set():
         try:
+            admission.budget(ctx, refresh=True)
+            if getattr(ctx, "pre_send_until", None):
+                with ctx.queue_guard:
+                    ctx.pre_send_until = {k: t for k, t in ctx.pre_send_until.items()
+                                          if t > time.monotonic()}
             ctx._supervise_workers()
             ctx._wake_for_queue()
             ctx._reap_idle_workers()
@@ -683,9 +727,6 @@ def scheduler_loop(ctx):
             _reap_stale_running(ctx)
             ctx._refresh_health()
             getattr(ctx, "_refresh_plans", lambda: 0)()
-            # Plan policy: only confirmed paid accounts stay; Free accounts are removed
-            # automatically. Runs before maintenance/dispatch so a Free account can never
-            # be dispatched, and the owner is notified when nothing usable is left.
             _enforce_plan_policy(ctx)
             ctx._run_maintenance()
             ctx._dispatch_available()
@@ -712,8 +753,8 @@ def stop_scheduler(ctx):
 
 
 def startup_workers(ctx):
-    ctx.start_scheduler()
     if not ctx.runtime_installed():
+        ctx.start_scheduler()
         return
     with ctx.engine.connect() as c:
         rows = [
@@ -722,9 +763,11 @@ def startup_workers(ctx):
                 select(ctx.accounts).where(ctx.accounts.c.autostart == 1)
             ).mappings()
         ]
-    for acc in rows:
-        if not acc["archived_at"]:
-            ctx.start_worker_async(acc)
+    # Never race the supervisor by starting the same worker on a second thread.
+    live = [a for a in rows if not a["archived_at"]]
+    if len(live) > ctx.setting("max_running_accounts"):
+        ctx.idle_stopped.update(a["id"] for a in live)
+    ctx.start_scheduler()
 
 
 def shutdown_workers(ctx):

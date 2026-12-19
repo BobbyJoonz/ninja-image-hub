@@ -1,10 +1,4 @@
-"""Plan policy: only confirmed paid accounts may generate; Free accounts are removed
-automatically; the owner is notified when no usable account remains.
-
-These tests use ``build_hub(plan_gate=True)`` so the real ``plans`` classification and
-purge sweep run (the shared fixture disables the gate for unrelated legacy tests).
-"""
-
+"""Free accounts survive plan transitions. Only signed-in allowed plans dispatch."""
 import json
 import sys
 from datetime import datetime, timedelta, timezone
@@ -474,7 +468,7 @@ def test_only_paid_accounts_dispatch_and_wake(hub, monkeypatch):
 
 
 # ---------------------------------------------------------------- auto-removal
-def test_auto_removes_free_account_keeps_history_and_notifies_owner(hub):
+def test_keeps_free_account_credentials_and_history(hub):
     http, ctx = hub
     h = auth(http)
     paid = _add(http, h, "Paid keeper")
@@ -525,19 +519,12 @@ def test_auto_removes_free_account_keeps_history_and_notifies_owner(hub):
         )
 
     assert (ctx.DATA / "accounts" / free / "auto-login.json").is_file()
-    assert _sweep(ctx) == 1
+    assert _sweep(ctx) == 0
+    assert {a["id"] for a in http.get("/api/accounts", headers=h).json()} == {free, paid}
+    assert (ctx.DATA / "accounts" / free / "auto-login.json").is_file()
+    assert _job(http, queued)["status"] == "queued"
+    assert _job(http, queued)["queue_reason"] == "plan_free"
 
-    ids = [a["id"] for a in http.get("/api/accounts", headers=h).json()]
-    assert free not in ids and paid in ids
-    assert not (ctx.DATA / "accounts" / free).exists()
-    assert not (ctx.DATA / "accounts" / free / "auto-login.json").exists()
-
-    canceled = _job(http, queued)
-    assert canceled["status"] == "canceled"
-    assert plan_policy.FREE_REMOVED_ERROR in canceled["error"]
-    assert canceled["finished_at"]
-
-    # History and gallery files survive the account removal.
     history = _job(http, hist_id)
     assert history["status"] == "completed"
     assert (ctx.DATA / "gallery" / image_file).is_file()
@@ -554,24 +541,12 @@ def test_auto_removes_free_account_keeps_history_and_notifies_owner(hub):
                 )
             ).mappings()
         ]
-    assert audits and json.loads(audits[-1]["detail"])["count"] == 1
-    assert json.loads(audits[-1]["detail"])["queued_canceled"] == 1
-
-    notices_body = http.get("/api/notices", headers=h).json()
-    kinds = [n["kind"] for n in notices_body["items"]]
-    assert "free_accounts_removed" in kinds
-    open_no_paid = [
-        n
-        for n in notices_body["items"]
-        if n["kind"] == "no_paid_accounts" and n["acknowledged_at"] is None
-    ]
-    assert open_no_paid == [], "a paid account is usable, so no open no-paid notice may exist"
-    assert notices_body["unread"] >= 1
+    assert not audits
     assert http.get("/api/health").json()["accounts_paid"] == 1
     assert http.get("/api/health").json()["no_paid_accounts"] is False
 
 
-def test_free_account_with_running_job_is_deferred_then_removed(hub):
+def test_free_account_survives_running_job(hub):
     http, ctx = hub
     h = auth(http)
     free = _add(http, h, "Busy free")
@@ -589,8 +564,8 @@ def test_free_account_with_running_job_is_deferred_then_removed(hub):
         conn.execute(
             update(ctx.jobs).where(ctx.jobs.c.id == jid).values(status="completed", finished_at=ctx.now())
         )
-    assert _sweep(ctx) == 1
-    assert free not in [a["id"] for a in http.get("/api/accounts", headers=h).json()]
+    assert _sweep(ctx) == 0
+    assert free in [a["id"] for a in http.get("/api/accounts", headers=h).json()]
     assert _job(http, jid)["status"] == "completed"
 
 
@@ -622,8 +597,8 @@ def test_no_paid_accounts_notice_and_health_then_resolved(hub):
     _set_plan(ctx, a, FREE)
     _set_plan(ctx, b, FREE)
 
-    assert _sweep(ctx) == 2
-    assert http.get("/api/accounts", headers=h).json() == []
+    assert _sweep(ctx) == 0
+    assert len(http.get("/api/accounts", headers=h).json()) == 2
     health = http.get("/api/health").json()
     assert health["accounts_paid"] == 0
     assert health["no_paid_accounts"] is True
@@ -675,8 +650,8 @@ def test_enforce_plan_policy_interval_and_errors_are_fail_open(hub, monkeypatch)
     free = _add(http, h, "Free interval")
     _set_plan(ctx, free, FREE)
     ctx.plan_policy_at = 0.0
-    # First call removes; an immediate second call is throttled by the interval.
-    assert scheduler._enforce_plan_policy(ctx) == 1
+    # First call notifies; an immediate second call is throttled by the interval.
+    assert scheduler._enforce_plan_policy(ctx) == 0
     assert scheduler._enforce_plan_policy(ctx) == 0
 
     class _BrokenEngine:
@@ -774,7 +749,7 @@ def test_stale_free_snapshot_is_not_auto_removed(hub):
     assert health["accounts_plan_stale"] == 1
     assert health["accounts_paid"] == 0
 
-    # Once refreshed, a confirmed Free account is removed as usual.
+    # A fresh Free reading still preserves the account.
     _set_plan(ctx, aid, FREE)
-    assert _sweep(ctx) == 1
-    assert http.get("/api/accounts", headers=h).json() == []
+    assert _sweep(ctx) == 0
+    assert http.get("/api/accounts", headers=h).json()[0]["id"] == aid

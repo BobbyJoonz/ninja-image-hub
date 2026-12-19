@@ -101,6 +101,18 @@ def initialize_database(ctx):
         Column("created_at", String(40), nullable=False),
     )
 
+    # No image or credential data in either ledger. Deletes cannot reset usage.
+    ctx.free_usage = Table(
+        "free_usage", ctx.meta,
+        Column("job_id", String(36), primary_key=True),
+        Column("account_id", String(36), nullable=False, index=True),
+        Column("day", String(10), nullable=False),
+    )
+    ctx.retired_requests = Table(
+        "retired_requests", ctx.meta,
+        Column("account_id", String(36), primary_key=True),
+        Column("key_hash", String(64), primary_key=True),
+    )
     ctx.jobs = Table(
         "jobs",
         ctx.meta,

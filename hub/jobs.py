@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import threading
@@ -14,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .accounts import IDENTITY_BLOCKED_STATES
 from .schemas import GenerateBody, RegenerateBody, ResolveBody
-from . import plans
+from . import plans, admission, quality_gate
 
 
 IDENTITY_BLOCKED_STATES = ("mismatch", "workspace_changed")
@@ -85,19 +86,15 @@ def queue_reason(ctx, row):
                 "Account plan check is older than 24h; waiting for a fresh signed-in "
                 "plan check before anything can dispatch.",
             )
-        plan_state = plans.account_plan_status(acc)
-        if plan_state == "free" and plans.free_confirmed(plans.summary(acc)):
-            return (
-                "plan_free",
-                "Account plan is Free/Guest; only paid accounts may generate and Free "
-                "accounts are removed automatically.",
-            )
-        if plan_state != "paid":
-            return (
-                "plan_unverified",
-                "Account plan is not confirmed as paid (Free/unverified); waiting for a "
-                "signed-in plan check before anything can dispatch.",
-            )
+        reason = admission.plan_gate(ctx, acc, row)
+        if reason == "plan_free":
+            return reason, "Free plan requires verified identity and a current image grant."
+        if reason == "free_budget":
+            return reason, "Daily Free image allowance reached. Waiting for renewed access."
+        if reason == "free_single_only":
+            return reason, "Free grants support one image without quality retries."
+        if reason:
+            return reason, "Waiting for a fresh signed-in account plan check."
         if not acc.get("dispatch_enabled", 1):
             return (
                 "account_paused",
@@ -116,6 +113,15 @@ def queue_reason(ctx, row):
                     "account; confirm the right account in Details."
                 )
             return "identity_blocked", text
+        if admission.cooldown(acc.get("cooldown_until")) == "invalid_cooldown":
+            return "invalid_cooldown", "Invalid cooldown timestamp. Verify account before dispatch."
+        if row.get("id") in getattr(ctx, "pre_send_until", {}):
+            return "pre_send_backoff", "Local gateway unavailable before submission. Waiting to retry."
+        state = getattr(ctx, "hub_budget", {})
+        if state.get("gallery_full"):
+            return "gallery_full", "Gallery budget reached. Review stored originals."
+        if state.get("reason"):
+            return state["reason"], "Waiting for safe memory headroom."
         process_state = getattr(ctx, "process_state", None)
         if not callable(process_state):
             return _queue_unavailable()
@@ -162,11 +168,6 @@ def queue_image(ctx, body: GenerateBody):
         raise HTTPException(422, "Unsupported aspect ratio.")
     if body.quality_preference not in {"draft", "balanced", "best"}:
         raise HTTPException(422, "Unsupported quality preference.")
-    if body.n > ctx.setting("max_batch_images"):
-        raise HTTPException(
-            422,
-            f"Maximum images per request in this installation: {ctx.setting('max_batch_images')}.",
-        )
     if body.idempotency_key and (
         not re.fullmatch("[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", body.idempotency_key)
     ):
@@ -179,8 +180,6 @@ def queue_image(ctx, body: GenerateBody):
             acc = ctx.query_account(body.account_id)
             if not acc:
                 raise HTTPException(404, "Account not found.")
-            if acc["archived_at"]:
-                raise HTTPException(409, "Account archived; restore before generating.")
             with ctx.engine.begin() as conn:
                 if body.idempotency_key:
                     existing = (
@@ -194,6 +193,8 @@ def queue_image(ctx, body: GenerateBody):
                         .first()
                     )
                     if existing:
+                        if (existing["n"] or 1) != body.n and body.n > ctx.setting("max_batch_images"):
+                            raise HTTPException(422, "Maximum images per request exceeded.")
                         if any(
                             (
                                 existing["prompt"] != body.prompt,
@@ -220,11 +221,26 @@ def queue_image(ctx, body: GenerateBody):
                             "n": existing["n"],
                             "deduplicated": True,
                         }
+                    ledger = ctx.retired_requests
+                    digest = hashlib.sha256(body.idempotency_key.encode()).hexdigest()
+                    if conn.execute(select(ledger.c.key_hash).where(
+                            ledger.c.account_id == acc["id"], ledger.c.key_hash == digest)).first():
+                        raise HTTPException(409, "Receipt retired. This request cannot be replayed.")
+                if acc["archived_at"]:
+                    raise HTTPException(409, "Account archived; restore before generating.")
+                if body.n > ctx.setting("max_batch_images"):
+                    raise HTTPException(
+                        422,
+                        f"Maximum images per request in this installation: {ctx.setting('max_batch_images')}.",
+                    )
                 if body.upload_id and not upload:
                     raise HTTPException(
                         422,
                         "Reference upload not found or expired. Upload the images again.",
                     )
+                if (plans.account_plan_status(acc) == "free" and admission.free_limit(ctx, acc)
+                        and (body.n != 1 or body.quality_rounds)):
+                    raise HTTPException(422, "Free grants support one image without quality retries.")
                 pending = conn.execute(
                     select(func.count())
                     .select_from(ctx.jobs)
@@ -328,6 +344,19 @@ def serialize_job(
                 },
             }
         ]
+    for image in outputs:
+        image["image_id"] = f"{row['id']}:{image['position']}"
+    complete = row.get("status") == "completed" and len(outputs) == (row.get("n") or 1)
+    reviewed = row.get("quality_verdict")
+    passed = False
+    if complete and reviewed == "pass" and row.get("quality_meta"):
+        try:
+            meta = json.loads(row["quality_meta"])
+            review = meta.get("review")
+            passed = bool(review and not meta.get("error") and not quality_gate.needs_refinement(
+                review, int(meta.get("threshold") or 8)))
+        except (ValueError, TypeError, AttributeError):
+            pass
     queue_reason_key, queue_reason_text = queue_reason(ctx, row)
     return {
         k: row.get(k)
@@ -366,6 +395,11 @@ def serialize_job(
             "reference_count",
         ]
     } | {
+        "output_complete": complete,
+        "review_status": reviewed or (("pending" if row.get("status") in {"queued", "running"} else "unverified")
+                                       if row.get("quality_rounds") else "not_requested"),
+        "review_passed": passed,
+        "needs_reconciliation": row.get("status") == "unknown" and not row.get("resolved_at"),
         "queue_reason": queue_reason_key,
         "queue_reason_text": queue_reason_text,
         "queue_message": queue_reason_text,
@@ -803,6 +837,10 @@ def delete_job(ctx, job_id: str):
     if row["image_file"]:
         files.append(row["image_file"])
     with ctx.engine.begin() as conn:
+        if row.get("idempotency_key"):
+            digest = hashlib.sha256(row["idempotency_key"].encode()).hexdigest()
+            conn.execute(ctx.retired_requests.insert().values(
+                account_id=row["account_id"], key_hash=digest))
         conn.execute(ctx.job_images.delete().where(ctx.job_images.c.job_id == job_id))
         conn.execute(ctx.jobs.delete().where(ctx.jobs.c.id == job_id))
     for filename in set(files):

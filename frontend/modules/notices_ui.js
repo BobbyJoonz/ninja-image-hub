@@ -4,7 +4,7 @@ import { api } from "./api.js";
 
 /**
  * Owner notice banner. Shown across every view while a durable owner notice is
- * unacknowledged (e.g. "no usable paid account left; Free accounts were removed") or
+ * unacknowledged (e.g. "no verified paid account") or
  * while /api/health reports no_paid_accounts. Dismissing acknowledges every notice.
  */
 export function renderOwnerNotices() {
@@ -17,7 +17,7 @@ export function renderOwnerNotices() {
   const parts = [];
   if (noPaid && !open.some((n) => n.kind === "no_paid_accounts")) {
     parts.push(
-      "هیچ اکانت قابل‌استفاده‌ای نداریم: هیچ اکانت غیرفری (Plus/Pro/…) تأیید نشده است. یک اکانت Plus اضافه کنید.",
+      "هیچ اکانت پولی تأییدشده‌ای فعال نیست. حساب‌های رایگان حفظ شده‌اند و برای ساخت تصویر به احراز هویت و مجوز روزانه نیاز دارند.",
     );
   }
   for (const n of open.slice(0, 3)) {

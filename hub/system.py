@@ -1,6 +1,6 @@
 import os
 
-from . import plans
+from . import plans, admission
 import shutil
 from datetime import datetime, timedelta, timezone
 
@@ -143,7 +143,7 @@ def health(ctx):
         accounts_paid = sum(
             1
             for label, meta, _checked, _cooldown in usable_plan_rows
-            if plans.account_plan_status({"plan_meta": meta, "plan_label": label})
+            if plans.account_plan_status({"plan_meta": meta, "plan_label": label, "plan_checked_at": _checked})
             == "paid"
         )
         accounts_plan_stale = sum(
@@ -204,9 +204,15 @@ def health(ctx):
         notices_unread = notices.unread_count(ctx)
     except Exception:  # noqa: BLE001 - health must stay available pre-migration
         notices_unread = 0
+    budget = admission.budget(ctx)
     return {
         "ok": True,
         "version": VERSION,
+        "effective_slots": 0 if disk_low or budget["gallery_full"] or ctx.setting("dispatch_paused") else budget["slots"],
+        "resource_reason": budget["reason"],
+        "gallery_full": budget["gallery_full"],
+        "browser_waiting": len(getattr(ctx, "browser_waiting", ())),
+        "accounts_invalid_cooldown": sum(admission.cooldown(row[-1]) == "invalid_cooldown" for row in usable_plan_rows),
         "gateway_installed": ctx.runtime_installed(),
         "accounts": accounts_total,
         "running_workers": alive,
@@ -220,8 +226,6 @@ def health(ctx):
         "accounts_free_plan": sum(
             1 for label, _ in plan_rows if str(label or "").lower() in ("free", "guest")
         ),
-        # Confirmed paid accounts that may actually generate. Free accounts are never
-        # dispatched and get removed automatically; the owner is notified when this is 0.
         "accounts_paid": accounts_paid,
         "accounts_plan_stale": accounts_plan_stale,
         # Non-archived accounts currently in a provider cooldown (rate_limited after a
