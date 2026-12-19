@@ -39,6 +39,7 @@ class AutoLoginBody(BaseModel):
 
 
 class GenerateBody(BaseModel):
+    priority: int = Field(default=2, ge=0, le=3, strict=True)
     account_id: str
     prompt: str = Field(min_length=3, max_length=4000)
     aspect_ratio: str = "1:1"

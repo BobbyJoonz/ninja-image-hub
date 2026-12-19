@@ -1,0 +1,143 @@
+import { api, apiUpload } from "./api.js";
+
+const el = (id) => document.getElementById(id);
+const base = "/api/provider-tasks";
+const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
+const notice = el("webNotice");
+const element = (tag, text) => {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+};
+
+async function upload(file) {
+  const data = new FormData();
+  data.append("files", file);
+  return (await apiUpload("/api/uploads", data)).upload_id;
+}
+
+function link(label, url) {
+  const a = element("a", label);
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.className = "btn";
+  return a;
+}
+let busy = false;
+async function run(action) {
+  if (busy) return;
+  busy = true;
+  notice.textContent = "Working…";
+  try {
+    const result = await action();
+    notice.textContent = result || "";
+  } catch (error) {
+    notice.textContent = error.message || "Refresh before trying again.";
+  } finally { busy = false; }
+}
+
+function button(label, fn) {
+  const b = element("button", label);
+  b.className = "btn";
+  b.type = "button";
+  b.onclick = () => run(fn);
+  return b;
+}
+
+function card(t, sites) {
+  const path = base + "/" + t.id;
+  const block = element("details", "");
+  block.append(element("summary", [t.provider, t.language.toUpperCase(), t.aspect_ratio,
+    t.status, t.id.slice(0, 8)].join(" · ")));
+  const brief = "Create one " + t.aspect_ratio + " image. Language for any lettering: " +
+    (t.language === "fa" ? "Persian" : "English") + ".\n" + t.prompt;
+  const text = element("p", brief);
+  text.dir = "auto";
+  block.append(text);
+  if (t.reference) block.append(link("View reference", path + "/reference"));
+  if (t.status === "waiting") {
+    block.append(button("Copy brief", async () => {
+      await navigator.clipboard.writeText(brief);
+      return "Copied. Attach the reference on the provider site if applicable.";
+    }), link("Open " + t.provider, sites[t.provider]));
+    const input = element("input", "");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg,image/webp";
+    input.setAttribute("aria-label", "Completed image");
+    block.append(input, button("Import original", async () => {
+      if (!input.files.length) throw Error("Select the completed file first.");
+      const upload_id = await upload(input.files[0]);
+      await post(path + "/import", { upload_id });
+      await refresh(t.id);
+      return "Check language, wording, layout and reference before accepting.";
+    }), button("Cancel task", async () => {
+      await post(path + "/cancel", {});
+      await refresh();
+    }));
+  }
+  if (t.sha256) {
+    block.append(element("p", t.width + " × " + t.height + " · SHA256 " + t.sha256.slice(0,16)));
+    const a = link("Open original", path + "/image");
+    a.download = t.id;
+    block.append(a);
+  }
+  if (t.status === "review") {
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.src = path + "/image";
+    img.width = 220;
+    img.alt = "Review the imported result";
+    block.append(img);
+    for (const decision of ["accept", "reject"]) {
+      block.append(button(decision === "accept" ? "Verified · accept" : "Reject", async () => {
+        await post(path + "/review", { decision, sha256: t.sha256 });
+        await refresh(t.id);
+      }));
+    }
+  }
+  if (["accepted", "cancelled", "rejected"].includes(t.status)) {
+    block.append(button("Retire", async () => {
+      if (!confirm("Remove retained files and brief? Save any needed originals first.")) return;
+      await api(path, { method: "DELETE" });
+      await refresh();
+    }));
+  }
+  return block;
+}
+
+async function refresh(focus) {
+  const data = await api(base);
+  const items = data.tasks.map(t => {
+    const node = card(t, data.sites);
+    node.open = t.id === focus;
+    return node;
+  });
+  el("webTasks").replaceChildren(...items);
+  const m = await api("/api/queue-performance");
+  el("webMetrics").textContent = "ChatGPT · " + m.completed.samples +
+    " timed completions · p95 queue " + (m.completed.queue_p95_s ?? "—") +
+    " s · sampled RSS " + Math.round(m.sampled_rss_mb) + " MB";
+}
+
+let pending;
+el("webForm").addEventListener("input", () => { pending = null; });
+el("webForm").onsubmit = (e) => {
+  e.preventDefault();
+  run(async () => {
+    const file = el("webReference").files[0];
+    const request = pending ||= {
+      provider: el("webProvider").value, language: el("webLanguage").value,
+      prompt: el("webPrompt").value.trim(), aspect_ratio: el("webRatio").value,
+      idempotency_key: crypto.randomUUID(),
+    };
+    if (file && !request.upload_id) request.upload_id = await upload(file);
+    const task = await post(base, request);
+    await refresh(task.id);
+    return "Handoff ready. No prompt has been submitted to the site.";
+  });
+};
+el("webRefresh").onclick = () => run(refresh);
+el("webStudio").ontoggle = () => {
+  if (el("webStudio").open) run(refresh);
+};

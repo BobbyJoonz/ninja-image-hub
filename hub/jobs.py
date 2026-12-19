@@ -198,6 +198,7 @@ def queue_image(ctx, body: GenerateBody):
                         if any(
                             (
                                 existing["prompt"] != body.prompt,
+                                existing["priority"] != body.priority,
                                 existing["aspect_ratio"] != body.aspect_ratio,
                                 existing["quality_preference"]
                                 != body.quality_preference,
@@ -252,6 +253,10 @@ def queue_image(ctx, body: GenerateBody):
                         "Queue full; wait for existing jobs. Retry later without changing the idempotency key.",
                     )
                 jid = str(uuid.uuid4())
+                from datetime import datetime as dt, timedelta as delta
+                created = ctx.now()
+                # Virtual arrival, never a delay. A lower class catches up in one minute.
+                dispatch_at = (dt.fromisoformat(created) + delta(seconds=60 * (body.priority - 2))).isoformat()
                 try:
                     conn.execute(
                         ctx.jobs.insert().values(
@@ -269,7 +274,9 @@ def queue_image(ctx, body: GenerateBody):
                             reference_count=int((upload or {}).get("count") or 0)
                             or None,
                             status="queued",
-                            created_at=ctx.now(),
+                            created_at=created,
+                            priority=body.priority,
+                            dispatch_at=dispatch_at,
                         )
                     )
                 except IntegrityError:
@@ -369,6 +376,8 @@ def serialize_job(
             "status",
             "error",
             "created_at",
+            "priority",
+            "dispatch_at",
             "started_at",
             "finished_at",
             "n",
@@ -639,6 +648,7 @@ def regenerate_job(ctx, job_id: str, body: RegenerateBody | None = None):
     payload = GenerateBody(
         account_id=source["account_id"],
         prompt=source["prompt"],
+        priority=source["priority"],
         aspect_ratio=source["aspect_ratio"],
         quality_preference=source["quality_preference"] or "best",
         n=source["n"] or 1,

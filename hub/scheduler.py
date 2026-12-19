@@ -49,28 +49,34 @@ from .gateway_errors import (
 def _candidate_jobs(ctx):
     """Select round-robin across accounts (not oldest 100 jobs from one account)."""
     with ctx.engine.connect() as conn:
+        now = time.monotonic()
+        deferred = [jid for jid, until in getattr(ctx, "pre_send_until", {}).copy().items() if until > now]
+        arrival = func.coalesce(ctx.jobs.c.dispatch_at, ctx.jobs.c.created_at)
         ranked = (
             select(
-                ctx.jobs,
+                ctx.jobs.c.id,
                 func.row_number()
                 .over(
                     partition_by=ctx.jobs.c.account_id,
-                    order_by=(ctx.jobs.c.created_at, ctx.jobs.c.id),
+                    order_by=(arrival, ctx.jobs.c.created_at, ctx.jobs.c.id),
                 )
                 .label("queue_rank"),
             )
-            .where(ctx.jobs.c.status == "queued")
+            .where(ctx.jobs.c.status == "queued", ctx.jobs.c.id.not_in(deferred) if deferred else True)
             .subquery()
         )
         rows = (
             conn.execute(
-                select(ranked)
+                select(ctx.jobs).join(ranked, ranked.c.id == ctx.jobs.c.id)
                 .where(ranked.c.queue_rank <= ctx.setting("global_max_inflight"))
-                .order_by(ranked.c.created_at, ranked.c.id)
+                .order_by(arrival, ctx.jobs.c.created_at, ctx.jobs.c.id)
             )
             .mappings()
             .all()
         )
+        if not rows:
+            return {}, {}
+        # The deployment router may need the standby account even if its queue is empty.
         accs = {r["id"]: dict(r) for r in conn.execute(select(ctx.accounts)).mappings()}
     by_acc = defaultdict(deque)
     for row in rows:
@@ -346,10 +352,12 @@ def _wake_for_queue(ctx):
     stopped explicitly is NOT woken (the job waits, visible in the queue).
     """
     with ctx.engine.connect() as conn:
+        now = time.monotonic()
+        deferred = [jid for jid, until in getattr(ctx, "pre_send_until", {}).copy().items() if until > now]
         pending = dict(
             conn.execute(
-                select(ctx.jobs.c.account_id, func.count())
-                .where(ctx.jobs.c.status == "queued")
+                select(ctx.jobs.c.account_id, func.min(func.coalesce(ctx.jobs.c.dispatch_at, ctx.jobs.c.created_at)))
+                .where(ctx.jobs.c.status == "queued", ctx.jobs.c.id.not_in(deferred) if deferred else True)
                 .group_by(ctx.jobs.c.account_id)
             ).all()
         )
@@ -369,6 +377,8 @@ def _wake_for_queue(ctx):
     if last in ids:
         at = ids.index(last) + 1
         ids = ids[at:] + ids[:at]
+    # Preserve round robin within each virtual minute.
+    ids.sort(key=lambda aid: pending[aid][:16])
     waiting = []
     for aid in ids:
         if aid in alive:
@@ -605,6 +615,7 @@ def _dispatch_available(ctx):
         if ctx.last_served_account in ids:
             at = ids.index(ctx.last_served_account)
             ids = ids[at + 1 :] + ids[: at + 1]
+        ids.sort(key=lambda aid: (by_acc[aid][0].get("dispatch_at") or by_acc[aid][0].get("created_at") or "")[:16])
         submitted = 0
         eligible = {}
         for aid in ids:
@@ -746,7 +757,7 @@ def scheduler_loop(ctx):
             ctx._dispatch_available()
         except Exception as exc:
             print("[scheduler] dispatch error:", str(exc)[:300], file=sys.stderr)
-        ctx.queue_wakeup.wait(2.0)
+        ctx.queue_wakeup.wait(0.65 if getattr(ctx, "browser_starts", 0) else 2.0)
         ctx.queue_wakeup.clear()
 
 

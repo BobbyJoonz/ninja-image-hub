@@ -693,6 +693,13 @@
                   </div>
                 </div>
                 <form id="generateForm">
+                <label for="genPriority">Queue priority</label>
+                <select id="genPriority">
+                  <option value="0">P0 · Live request</option>
+                  <option value="1">P1 · Breaking news</option>
+                  <option value="2" selected>P2 · Scheduled</option>
+                  <option value="3">P3 · Background</option>
+                </select>
                   <div class="preset-bar" id="presetBar" role="group" aria-label="Prompt presets">
                     <span class="preset-empty">Loading presets…</span>
                   </div>
@@ -851,6 +858,31 @@
                   </p>
                   </div>
                 </form>
+                <details id="webStudio">
+                  <summary>Web providers · Gemini, Qwen &amp; more</summary>
+                  <p class="fine-print">Operator assisted · no automatic submission. Sign in directly on the provider site. Check account, rights and quota there.</p>
+                  <p id="webMetrics" class="fine-print"></p>
+                  <form id="webForm">
+                    <label for="webProvider">Provider</label>
+                    <select id="webProvider">
+                      <option value="gemini">Gemini</option><option value="qwen">Qwen</option>
+                      <option value="bing">Bing Image Creator</option>
+                      <option value="leonardo">Leonardo</option><option value="chatgpt">ChatGPT · manual</option>
+                    </select>
+                    <label for="webLanguage">Output language</label>
+                    <select id="webLanguage"><option value="fa">فارسی</option><option value="en">English</option></select>
+                    <label for="webRatio">Aspect ratio</label>
+                    <select id="webRatio"><option>1:1</option><option>4:5</option><option>16:9</option><option>9:16</option></select>
+                    <label for="webPrompt">Brief for one image</label>
+                    <textarea id="webPrompt" required minlength="3" maxlength="4000" dir="auto" rows="4"></textarea>
+                    <label for="webReference">Optional reference</label>
+                    <input type="file" id="webReference" accept="image/png,image/webp,image/jpeg">
+                    <button class="btn" type="submit">Prepare handoff</button>
+                  </form>
+                  <button class="btn" type="button" id="webRefresh">Refresh tasks</button>
+                  <p role="status" id="webNotice"></p>
+                  <div id="webTasks"></div>
+                </details>
                 <p class="fine-print">
                   Generation uses an unofficial third-party browser gateway,
                   subject to provider availability and service terms. No quota
@@ -1478,5 +1510,6 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
       </p></noscript
     >
     <script type="module" src="/static/app.js"></script>
+    <script type="module" src="/static/modules/providers.js"></script>
   </body>
 </html>

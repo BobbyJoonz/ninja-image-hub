@@ -468,6 +468,8 @@ def create_app():
         if not row:
             raise HTTPException(404, "Unconfirmed")
         return dict(row)
+    from . import providers
+    providers.register(app, ctx)
     app.get("/api/jobs", dependencies=[Depends(ctx.require_admin)])(ctx.list_jobs)
     app.get("/api/jobs/{job_id}", dependencies=[Depends(ctx.require_admin)])(
         ctx.job_detail

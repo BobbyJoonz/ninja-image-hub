@@ -99,6 +99,9 @@ def _job(client, h, jid):
 
 
 def test_wake_for_queue_refreshes_stale_only_and_respects_operator_stop(monkeypatch, tmp_path):
+    # Test the two eligible accounts with two cold-start slots, independent
+    # of memory pressure on the CI host. Constrained slots have a separate test.
+    monkeypatch.setattr("hub.admission.measure", lambda: (8192, 4096))
     module, ctx = _hub(monkeypatch, tmp_path)
     client = TestClient(module.app)
     if True:
@@ -145,6 +148,9 @@ def test_wake_for_queue_refreshes_stale_only_and_respects_operator_stop(monkeypa
 
 
 def test_audit_wakes_stale_stopped_once_per_retry_window(monkeypatch, tmp_path):
+    # Test the two eligible accounts with two cold-start slots, independent
+    # of memory pressure on the CI host. Constrained slots have a separate test.
+    monkeypatch.setattr("hub.admission.measure", lambda: (8192, 4096))
     module, ctx = _hub(monkeypatch, tmp_path)
     client = TestClient(module.app)
     if True:

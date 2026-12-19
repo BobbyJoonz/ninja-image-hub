@@ -35,6 +35,7 @@ export function initGenerate() {
     button.disabled = true;
     const payload = {
       account_id: $("genAccount").value,
+      priority: Number(document.getElementById("genPriority")?.value ?? 2),
       prompt: $("genPrompt").value,
       aspect_ratio: S.ratio,
       quality_preference: $("qualityPreference").value,

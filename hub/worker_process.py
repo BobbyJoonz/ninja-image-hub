@@ -38,6 +38,10 @@ def worker_rss_mb(ctx, account_id):
     if not p or p.poll() is not None:
         return None
     try:
+        import time as clock
+        cached = getattr(ctx, "rss_observations", {}).get(account_id)
+        if cached and cached[0] is p and clock.monotonic() - cached[1] < 5:
+            return cached[2]
         parent = psutil.Process(p.pid)
         tree = [parent] + parent.children(recursive=True)
         total = 0
@@ -46,7 +50,12 @@ def worker_rss_mb(ctx, account_id):
                 total += child.memory_info().rss
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 pass
-        return round(total / 1048576, 1)
+        rss = round(total / 1048576, 1)
+        with ctx.proc_guard:
+            if not hasattr(ctx, "rss_observations"):
+                ctx.rss_observations = {}
+            ctx.rss_observations[account_id] = (p, clock.monotonic(), rss)
+        return rss
     except (psutil.NoSuchProcess, psutil.AccessDenied):
         return None
 
@@ -295,6 +304,19 @@ def start_worker(ctx, acc, manual=True):
             return
         running = sum((1 for worker in ctx.processes.values() if worker.poll() is None))
         cap = ctx.setting("max_running_accounts")
+        if not manual and running:
+            # Browser children can take several seconds to allocate RAM. Reserve their
+            # unobserved peak until the first samples are available.
+            import time as clock
+            born = getattr(ctx, "cold_started", {})
+            held = 0
+            for aid, proc in ctx.processes.items():
+                if proc.poll() is not None or clock.monotonic() - born.get(aid, -60) >= 20:
+                    continue
+                estimate = max(768, getattr(ctx, "worker_peaks", {}).get(aid, 0))
+                held += max(0, estimate - getattr(ctx, "worker_samples", {}).get(aid, 0))
+            if held and psutil.virtual_memory().available // 1048576 < held + 768 + int(ctx.setting("min_free_memory_mb") or 0):
+                return
         if running >= cap:
             raise RuntimeError(
                 f"Safety limit: at most {cap} browser workers may run. Stop another worker or increase MAX_RUNNING_ACCOUNTS after checking available RAM."
@@ -340,6 +362,10 @@ def start_worker(ctx, acc, manual=True):
             h.close()
             raise
         ctx.processes[acc["id"]] = p
+        import time as clock
+        ctx.cold_started = {key: value for key, value in getattr(ctx, "cold_started", {}).items()
+                            if clock.monotonic() - value < 20}
+        ctx.cold_started[acc["id"]] = clock.monotonic()
         ctx.log_handles[acc["id"]] = h
         ctx.worker_launch_settings[acc["id"]] = (
             ctx.setting("gateway_max_tabs"),
@@ -470,6 +496,11 @@ def start_worker_async(ctx, acc, manual=False):
     def start():
         try:
             ctx.start_worker(acc, manual=manual)
+            with ctx.proc_guard:
+                proc = ctx.processes.get(acc["id"])
+                if not proc or proc.poll() is not None:
+                    return
+            ctx.queue_wakeup.set()
             threading.Thread(
                 target=_identity_after_start, args=(ctx, acc), daemon=True
             ).start()

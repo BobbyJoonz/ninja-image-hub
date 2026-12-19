@@ -122,7 +122,9 @@ class Fleet:
     def submit(self, key, payload, allow_free=False):
         if not isinstance(key, str) or not 8 <= len(key) <= 128:
             raise ValueError("stable key required")
-        if (set(payload) - {"prompt","aspect_ratio","quality_preference"} or
+        if (set(payload) - {"prompt","aspect_ratio","quality_preference","priority"} or
+                type(payload.get("priority", 2)) is not int or
+                not 0 <= payload.get("priority", 2) <= 3 or
                 not 3 <= len(payload["prompt"]) <= 4000):
             raise ValueError("single text-to-image requests only")
         k = digest(key)

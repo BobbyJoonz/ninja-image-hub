@@ -18,6 +18,10 @@ def sample(ctx):
         if rss is not None:
             current[aid] = rss
             peaks[aid] = max(peaks.get(aid, 0), rss)
+    with ctx.proc_guard:
+        for key in list(getattr(ctx, "rss_observations", {})):
+            if key not in live:
+                ctx.rss_observations.pop(key, None)
     ctx.worker_peaks = peaks
     ctx.worker_samples = current
 

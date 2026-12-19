@@ -140,6 +140,8 @@ def initialize_database(ctx):
         Column("error", Text),
         Column("n", Integer, nullable=False, default=1),
         Column("idempotency_key", String(128)),
+        Column("priority", Integer, nullable=False, default=2),
+        Column("dispatch_at", String(40)),
         Column("conversation_id", String(36)),
         Column("quality_score", Integer),
         Column("quality_rounds", Integer, nullable=False, default=0),
@@ -230,6 +232,8 @@ def initialize_database(ctx):
         Column("acknowledged_at", String(40)),
     )
 
+    from . import providers
+    providers.schema(ctx)
     ctx.meta.create_all(ctx.engine)
 
     with ctx.engine.begin() as conn:
@@ -268,6 +272,8 @@ def initialize_database(ctx):
                 "image_sha256": "VARCHAR(64)",
                 "n": "INTEGER DEFAULT 1 NOT NULL",
                 "idempotency_key": "VARCHAR(128)",
+                "priority": "INTEGER NOT NULL DEFAULT 2",
+                "dispatch_at": "VARCHAR(40)",
                 "resolution": "VARCHAR(32)",
                 "resolved_at": "VARCHAR(40)",
                 "resolution_note": "TEXT",

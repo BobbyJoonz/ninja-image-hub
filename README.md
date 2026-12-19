@@ -4,6 +4,10 @@
 
 # Ninja Image Hub
 
+## 0.30.0 — queue priorities and assisted web providers
+
+Studio accepts P0–P3 with one minute of aging per class. See the queue timing sample and separate Gemini, Qwen, Bing, Leonardo and ChatGPT handoffs under **Studio → Web providers**. These are operator-assisted jobs. Open the provider, check the signed-in workspace, copy the brief, attach any reference there, and import the original here for review. The Hub cannot verify the external account or source from a file. No web credentials are stored by this feature and it never sends prompts by itself. Existing ChatGPT worker jobs still use the normal generation form.
+
 ## 0.25.0 — verified retrieval and fleet operations
 
 The private agent API exposes `GET /v1/fleet/capacity` and an authenticated, read-only `POST /v1/fleet/lookup`. An unknown single-image submission with a valid worker receipt can recover its original without another generation. A recovered file still needs content review. See [operations](docs/OPERATIONS_FA.md) for node setup, limits and measurement.
