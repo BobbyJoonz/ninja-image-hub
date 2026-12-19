@@ -256,6 +256,19 @@ def test_reference_images_reach_the_gateway_as_multipart(loaded, tmp_path, monke
 
     # The upload workspace is removed once the job is terminal.
     assert not (ctx.DATA / "uploads" / upload_id).exists()
+    # Simulate a lost response after the reference was cleaned up. The original
+    # id must remain usable without a second upload or provider submission.
+    original = json.loads(response.request.content)
+    repeat = client.post("/api/generate", json=original, headers=h)
+    assert repeat.json() == {"id": job["id"], "status": "completed", "n": 1, "deduplicated": True}
+    for changed in ({"prompt": "new description"}, {"aspect_ratio": "16:9"},
+                    {"upload_id": "00000000-0000-0000-0000-000000000000"}):
+        assert client.post("/api/generate", json=original | changed, headers=h).status_code == 409
+    fresh = original | {"idempotency_key": "refs-e2e-new-key"}
+    assert client.post("/api/generate", json=fresh, headers=h).status_code == 422
+    with ctx.engine.connect() as conn:
+        assert len(conn.execute(ctx.jobs.select()).all()) == 1
+    assert len(capture.read_text(encoding="utf-8").splitlines()) == 1
 
 
 def test_unknown_outcome_keeps_references_for_reconciliation(loaded, tmp_path, monkeypatch):

@@ -171,14 +171,9 @@ def queue_image(ctx, body: GenerateBody):
         not re.fullmatch("[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", body.idempotency_key)
     ):
         raise HTTPException(422, "Invalid idempotency key (8..128 safe characters).")
-    upload = None
-    if body.upload_id:
-        upload = ctx.load_upload(body.upload_id)
-        if not upload:
-            raise HTTPException(
-                422,
-                "Reference upload not found or expired. Upload the images again.",
-            )
+    # Settled jobs release their input files. A matching replay only needs the
+    # durable receipt. Keep the disk read outside the queue lock as before.
+    upload = ctx.load_upload(body.upload_id) if body.upload_id else None
     with ctx.account_mutation_locks.setdefault(body.account_id, threading.RLock()):
         with ctx.queue_guard:
             acc = ctx.query_account(body.account_id)
@@ -225,6 +220,11 @@ def queue_image(ctx, body: GenerateBody):
                             "n": existing["n"],
                             "deduplicated": True,
                         }
+                if body.upload_id and not upload:
+                    raise HTTPException(
+                        422,
+                        "Reference upload not found or expired. Upload the images again.",
+                    )
                 pending = conn.execute(
                     select(func.count())
                     .select_from(ctx.jobs)
