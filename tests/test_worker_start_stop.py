@@ -103,7 +103,7 @@ def test_start_worker_refuses_archived_busy_port_cap_and_low_ram(loaded, monkeyp
 
     monkeypatch.setattr(ctx, "port_available", lambda port: False)
     monkeypatch.setattr(ctx, "reclaim_orphan_worker", lambda acc: False)
-    with pytest.raises(RuntimeError, match="does not belong"):
+    with pytest.raises(RuntimeError, match="No free local worker port"):
         worker_process.start_worker(ctx, account, manual=True)
     monkeypatch.undo()
     account = _account(ctx, client, _auth(client), "Guards 4")

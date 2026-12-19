@@ -16,6 +16,7 @@ import httpx
 import psutil
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from .gateway_patches import apply_worker_patches
 from .worker_setup import (
@@ -51,7 +52,10 @@ def worker_rss_mb(ctx, account_id):
 
 
 def upstream(ctx, acc):
-    return f"http://127.0.0.1:{acc['port']}"
+    # A login/probe may have captured the account before an asynchronous wake.
+    # Never point that caller at the old, potentially foreign listener.
+    port = getattr(ctx, "relocated_ports", {}).get(acc.get("id"), acc["port"])
+    return f"http://127.0.0.1:{port}"
 
 
 
@@ -85,6 +89,8 @@ def allocate_port(ctx):
         base = int(os.getenv("GATEWAY_PORT_BASE", "41000"))
     except ValueError:
         base = 41000
+    if not 1024 <= base <= 65535 - 999:
+        raise HTTPException(503, "Invalid local worker port range.")
     with ctx.engine.connect() as c:
         used = {r[0] for r in c.execute(select(ctx.accounts.c.port))}
     for p in range(base, base + 1000):
@@ -156,16 +162,23 @@ def reclaim_orphan_worker(ctx, acc):
     for proc in psutil.process_iter(["pid", "name", "cmdline"]):
         try:
             name = (proc.info.get("name") or "").lower()
-            if not name.startswith("node"):
+            if name not in ("node", "node.exe", "nodejs"):
                 continue
-            command = " ".join(proc.info.get("cmdline") or [])
-            if "src/server.js" not in command:
+            argv = proc.info.get("cmdline") or []
+            if not any(os.path.normpath(arg) in (
+                os.path.normpath("src/server.js"), os.path.join(worker_dir, "src", "server.js")
+            ) for arg in argv[1:]):
                 continue
             try:
                 cwd = proc.cwd()
             except psutil.Error:
                 cwd = ""
-            if worker_dir not in command and cwd != worker_dir:
+            if not cwd or os.path.realpath(cwd) != os.path.realpath(worker_dir):
+                continue
+            # A matching command line alone does not establish port ownership.
+            connections = getattr(proc, "net_connections", None) or proc.connections
+            if not any(s.status == psutil.CONN_LISTEN and s.laddr.port == acc["port"]
+                       for s in connections(kind="tcp")):
                 continue
             _kill_tree(proc.pid)
             killed += 1
@@ -217,6 +230,54 @@ def wake_worker_async(ctx, acc):
 
 
 
+def _launch_address(ctx, acc):
+    """Called under proc_guard. Change only the stopped worker's local endpoint."""
+    aid, old = acc["id"], acc["port"]
+    if ctx.port_available(old):
+        return acc
+    if ctx.active_per_account.get(aid, 0):
+        raise RuntimeError("Port recovery deferred while the account has active jobs.")
+    accounts, jobs = ctx.accounts, ctx.jobs
+    running = select(jobs.c.id).where(
+        jobs.c.account_id == aid, jobs.c.status == "running"
+    ).exists()
+    with ctx.engine.connect() as conn:
+        if conn.scalar(select(running)):
+            raise RuntimeError("Port recovery deferred while the account has running jobs.")
+    ctx.reclaim_orphan_worker(acc)
+    if ctx.port_available(old):
+        return acc
+    for _ in range(3):
+        try:
+            new = ctx.allocate_port()
+        except HTTPException as error:
+            raise RuntimeError(
+                f"Port {old} unavailable. No free local worker port in configured range."
+            ) from error
+        if new == old or not ctx.port_available(new):
+            continue
+        try:
+            with ctx.engine.begin() as conn:
+                result = conn.execute(accounts.update().where(
+                    accounts.c.id == aid,
+                    accounts.c.port == old,
+                    accounts.c.archived_at.is_(None),
+                    ~running,
+                ).values(port=new))
+                if result.rowcount != 1:
+                    raise RuntimeError("Port recovery deferred: account or running jobs changed.")
+        except IntegrityError:
+            # A concurrent account registration can win the unique port constraint.
+            continue
+        if not hasattr(ctx, "relocated_ports"):
+            ctx.relocated_ports = {}
+        ctx.relocated_ports[aid] = new
+        ctx.health_cache.pop(aid, None)
+        getattr(ctx, "session_states", {}).pop(aid, None)
+        return dict(acc, port=new)
+    raise RuntimeError("Worker port contention: retry on the next scheduled wake.")
+
+
 def start_worker(ctx, acc, manual=True):
     with ctx.proc_guard:
         latest = ctx.query_account(acc["id"])
@@ -232,14 +293,6 @@ def start_worker(ctx, acc, manual=True):
         existing = ctx.processes.get(acc["id"])
         if existing and existing.poll() is None:
             return
-        if not ctx.port_available(acc["port"]):
-            # A hard-killed panel leaves its gateway behind holding this port. Reclaim only
-            # a process that provably belongs to this account, then retry once.
-            if not ctx.reclaim_orphan_worker(acc):
-                raise RuntimeError(
-                    "Worker port is occupied by a process that does not belong to this "
-                    f"account (port {acc['port']}); free it and start again."
-                )
         running = sum((1 for worker in ctx.processes.values() if worker.poll() is None))
         cap = ctx.setting("max_running_accounts")
         if running >= cap:
@@ -262,12 +315,15 @@ def start_worker(ctx, acc, manual=True):
                 "Linux browser display unavailable: install xvfb (apt install xvfb) so "
                 "each worker gets its own virtual display, or run under a real DISPLAY."
             )
+        acc = _launch_address(ctx, latest)
         worker = ctx.ensure_worker_copy(acc)
         env = worker_env(ctx, acc)
         cmd = worker_command()
         log_path = ctx.DATA / "accounts" / acc["id"] / "worker.log"
         h = open(log_path, "ab", buffering=0)
         try:
+            if acc["port"] != latest["port"]:
+                h.write(f"\n[manager] worker port recovered {latest['port']} -> {acc['port']}\n".encode())
             p = subprocess.Popen(
                 cmd,
                 cwd=str(worker),
