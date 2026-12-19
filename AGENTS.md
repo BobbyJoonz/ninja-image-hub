@@ -54,7 +54,12 @@ The docs above are the current description. Older versioned documents were remov
   `scripts/watch.py` raises a `provider_cooldown` alert only when every paid account is
   cooling (`accounts_cooldown >= accounts_paid > 0`); a partial cooldown or an older panel
   without the counters does not alert, and the alert combines with the other watch
-  conditions (unresolved unknown, identity, disk, queue stall).
+  conditions (unresolved unknown, identity, disk, queue stall). It can also watch the
+  local OS system drive (C: on Windows) via the opt-in `--system-drive-min-mb` (default 0
+  = off): below the threshold it raises `system_drive_low`; the watcher process reads its
+  own drive (not panel health), so the Hub's data volume being fine does not hide a full C:.
+  `system_drive_free_mb`/`system_drive_label` are read-only helpers; tests cover the
+  opt-in gate, threshold, unknown value and unreachable-wins behavior in `test_wave4_ops.py`.
 - Idle-reaped workers (`idle_stopped`) are NOT revived by the crash supervisor; they wait
   for queued work, the login page or a manual Start. Only real crashes of non-idle
   autostart workers are restarted.
@@ -370,8 +375,8 @@ The docs above are the current description. Older versioned documents were remov
 ## Required checks
 
 ```bash
-python -m pytest -q          # 555 passed, 2 skipped (local Windows)
-# Linux CI: 556 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
+python -m pytest -q          # 557 passed, 2 skipped (local Windows)
+# Linux CI: 558 passed, 1 skipped (the Windows-only DPAPI roundtrip test is skipped there;
 # local Windows skips are the symlink and POSIX file-mode tests)
 node --test tests/frontend.test.mjs
 node --check frontend/app.js # plus all frontend modules and preview/demo.js

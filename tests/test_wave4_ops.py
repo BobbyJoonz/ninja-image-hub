@@ -309,3 +309,48 @@ def test_watch_provider_cooldown_alert_only_when_all_paid_accounts_cooling():
         "unresolved_unknown",
         "provider_cooldown",
     ]
+
+def test_watch_system_drive_alert_only_when_opted_in_and_below_threshold():
+    watch = _watch()
+    clean = {
+        "accounts": 2,
+        "accounts_paid": 2,
+        "accounts_cooldown": 0,
+        "queued": 0,
+        "running_workers": 2,
+        "disk_free_mb": 9000,
+        "disk_low": False,
+        "unresolved_unknown": 0,
+        "accounts_identity_blocked": 0,
+    }
+    # Default: system-drive check is off; a low C: must not alert unless opted in.
+    assert watch.evaluate(clean, system_drive_free_mb=2500) == []
+    assert watch.evaluate(clean, system_drive_free_mb=2500, options={"system_drive_min_mb": 0}) == []
+    # Opted in and below threshold -> system_drive_low (with the local drive label).
+    alerts = watch.evaluate(
+        clean, system_drive_free_mb=2500,
+        options={"system_drive_min_mb": 4096}, system_drive_label="C:\\",
+    )
+    assert [a["key"] for a in alerts] == ["system_drive_low"]
+    assert "C:\\ has only 2500 MB free" in alerts[0]["text"]
+    assert "< 4096 MB" in alerts[0]["text"]
+    assert "data volume" in alerts[0]["text"]
+    # At/above threshold or unknown free space -> no alert.
+    assert watch.evaluate(clean, system_drive_free_mb=4096, options={"system_drive_min_mb": 4096}) == []
+    assert watch.evaluate(clean, system_drive_free_mb=None, options={"system_drive_min_mb": 4096}) == []
+    assert watch.evaluate(clean, system_drive_free_mb="bad", options={"system_drive_min_mb": 4096}) == []
+    # Unreachable stays terminal even with a low system drive.
+    assert [a["key"] for a in watch.evaluate(
+        None, system_drive_free_mb=100, options={"system_drive_min_mb": 4096}
+    )] == ["unreachable"]
+
+
+def test_watch_system_drive_helper_returns_mb_or_none(monkeypatch, tmp_path):
+    watch = _watch()
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(watch.shutil, "disk_usage", lambda _p: SimpleNamespace(free=5 * 1024**3))
+    assert watch.system_drive_free_mb() == 5120
+    monkeypatch.setattr(watch.shutil, "disk_usage", lambda _p: (_ for _ in ()).throw(OSError("no drive")))
+    assert watch.system_drive_free_mb() is None
+    assert ":" in watch.system_drive_label() or watch.system_drive_label() == "/"
