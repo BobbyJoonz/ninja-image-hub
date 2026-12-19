@@ -89,6 +89,8 @@ def safe_account(ctx, acc):
         ]
     } | ctx.account_status(acc)
     account["plan"] = plans.summary(acc)
+    from . import fleet
+    account["capacity"] = fleet.account(ctx, acc)
     account["plan_status"] = plans.account_plan_status(acc)
     account["plan_gate"] = admission.plan_gate(ctx, acc)
     account["free_image_limit"] = admission.free_limit(ctx, acc) if account["plan_status"] == "free" else 0

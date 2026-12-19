@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select, update, func
 
 from . import plan_policy, plans, admission
+from . import recovery
 
 
 class ProviderLimit(Exception):
@@ -35,6 +36,7 @@ STALE_RUNNING_ERROR = (
 # terminal failures, not upstream-uncertain outcomes. Anything else (timeout, server_error,
 from .execution import execute_job
 from .accounts import IDENTITY_BLOCKED_STATES
+from . import fleet
 from .gateway_errors import (
     CERTAIN_GATEWAY_FAILURE_KINDS,
     gateway_failure_text,
@@ -466,9 +468,13 @@ def _reap_idle_workers(ctx):
             continue
         last = ctx.account_activity.get(aid, now)
         # A drained browser yields earlier when another account needs its slot.
-        grace = min(timeout, 30) if getattr(ctx, "browser_waiting", ()) else timeout
+        grace = fleet.idle_seconds(ctx, aid, timeout)
         if now - last < grace:
             continue
+        with ctx.queue_guard:
+            if aid == getattr(ctx, "recovering_aid", None) or ctx.account_activity.get(aid, now) != last:
+                continue
+            ctx.suppressed_workers.add(aid)
         ctx.stop_worker(aid)
         # A reaped worker is not an operator stop: convert the suppression into an idle
         # marker so the next queued job or login page can wake it again.
@@ -603,6 +609,8 @@ def _dispatch_available(ctx):
         eligible = {}
         for aid in ids:
             acc = accs[aid]
+            if getattr(ctx, "recovering_aid", None) == aid:
+                continue
             parallel = min(
                 max(1, int(acc.get("parallel_limit") or 1)),
                 ctx.setting("gateway_max_tabs"),
@@ -655,6 +663,8 @@ def _dispatch_available(ctx):
                         .where(ctx.jobs.c.id == jid, ctx.jobs.c.status == "queued")
                         .values(status="running", started_at=ctx.now())
                     ).rowcount
+                    if changed and (row.get("n") == 1 or row.get("independent_images")):
+                        recovery.bind(ctx, conn, jid, acc)
                     if changed and plans.account_plan_status(acc) == "free":
                         conn.execute(ctx.free_usage.insert().values(
                             account_id=aid, job_id=jid, day=ctx.now()[:10]))
@@ -710,6 +720,8 @@ def scheduler_loop(ctx):
     while not ctx.queue_stop.is_set():
         try:
             admission.budget(ctx, refresh=True)
+            if hasattr(ctx, "worker_rss_mb"):
+                fleet.sample(ctx)
             if getattr(ctx, "pre_send_until", None):
                 with ctx.queue_guard:
                     ctx.pre_send_until = {k: t for k, t in ctx.pre_send_until.items()
@@ -729,6 +741,8 @@ def scheduler_loop(ctx):
             getattr(ctx, "_refresh_plans", lambda: 0)()
             _enforce_plan_policy(ctx)
             ctx._run_maintenance()
+            if hasattr(ctx, "receipt_tasks"):
+                recovery.tick(ctx)
             ctx._dispatch_available()
         except Exception as exc:
             print("[scheduler] dispatch error:", str(exc)[:300], file=sys.stderr)

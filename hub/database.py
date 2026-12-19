@@ -71,6 +71,16 @@ def initialize_database(ctx):
                 cursor.close()
 
     ctx.meta = MetaData()
+    ctx.receipt_tasks = Table(
+        "receipt_tasks", ctx.meta,
+        Column("job_id", String(36), primary_key=True),
+        Column("worker_id", String(36), nullable=False),
+        Column("owner", String(64), nullable=False),
+        Column("born", Integer, nullable=False),
+        Column("state", String(32), nullable=False),
+        Column("attempts", Integer, nullable=False),
+        Column("due", Integer, nullable=False, index=True),
+    )
 
     ctx.accounts = Table(
         "accounts",

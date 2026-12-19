@@ -2130,10 +2130,55 @@ def _patch_ready_image(worker):
     return True
 
 
+def _patch_receipts(worker):
+    chat = pathlib.Path(worker) / "src/chatgpt.js"
+    router = chat.parent / "routes/images.js"
+    if not chat.is_file() or not router.is_file():
+        return False
+    src, routes = chat.read_text(encoding="utf-8"), router.read_text(encoding="utf-8")
+    marker = "// ninja:single-image-turn"
+    if marker not in src or "hubOutputCount" not in routes or "ninja:ready-image" not in src:
+        return False
+    updated = src
+    if "// ninja:durable-turn-v1" in src:
+        updated = src[:src.index("// ninja:durable-turn-v1")] + src[src.index(marker):]
+    updated = updated.replace(marker, _asset("recover_turn.js").rstrip() + "\n\n" + marker, 1)
+    if "const finishReceipt =" not in updated:
+        anchor = "  const stopProgress = startHubImageProgress("
+        end = "} finally { stopProgress(); }"
+        if updated.count(anchor) != 1 or updated.count(end) != 1:
+            return False
+        updated = updated.replace(anchor, "  const finishReceipt = hubCapture(p, options.hubJobId, finalPrompt, options.hubOutputCount, conversationIdFromUrl(p.url()));\n" + anchor)
+        updated = updated.replace(end, "} finally { stopProgress(); finishReceipt(result); }")
+    if "module.exports.hubReadTurn =" not in updated:
+        updated = updated.rstrip() + "\nmodule.exports.hubReadTurn = hubReadTurn;\n"
+    route = routes
+    if "// ninja:recovery-route" in route:
+        start = route.index("// ninja:recovery-route")
+        route = route[:start] + route[route.index("module.exports = router;", start):]
+    if "module.exports = router;" in route:
+        route = route.replace("module.exports = router;", """// ninja:recovery-route
+router.post('/v1/hub/read-turn', async (req,res) => {
+  const id = req.body?.job;
+  if (!/^[a-f0-9-]{36}$/.test(id || '')) return res.sendStatus(400);
+  if (checkQueueFull(res,Date.now())) return;
+  try {
+    const saved = await submitJob(ctx => require('../chatgpt').hubReadTurn(id,ctx));
+    return res.json({saved:saved===true, reason:typeof saved==='string'?saved:null});
+  } catch { return res.status(409).json({saved:false}); }
+});
+module.exports = router;""", 1)
+    if route != routes:
+        router.write_text(route, encoding="utf-8")
+    if src != updated:
+        chat.write_text(updated, encoding="utf-8")
+    return src != updated or route != routes
+
+
 def apply_worker_patches(worker):
     """Apply every patch to ``worker``; never raises, returns the applied names."""
     applied = []
-    for name in PATCH_ORDER:
+    for name in (*PATCH_ORDER, "_patch_receipts"):
         function = globals()[name]
         try:
             if function(worker):

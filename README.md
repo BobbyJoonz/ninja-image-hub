@@ -4,6 +4,10 @@
 
 # Ninja Image Hub
 
+## 0.25.0 — verified retrieval and fleet operations
+
+The private agent API exposes `GET /v1/fleet/capacity` and an authenticated, read-only `POST /v1/fleet/lookup`. An unknown single-image submission with a valid worker receipt can recover its original without another generation. A recovered file still needs content review. See [operations](docs/OPERATIONS_FA.md) for node setup, limits and measurement.
+
 **A self-hosted control plane that turns ChatGPT's web UI into a multi-account image factory — durable queue, fair dispatch, isolated browser workers, private originals.**
 
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)

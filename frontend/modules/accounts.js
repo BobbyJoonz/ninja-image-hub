@@ -162,6 +162,11 @@ export function openAccountDetails(id) {
         ${detailRow("Status", `<span class="pill ${esc(a.runtime)}">● ${esc(a.runtime)}</span>`)}
         ${detailRow("Memory", a.memory_mb == null ? "—" : esc(`${a.memory_mb} MiB`))}
         ${detailRow("Parallel jobs", esc(String(a.parallel_limit || 1)))}
+        ${detailRow("Worker / dispatch", esc([a.capacity?.health || "unknown", a.capacity?.blocked || (a.capacity?.enabled ? "enabled" : "off")].join(" · ")))}
+        ${detailRow("Provider quota", "Not reported")}
+        ${detailRow("Local grant left (UTC)", a.capacity?.local_limit == null ? "—" : esc(a.capacity.local_remaining + " / " + a.capacity.local_limit))}
+        ${detailRow("Next eligibility check", esc(a.capacity?.retry_after || "—"))}
+        ${detailRow("Worker RSS / peak (MiB)", esc([a.capacity?.rss_mb ?? "—", a.capacity?.peak_rss_mb ?? "—"].join(" / ")))}
         ${detailRow("Dispatch", blocked ? '<span class="chip warn">blocked by identity</span>' : dispatchEnabled(a) ? "on" : "paused")}
         ${detailRow("Cooldown", cooldownDetail(a))}
         ${detailRow("Autostart", a.autostart ? "on" : "off")}

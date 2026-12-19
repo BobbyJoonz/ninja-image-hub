@@ -106,7 +106,8 @@ def budget(ctx, *, refresh=False):
         # Cold browser startup costs far more than a new job on a warm worker.
         hot = ram < max(256, guard // 2) or (swap is not None and swap < 96 and ram < max(768, guard))
         slots = 0 if hot else min(limit, active + max(1, (ram - guard) // 256))
-        starts = 0 if hot or ram < guard else min(2, 1 + (ram - guard) // 768)
+        cold_cost = max(768, int(max(getattr(ctx, "worker_peaks", {}).values(), default=0)))
+        starts = 0 if hot or ram < guard else min(2, 1 + (ram - guard) // cold_cost)
         reason = "memory_pressure" if hot else None
     except (OSError, ValueError, psutil.Error):
         ram = swap = None

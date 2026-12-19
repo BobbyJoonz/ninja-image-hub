@@ -450,6 +450,24 @@ def create_app():
         dependencies=[Depends(ctx.require_agent)],
         status_code=202,
     )(ctx.agent_generate)
+    from . import fleet
+    app.get("/v1/fleet/capacity", dependencies=[Depends(ctx.require_agent)])(lambda: fleet.snapshot(ctx))
+
+    @app.post("/v1/fleet/lookup", dependencies=[Depends(ctx.require_agent)])
+    def lookup_receipt(body: dict):
+        from fastapi import HTTPException
+        from sqlalchemy import select
+        import re
+        j = ctx.jobs
+        key, aid = body.get("idempotency_key"), body.get("account_id")
+        if not isinstance(key, str) or not re.fullmatch("fleet-[0-9a-f]{64}", key) or not isinstance(aid, str):
+            raise HTTPException(422, "Invalid receipt")
+        with ctx.engine.connect() as c:
+            row = c.execute(select(j.c.id, j.c.status).where(
+                j.c.account_id == aid, j.c.idempotency_key == key)).mappings().first()
+        if not row:
+            raise HTTPException(404, "Unconfirmed")
+        return dict(row)
     app.get("/api/jobs", dependencies=[Depends(ctx.require_admin)])(ctx.list_jobs)
     app.get("/api/jobs/{job_id}", dependencies=[Depends(ctx.require_admin)])(
         ctx.job_detail

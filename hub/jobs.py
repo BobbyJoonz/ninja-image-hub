@@ -546,6 +546,11 @@ def agent_job(ctx, job_id: str):
     if not row:
         raise HTTPException(404, "Job not found.")
     result=ctx.serialize_job(dict(row), agent=True)
+    if row["status"] == "unknown":
+        with ctx.engine.connect() as conn:
+            t = ctx.receipt_tasks
+            task = conn.execute(select(t.c.state, t.c.attempts).where(t.c.job_id == job_id)).first()
+        result["recovery"] = {"state": task[0], "reads": task[1]} if task else {"state":"no_receipt"}
     if row["status"]=="running" and row["independent_images"]:
         path=progress_path(ctx,row["account_id"],job_id)
         if path and not path.is_symlink():
