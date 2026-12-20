@@ -149,3 +149,36 @@ el("webRefresh").onclick = () => run(refresh);
 el("webStudio").ontoggle = () => {
   if (el("webStudio").open) run(refresh);
 };
+
+// Keep the single-use desktop capability out of query strings and persistent storage.
+const qwenButtons = document.querySelectorAll("[data-qwen-login]");
+const qwenStatus = (text) => {
+  for (const label of document.querySelectorAll("[data-qwen-status]")) label.textContent = text;
+};
+async function openQwenLogin() {
+  const tab = window.open("about:blank", "_blank");
+  if (!tab) {
+    qwenStatus("Allow pop-ups for this Hub, then try again.");
+    return;
+  }
+  tab.opener = null;
+  tab.document.title = "Qwen · Ninja Image Hub";
+  tab.document.body.textContent = "Opening the private server browser…";
+  for (const button of qwenButtons) button.disabled = true;
+  qwenStatus("Starting Chrome on the VPS…");
+  try {
+    const data = await api("/api/providers/qwen/login", {
+      method: "POST", signal: AbortSignal.timeout(42000),
+    });
+    if (!/^[a-f0-9]{48}$/.test(data.ticket)) throw Error("Sign-in is unavailable on this installation.");
+    if (tab.closed) throw Error("Tab closed. Try again in one minute.");
+    tab.location.replace(location.origin + "/provider-desktop#panel." + data.ticket);
+    qwenStatus("Check the new tab. Confirm your account in Qwen, then select Disconnect.");
+  } catch (error) {
+    if (!tab.closed) tab.close();
+    qwenStatus(error.message || "Use Qwen-Login.cmd if the private desktop is unavailable.");
+  } finally {
+    for (const button of qwenButtons) button.disabled = false;
+  }
+}
+for (const button of qwenButtons) button.onclick = openQwenLogin;

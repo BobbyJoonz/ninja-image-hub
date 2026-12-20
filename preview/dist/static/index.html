@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="/static/styles/features.css" />
     <link rel="stylesheet" href="/static/styles/command.css" />
     <link rel="stylesheet" href="/static/styles/craft.css" />
-    <link rel="stylesheet" href="/static/styles/darkroom.css" />
+    <link rel="stylesheet" href="/static/styles/darkroom.css?v=qwen-login1" />
   </head>
   <body class="booting">
     <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -642,6 +642,23 @@
                 <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#lc-plus"></use></svg> Add account
               </button>
             </div>
+            <section class="qwen-access" aria-label="Qwen web sign-in">
+              <svg class="qwen-mark" aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round">
+                <rect x="3" y="5" width="34" height="25" rx="5"/><path d="M3 12h34M14 35h12M20 30v5M8 9h2m2 0h2"/>
+                <path d="M23 18a4.5 4.5 0 1 1-6 6 4.5 4.5 0 0 1 6-6Zm0 6 4 3"/>
+              </svg>
+              <div>
+                <strong>Qwen</strong>
+                <p>Sign in on the VPS or check the saved account. Enter credentials only on the provider’s site.</p>
+                <p role="status" data-qwen-status></p>
+              </div>
+              <button class="btn primary" type="button" data-qwen-login>Sign in to Qwen ↗</button>
+              <details class="qwen-methods">
+                <summary>Other ways to sign in</summary>
+                <p>On your PC, run <code>Qwen-Login.cmd</code> to open the same VPS profile.</p>
+                <p><a href="https://qwen.ai/" target="_blank" rel="noopener noreferrer">Open Qwen on this device ↗</a> · This session stays on this device.</p>
+              </details>
+            </section>
             <div id="accountsAlerts" class="alert-rail" aria-live="polite" aria-label="Account alerts"></div>
             <div class="notice info">
               <span>ⓘ</span
@@ -860,7 +877,9 @@
                 </form>
                 <details id="webStudio">
                   <summary>Web providers · Gemini, Qwen &amp; more</summary>
-                  <p class="fine-print">Operator assisted · no automatic submission. Sign in directly on the provider site. For a persistent VPS login, start Gemini-VPS.cmd or Qwen-VPS.cmd on your PC. Choose the task number before downloading one original. The Hub imports it for review.</p>
+                  <p class="fine-print">Manual submission. For Gemini use Gemini-VPS.cmd. For Qwen, sign in here and use Qwen-VPS.cmd to select a prepared task.</p>
+                  <button class="btn" type="button" data-qwen-login>Sign in to Qwen on VPS ↗</button>
+                  <p class="fine-print" role="status" data-qwen-status></p>
                   <p id="webMetrics" class="fine-print"></p>
                   <form id="webForm">
                     <label for="webProvider">Provider</label>
@@ -1513,6 +1532,6 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
       </p></noscript
     >
     <script type="module" src="/static/app.js"></script>
-    <script type="module" src="/static/modules/providers.js?v=sets1"></script>
+    <script type="module" src="/static/modules/providers.js?v=qwen-login1"></script>
   </body>
 </html>

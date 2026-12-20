@@ -1,0 +1,25 @@
+[Unit]
+Description=Ninja Image Hub interactive Qwen sign-in
+After=network.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=nih-desk-qwen
+StateDirectory=nih-desk-qwen
+StateDirectoryMode=0700
+RuntimeDirectory=nih-panel-qwen
+RuntimeDirectoryMode=0700
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/bin/python3 -B /opt/ninja-image-hub/current/scripts/provider_desktop.py qwen
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+MemoryMax=1050M
+TasksMax=256
+RuntimeMaxSec=1260
+TimeoutStopSec=15
+UMask=0077

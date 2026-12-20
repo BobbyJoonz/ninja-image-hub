@@ -1,0 +1,13 @@
+[Unit]
+Description=Ninja Image Hub private Qwen login socket
+
+[Socket]
+ListenStream=/run/nih-qwen-login.sock
+SocketUser=ninja-image
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
