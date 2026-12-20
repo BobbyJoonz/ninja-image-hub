@@ -84,3 +84,15 @@ def test_private_ticket(tmp_path):
     assert not valid(tmp_path,"")
     os.utime(p,(time.time()-101,)*2)
     assert not valid(tmp_path,t)
+
+
+def test_qwen_desktop_targets_chat_not_marketing_site(hub):
+    from scripts.provider_desktop import SITES
+    from hub.provider_view import PAGE
+    http, _ = hub
+    auth(http)
+    sites = http.get("/api/provider-tasks").json()["sites"]
+    assert SITES["qwen"] == sites["qwen"] == "https://chat.qwen.ai/"
+    assert SITES["gemini"] == "https://gemini.google.com/app"
+    assert PAGE.index("history.replaceState") < PAGE.index("await import(")
+    assert "if(panel) location.replace('/#qwen')" in PAGE

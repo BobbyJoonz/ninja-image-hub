@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="/static/styles/features.css" />
     <link rel="stylesheet" href="/static/styles/command.css" />
     <link rel="stylesheet" href="/static/styles/craft.css" />
-    <link rel="stylesheet" href="/static/styles/darkroom.css?v=qwen-local2" />
+    <link rel="stylesheet" href="/static/styles/darkroom.css?v=qwen-direct3" />
   </head>
   <body class="booting">
     <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -648,14 +648,14 @@
               </svg>
               <div>
                 <strong>Qwen</strong>
-                <p>Sign in at qwen.ai in your own browser. Your session stays on this device.</p>
+                <p>Open chat.qwen.ai in the private server browser. Sign in there, then disconnect. The profile stays on the VPS.</p>
                 <p role="status" data-qwen-status></p>
               </div>
-              <button class="btn primary" type="button" data-qwen-local>Open Qwen on this device ↗</button>
+              <button class="btn primary" type="button" data-qwen-login>Sign in to Qwen on VPS →</button>
               <details class="qwen-methods">
-                <summary>Sign in on the server instead</summary>
-                <button class="btn" type="button" data-qwen-login>Sign in to Qwen on VPS ↗</button>
-                <p>On your PC, run <code>Qwen-Login.cmd</code> to open the same VPS profile.</p>
+                <summary>Other ways to open Qwen</summary>
+                <p><a href="https://chat.qwen.ai/" target="_blank" rel="noopener noreferrer" data-qwen-local>Open Chat on this device ↗</a> · Local only. This does not connect the VPS.</p>
+                <p>On your PC, <code>Qwen-Login.cmd</code> opens the same VPS profile.</p>
               </details>
               <button class="btn" type="button" data-qwen-studio>Continue to Qwen tasks →</button>
 
@@ -878,9 +878,9 @@
                 </form>
                 <details id="webStudio">
                   <summary>Web providers · Gemini, Qwen &amp; more</summary>
-                  <p class="fine-print">Manual submission. For Gemini use Gemini-VPS.cmd. For Qwen, sign in on this device, prepare a task below and import the result here. Qwen-VPS.cmd uses a separate server profile.</p>
-                  <button class="btn primary" type="button" data-qwen-local>Open Qwen on this device ↗</button>
-                  <button class="btn" type="button" data-qwen-login>Sign in to Qwen on VPS ↗</button>
+                  <p class="fine-print">Manual submission. For Gemini use Gemini-VPS.cmd. For Qwen, sign in on the VPS before preparing a task. Local chat uses a separate profile. Import the original here.</p>
+                  <button class="btn primary" type="button" data-qwen-login>Sign in to Qwen on VPS →</button>
+                  <a class="btn" href="https://chat.qwen.ai/" target="_blank" rel="noopener noreferrer" data-qwen-local>Local chat only ↗</a>
                   <p class="fine-print" role="status" data-qwen-status></p>
                   <p id="webMetrics" class="fine-print"></p>
                   <form id="webForm">
@@ -1534,6 +1534,6 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
       </p></noscript
     >
     <script type="module" src="/static/app.js"></script>
-    <script type="module" src="/static/modules/providers.js?v=qwen-local2"></script>
+    <script type="module" src="/static/modules/providers.js?v=qwen-direct3"></script>
   </body>
 </html>

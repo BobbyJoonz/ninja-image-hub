@@ -14,29 +14,84 @@ ROOT = Path("/run")
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ninja Image Hub | Private server desktop</title>
-<style>body{background:#101820;color:#eef6fa;margin:0;font:15px system-ui}
-header{height:56px;display:flex;align-items:center;gap:15px;padding:0 20px}
-button{color:#10202a;background:#9cedcb;padding:8px 18px;border:0;border-radius:8px;margin-left:auto}
-main{width:100vw;height:calc(100vh - 56px)}small{color:#a1bbcf}</style>
-<header><b>Ninja Image Hub</b><span id="state">Connecting…</span>
-<small>Sign in only in Chrome. Disconnect closes the panel browser and keeps its profile.</small>
-<button id="close">Disconnect</button></header><main></main>
+<style>
+*{box-sizing:border-box}body{background:#101820;color:#eef6fa;margin:0;font:15px system-ui;
+height:100vh;height:100dvh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px}
+button,a{font:inherit;color:#10202a;background:#9cedcb;padding:8px 14px;border:0;border-radius:8px;
+cursor:pointer;text-decoration:none}#close{margin-left:auto}#size{background:#d4e3ee}
+main{width:100%;min-height:0;flex:1;overflow:hidden}small{color:#c1d2df}
+@media(max-width:700px){header{font-size:13px}small{width:100%}}
+</style>
+<header><b id="brand">Ninja Image Hub</b><span id="state" role="status">Connecting…</span>
+<small id="hint">Sign in inside Chrome. Disconnect when done.</small>
+<button id="size" hidden>100%</button><button id="close" hidden>Disconnect</button>
+<a id="back" href="/" hidden>Back to Hub</a></header><main></main>
 <script type="module">
-import RFB from '/desk-assets/core/rfb.js';
 const fragment = location.hash.slice(1);
+history.replaceState(null, '', location.pathname);
 const panel = fragment.startsWith('panel.');
 const ticket = panel ? fragment.slice(6) : fragment;
-history.replaceState(null, '', location.pathname);
-const state = document.getElementById('state');
-if (/^[a-f0-9]{48}$/.test(ticket)) {
- const display = new RFB(document.querySelector('main'), 'wss://' + location.host + '/desk-stream',
-                  {wsProtocols:['binary',(panel ? 'panel.' : 'desk.')+ticket]});
- display.scaleViewport=true;
- display.resizeSession=false;
- display.addEventListener('connect',()=>{state.textContent='Connected · private server browser'});
- display.addEventListener('disconnect',()=>{state.textContent=panel?'Disconnected · reopen from Accounts':'Disconnected · reopen the launcher to sign in'});
- document.getElementById('close').onclick=()=>display.disconnect();
-} else {state.textContent='Open the VPS launcher to connect.'}
+const state = document.getElementById('state'), back = document.getElementById('back');
+const close = document.getElementById('close'), size = document.getElementById('size');
+const hint = document.getElementById('hint');
+if (panel) {
+ document.getElementById('brand').textContent='Qwen · VPS';
+ hint.textContent='Check chat.qwen.ai in Chrome. Sign in, confirm your account there, then disconnect.';
+ back.href='/#qwen';
+ close.textContent='Disconnect & return';
+}
+let ended=false, display;
+function finish(message) {
+ if (ended) return;
+ ended=true;
+ state.textContent=message;
+ close.hidden=size.hidden=true;
+ hint.textContent=panel?'Reopen the browser from Accounts to check your sign-in.':'Reopen the launcher to connect.';
+ back.hidden=false;
+ document.querySelector('main').replaceChildren();
+}
+async function connect() {
+ if (!/^[a-f0-9]{48}$/.test(ticket)) return finish('This link is missing or expired.');
+ const timeout=setTimeout(()=>{
+   finish('Display connection timed out.');
+   display?.disconnect();
+ }, 20000);
+ try {
+   const {default:RFB}=await import('/desk-assets/core/rfb.js');
+   if (ended) return;
+   display = new RFB(document.querySelector('main'), 'wss://' + location.host + '/desk-stream',
+                    {wsProtocols:['binary',(panel ? 'panel.' : 'desk.')+ticket]});
+   display.scaleViewport=true;
+   display.resizeSession=false;
+   display.addEventListener('connect',()=>{
+     clearTimeout(timeout);
+     if (ended) return;
+     state.textContent='Browser connected';
+     close.hidden=size.hidden=false;
+     display.focus();
+   });
+   display.addEventListener('disconnect',()=>{
+     clearTimeout(timeout);
+     finish('Browser disconnected.');
+   });
+   size.onclick=()=>{
+     display.scaleViewport=!display.scaleViewport;
+     size.textContent=display.scaleViewport?'100%':'Fit';
+     display.focus();
+   };
+   close.onclick=()=>{
+     display.disconnect();
+     if(panel) location.replace('/#qwen');
+   };
+   window.addEventListener('pagehide',()=>display.disconnect(),{once:true});
+ } catch {
+   clearTimeout(timeout);
+   finish('Could not load the private display.');
+   display?.disconnect();
+ }
+}
+connect();
 </script></html>"""
 
 

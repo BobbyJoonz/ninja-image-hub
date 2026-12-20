@@ -4968,8 +4968,7 @@ html[dir="rtl"] .onboarding-step .step-copy * {
 .qwen-methods summary { cursor: pointer; color: var(--accent2); }
 .qwen-methods a { color: var(--txt); text-decoration: underline; }
 .qwen-access [data-qwen-studio] { grid-column: 3; }
-.qwen-access [data-qwen-status] a, #webStudio [data-qwen-status] a { color: inherit; text-decoration: underline; }
-.qwen-methods .btn { margin-top: 10px; }
+.qwen-access [data-qwen-login]:focus-visible { outline: 2px solid var(--accent2); outline-offset: 4px; }
 #webTasks .qwen-guide { line-height: 1.6; color: var(--sub); max-width: 64ch; }
 #webTasks .qwen-return { display: block; overflow-wrap: anywhere; color: var(--accent2); }
 #webTasks input[type=file] { max-width: 100%; }

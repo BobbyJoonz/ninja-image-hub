@@ -10,7 +10,7 @@ import subprocess as sp
 import sys
 import time
 
-SITES = {"gemini": "https://gemini.google.com/app", "qwen": "https://qwen.ai/"}
+SITES = {"gemini": "https://gemini.google.com/app", "qwen": "https://chat.qwen.ai/"}
 
 
 def finished(inbox):

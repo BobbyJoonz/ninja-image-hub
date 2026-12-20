@@ -18,7 +18,7 @@ from . import media, uploads
 
 SITES = {
     "gemini": "https://gemini.google.com/app",
-    "qwen": "https://qwen.ai/",
+    "qwen": "https://chat.qwen.ai/",
     "bing": "https://www.bing.com/images/create",
     "leonardo": "https://app.leonardo.ai/",
     "chatgpt": "https://chatgpt.com/",

@@ -66,10 +66,7 @@ function card(t, sites) {
       return "Copied. Attach the reference on the provider site if applicable.";
     }));
     if (t.provider === "qwen") {
-      const open = element("button", "Open Qwen ↗");
-      open.type = "button";
-      open.className = "btn primary";
-      open.onclick = openLocalQwen;
+      const open = link("Local Qwen chat ↗", "https://chat.qwen.ai/");
       const guide = element("p", "Paste the brief in Qwen, attach any reference and save the original. Return here to import it. This link opens only this task and requires Hub sign-in.");
       guide.className = "qwen-guide";
       const resume = element("a", "Return to this task · " + t.id.slice(0, 8));
@@ -211,7 +208,23 @@ function showQwen(id) {
   studio.scrollIntoView({ block: "start" });
 }
 function onReturn() {
-  if (el("app").hidden || !location.hash.startsWith("#qwen-return=")) return;
+  if (el("app").hidden) return;
+  if (location.hash === "#qwen") {
+    const focusLogin = () => {
+      const button = document.querySelector(".qwen-access [data-qwen-login]");
+      button.scrollIntoView({ block: "center" });
+      button.focus({ preventScroll: true });
+    };
+    history.replaceState(history.state, "", location.pathname + location.search);
+    if (document.querySelector('.qwen-access').closest('[data-page]')?.hidden) {
+      document.addEventListener("ninja:view", e => {
+        if (e.detail.view === "accounts") focusLogin();
+      }, { once: true });
+      document.querySelector('[data-view="accounts"]').click();
+    } else focusLogin();
+    return;
+  }
+  if (!location.hash.startsWith("#qwen-return=")) return;
   const match = /^#qwen-return=([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(location.hash);
   history.replaceState(history.state, "", location.pathname + location.search);
   if (match) showQwen(match[1]);
@@ -230,50 +243,43 @@ document.addEventListener("ninja:session-lost", () => {
 });
 document.querySelector("[data-qwen-studio]").onclick = () => showQwen();
 
-function openLocalQwen() {
-  const url = "https://qwen.ai/";
-  try {
-    window.open(url, "_blank", "popup,noopener,noreferrer,width=1024,height=800");
-  } catch {
-    // A browser policy may block popups. Keep a regular link available.
-  }
-  for (const label of document.querySelectorAll("[data-qwen-status]")) {
-    const fallback = link("Open in a tab", url);
-    fallback.className = "";
-    label.replaceChildren("Sign in at qwen.ai, then return here. No popup? ", fallback);
-  }
-}
-for (const button of document.querySelectorAll("[data-qwen-local]")) button.onclick = openLocalQwen;
-
-// Keep the single-use desktop capability out of query strings and persistent storage.
+// Only a deliberate click may start a desktop. The fragment never reaches access logs.
 const qwenButtons = document.querySelectorAll("[data-qwen-login]");
 const qwenStatus = (text) => {
   for (const label of document.querySelectorAll("[data-qwen-status]")) label.textContent = text;
 };
+let openingDesktop = false;
 async function openQwenLogin() {
-  const tab = window.open("about:blank", "_blank");
-  if (!tab) {
-    qwenStatus("Allow pop-ups for this Hub, then try again.");
-    return;
-  }
-  tab.opener = null;
-  tab.document.title = "Qwen · Ninja Image Hub";
-  tab.document.body.textContent = "Opening the private server browser…";
+  if (openingDesktop || el("app").hidden) return;
+  if (busy) return qwenStatus("Wait for the current task to finish, then sign in.");
+  if ((el("webPrompt").value || el("webReference").files.length ||
+       Array.from(document.querySelectorAll("#webTasks input[type=file]")).some(field => field.files.length)) &&
+      !confirm("Opening the server browser leaves this page. Unsubmitted text or files may be lost. Continue?")) return;
+  openingDesktop = true;
   for (const button of qwenButtons) button.disabled = true;
-  qwenStatus("Starting Chrome on the VPS…");
+  qwenStatus("Starting the server browser in this tab…");
   try {
     const data = await api("/api/providers/qwen/login", {
       method: "POST", signal: AbortSignal.timeout(42000),
     });
-    if (!/^[a-f0-9]{48}$/.test(data.ticket)) throw Error("Sign-in is unavailable on this installation.");
-    if (tab.closed) throw Error("Tab closed. Try again in one minute.");
-    tab.location.replace(location.origin + "/provider-desktop#panel." + data.ticket);
-    qwenStatus("Check the new tab. Confirm your account in Qwen, then select Disconnect.");
+    if (el("app").hidden) return;
+    if (typeof data.ticket !== "string" || !/^[a-f0-9]{48}$/.test(data.ticket)) {
+      throw Error("Invalid desktop link. Please reopen Accounts.");
+    }
+    location.assign(location.origin + "/provider-desktop#panel." + data.ticket);
+    return;
   } catch (error) {
-    if (!tab.closed) tab.close();
-    qwenStatus(error.message || "Use Qwen-Login.cmd if the private desktop is unavailable.");
-  } finally {
-    for (const button of qwenButtons) button.disabled = false;
+    qwenStatus(error.name === "TimeoutError" ? "The server browser timed out. Wait one minute before retrying." :
+      error.message || "Could not open the server browser. Try Qwen-Login.cmd.");
   }
+  openingDesktop = false;
+  for (const button of qwenButtons) button.disabled = false;
 }
+function resetDesktop() {
+  openingDesktop = false;
+  for (const button of qwenButtons) button.disabled = false;
+  qwenStatus("");
+}
+window.addEventListener("pageshow", event => { if (event.persisted) resetDesktop(); });
+document.addEventListener("ninja:session-lost", resetDesktop);
 for (const button of qwenButtons) button.onclick = openQwenLogin;
