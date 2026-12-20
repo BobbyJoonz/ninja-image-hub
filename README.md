@@ -4,6 +4,10 @@
 
 # Ninja Image Hub
 
+## 0.31.0 — private provider desktops
+
+On a configured private VPS, use the Windows launchers in scripts to open separate Gemini and Qwen profiles and collect a single operator download into a matching review task. See [login](docs/LOGIN_FA.md) and [deployment](docs/DEPLOY_LINUX_FA.md). Provider login, prompt submission and download clicks are interactive. No provider API keys are needed.
+
 ## 0.30.0 — queue priorities and assisted web providers
 
 Studio accepts P0–P3 with one minute of aging per class. See the queue timing sample and separate Gemini, Qwen, Bing, Leonardo and ChatGPT handoffs under **Studio → Web providers**. These are operator-assisted jobs. Open the provider, check the signed-in workspace, copy the brief, attach any reference there, and import the original here for review. The Hub cannot verify the external account or source from a file. No web credentials are stored by this feature and it never sends prompts by itself. Existing ChatGPT worker jobs still use the normal generation form.
