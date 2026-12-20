@@ -24,6 +24,7 @@ class QwenLogin:
     def __init__(self, origin, validate):
         self.origin = origin
         self.validate = validate
+        self.profile = None
         self.busy = False
         self.pending = None
         self.writer = None
@@ -41,7 +42,7 @@ class QwenLogin:
         identity = owner(request.session)
         if not identity or request.headers.get("origin") != self.origin:
             raise HTTPException(403, "Use your private Hub address and sign in again.")
-        if self.busy or any((Path("/run") / ("nih-desk-" + name) / "rfb").exists()
+        if (self.profile and self.profile.busy) or self.busy or any((Path("/run") / ("nih-desk-" + name) / "rfb").exists()
                             for name in ("qwen", "gemini")):
             raise HTTPException(409, "A private browser is open. Close it before trying again.")
         if not SOCKET.is_socket():
@@ -79,9 +80,14 @@ class QwenLogin:
             pass
         finally:
             self.close()
+            if self.profile:
+                self.profile.start(after_login=True)
 
 
 def register(app, ctx, origin, validate):
     login = QwenLogin(origin, validate)
     app.post("/api/providers/qwen/login", dependencies=[Depends(ctx.csrf_admin)])(login.start)
+    if hasattr(ctx, "DATA"):
+        from . import qwen_profile
+        login.profile = qwen_profile.register(app, ctx, login)
     return login

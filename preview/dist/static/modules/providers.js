@@ -283,3 +283,28 @@ function resetDesktop() {
 window.addEventListener("pageshow", event => { if (event.persisted) resetDesktop(); });
 document.addEventListener("ninja:session-lost", resetDesktop);
 for (const button of qwenButtons) button.onclick = openQwenLogin;
+
+let checkingProfile = false;
+document.addEventListener("click", async event => {
+  const button = event.target.closest?.("[data-qwen-action]");
+  if (!button || el("app").hidden) return;
+  const action = button.dataset.qwenAction;
+  if (action === "open") return openQwenLogin();
+  if (action === "tasks") return showQwen();
+  if (action !== "check" || checkingProfile || openingDesktop) return;
+  checkingProfile = true;
+  button.disabled = true;
+  qwenStatus("");
+  try {
+    await api("/api/providers/qwen/check", { method: "POST" });
+    el("accountsRefresh").click();
+  } catch (error) {
+    qwenStatus(error.message || "Could not check the Qwen profile.");
+    const warning = element("p", error.message || "Check unavailable");
+    warning.setAttribute("role", "alert");
+    button.closest("[data-web-account]")?.append(warning);
+  } finally {
+    checkingProfile = false;
+    button.disabled = false;
+  }
+});

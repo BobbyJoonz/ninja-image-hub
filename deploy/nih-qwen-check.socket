@@ -1,0 +1,13 @@
+[Unit]
+Description=Ninja Image Hub Qwen profile check socket
+
+[Socket]
+ListenStream=/run/nih-qwen-check.sock
+SocketUser=ninja-image
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

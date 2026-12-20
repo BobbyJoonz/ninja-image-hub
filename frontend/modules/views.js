@@ -1,3 +1,4 @@
+import { qwenCard, profileLabel } from "./qwen_account.js";
 import { S } from "./state.js";
 import { uiIcon } from "./dom.js";
 import {
@@ -98,10 +99,21 @@ function renderGenAccountHint(a) {
 export function renderAll() {
   const active = S.accounts.filter((a) => !a.archived_at),
     archived = S.accounts.filter((a) => a.archived_at);
-  $("navAccountCount").textContent = active.length;
-  $("accountCount").textContent = active.length;
+  const profile = S.overview.qwen;
+  const webCard = qwenCard(profile);
+  const count = active.length + Number(Boolean(webCard));
+  $("navAccountCount").textContent = count;
+  $("accountCount").textContent = count;
+  if ($("qwenSummary")) {
+    $("qwenSummary").textContent = profile
+      ? profileLabel(profile) + (webCard ? " · Listed in Active accounts" : " · Private VPS browser")
+      : "Open the private server browser to sign in at chat.qwen.ai.";
+    $("qwenCheck").hidden = !profile;
+    $("qwenCheck").disabled = Boolean(profile?.checking);
+    $("qwenOpen").textContent = profile?.status === "session_ready" ? "Open Qwen on VPS →" : "Sign in to Qwen on VPS →";
+  }
   $("archivedCount").textContent = archived.length;
-  setCounter($("statAccounts"), S.overview.accounts || 0);
+  setCounter($("statAccounts"), count);
   setCounter($("statComplete"), S.overview.completed || 0);
   setCounter($("statJobs"), S.overview.jobs || 0);
   setCounter($("statActive"), S.overview.active || 0);
@@ -129,12 +141,9 @@ export function renderAll() {
       queuedByAccount[job.account_id] =
         (queuedByAccount[job.account_id] || 0) + 1;
   }
-  $("overviewAccounts").innerHTML = accountCards(
-    active.slice(0, 4),
-    false,
-    queuedByAccount,
-  );
-  $("accountList").innerHTML = accountCards(active, false, queuedByAccount);
+  const withWeb = items => (items.length || !webCard ? accountCards(items, false, queuedByAccount) : "") + webCard;
+  $("overviewAccounts").innerHTML = withWeb(active.slice(0, webCard ? 3 : 4));
+  $("accountList").innerHTML = withWeb(active);
   $("archivedList").innerHTML = accountCards(archived, true, queuedByAccount);
   $("archivedList").hidden = !$("showArchived").checked;
   const select = $("genAccount");

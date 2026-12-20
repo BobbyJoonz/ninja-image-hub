@@ -217,6 +217,7 @@ def overview(ctx):
         ).scalar_one()
     return {
         "accounts": acc_count,
+        **({"qwen": ctx.qwen_profile.snapshot()} if getattr(ctx, "qwen_profile", None) else {}),
         "jobs": total_jobs,
         "completed": complete,
         "active": queued,

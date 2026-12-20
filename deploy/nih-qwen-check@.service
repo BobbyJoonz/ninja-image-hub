@@ -1,0 +1,25 @@
+[Unit]
+Description=Ninja Image Hub read-only Qwen profile check
+After=network.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=nih-desk-qwen
+StateDirectory=nih-desk-qwen
+StateDirectoryMode=0700
+RuntimeDirectory=nih-check-qwen
+RuntimeDirectoryMode=0700
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/bin/flock -w 10 /var/lib/nih-desk-qwen/.desktop.lock /usr/bin/xvfb-run -a -s "-screen 0 1280x900x24 -nolisten tcp" /usr/local/bin/node /opt/ninja-image-hub/current/scripts/qwen/worker.mjs qwen --profile
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+MemoryMax=1050M
+TasksMax=256
+RuntimeMaxSec=95
+TimeoutStopSec=15
+UMask=0077

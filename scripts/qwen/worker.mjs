@@ -71,8 +71,10 @@ async function main() {
   if (!process.getuid() || home!=='/var/lib/nih-desk-'+provider) throw new Error('bad_user');
   process.umask(0o077);
   const input=[];
-  for await (const chunk of process.stdin) input.push(chunk);
-  const task=JSON.parse(Buffer.concat(input).toString());
+  // The check socket has one fixed operation. Never interpret client bytes as tasks.
+  const profileOnly=provider==='qwen' && process.argv[3]==='--profile';
+  if(!profileOnly) for await (const chunk of process.stdin) input.push(chunk);
+  const task=profileOnly ? null : JSON.parse(Buffer.concat(input).toString());
   async function browser(fn) {
     const {chromium}=createRequire(import.meta.url)('../../vendor/gpt-web-gateway/node_modules/playwright-core');
     const profile=join(home,'browser');
@@ -89,7 +91,29 @@ async function main() {
       return await fn(page);
     } finally {await context.close();}
   }
-  if(task.probe===true) {
+  if(profileOnly) {
+    const plan=await browser(async page=>{
+      await ready(page);
+      // Restrict plan detection to the signed-in account control, never chat text.
+      const menu=page.locator('button.user-menu-btn:visible').first();
+      const planNames=['free','plus','pro','premium','business','max','team','enterprise'];
+      // The badge can arrive a few seconds after the avatar and chat input.
+      const end=Date.now()+7000;
+      while(Date.now()<end){
+        const plan=await menu.evaluate((button,names)=>{
+          const labels=Array.from(button.querySelectorAll('span,div,small'))
+            .filter(node=>!node.childElementCount && node.getClientRects().length)
+            .map(node=>node.innerText.trim().toLowerCase());
+          const matches=names.filter(name=>labels.includes(name));
+          return matches.length===1 && labels.length>1 ? matches[0] : null;
+        },planNames,{timeout:1000}).catch(()=>null);
+        if(plan) return plan;
+        await page.waitForTimeout(300);
+      }
+      return 'unknown';
+    });
+    console.log('session_ready '+plan);
+  } else if(task.probe===true) {
     await browser(ready);
     console.log('session_ready');
   } else {

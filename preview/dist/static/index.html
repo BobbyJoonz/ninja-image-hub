@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="/static/styles/features.css" />
     <link rel="stylesheet" href="/static/styles/command.css" />
     <link rel="stylesheet" href="/static/styles/craft.css" />
-    <link rel="stylesheet" href="/static/styles/darkroom.css?v=qwen-direct3" />
+    <link rel="stylesheet" href="/static/styles/darkroom.css?v=qwen-profile4" />
   </head>
   <body class="booting">
     <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -648,10 +648,11 @@
               </svg>
               <div>
                 <strong>Qwen</strong>
-                <p>Open chat.qwen.ai in the private server browser. Sign in there, then disconnect. The profile stays on the VPS.</p>
+                <p id="qwenSummary">Open chat.qwen.ai in the private server browser. Sign in there, then disconnect.</p>
+                <button type="button" class="text-button" id="qwenCheck" data-qwen-action="check" hidden>Check session</button>
                 <p role="status" data-qwen-status></p>
               </div>
-              <button class="btn primary" type="button" data-qwen-login>Sign in to Qwen on VPS →</button>
+              <button class="btn primary" type="button" id="qwenOpen" data-qwen-login>Sign in to Qwen on VPS →</button>
               <details class="qwen-methods">
                 <summary>Other ways to open Qwen</summary>
                 <p><a href="https://chat.qwen.ai/" target="_blank" rel="noopener noreferrer" data-qwen-local>Open Chat on this device ↗</a> · Local only. This does not connect the VPS.</p>
@@ -664,9 +665,7 @@
             <div class="notice info">
               <span>ⓘ</span
               ><span
-                >Every account uses its own local session directory. Browser
-                login is manual, password-free in our database. Online worker ≠
-                verified ChatGPT login.</span
+                >Qwen uses the VPS browser and Web providers. Only ChatGPT accounts can take automatic queue jobs.</span
               >
             </div>
             <div class="section-head">
@@ -1534,6 +1533,6 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
       </p></noscript
     >
     <script type="module" src="/static/app.js"></script>
-    <script type="module" src="/static/modules/providers.js?v=qwen-direct3"></script>
+    <script type="module" src="/static/modules/providers.js?v=qwen-profile4"></script>
   </body>
 </html>
