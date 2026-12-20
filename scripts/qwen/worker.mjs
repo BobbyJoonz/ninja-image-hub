@@ -4,7 +4,12 @@ import {createHash} from 'node:crypto';
 import {open, mkdir, rename, readFile, stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {generateImage,ready} from './browser.mjs';
+// Preserve the existing Qwen entry point and receipt layout for installed clients.
+export async function adapter(provider) {
+  if(provider==='qwen') return import('./browser.mjs');
+  if(provider==='gemini') return import('../gemini/browser.mjs');
+  throw new Error('unsupported_provider');
+}
 
 const hash = data => createHash('sha256').update(data).digest('hex');
 async function durable(name, bytes) {
@@ -56,7 +61,9 @@ export async function execute(home,task,make) {
 }
 async function main() {
   const home=process.env.STATE_DIRECTORY;
-  if (!process.getuid() || home!=='/var/lib/nih-desk-qwen') throw new Error('bad_user');
+  const provider=process.argv[2]??'qwen';
+  const {generateImage,ready}=await adapter(provider);
+  if (!process.getuid() || home!=='/var/lib/nih-desk-'+provider) throw new Error('bad_user');
   process.umask(0o077);
   const input=[];
   for await (const chunk of process.stdin) input.push(chunk);

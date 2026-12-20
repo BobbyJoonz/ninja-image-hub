@@ -1,4 +1,4 @@
-"""VPS operator CLI for one explicitly selected Qwen web task. No public socket."""
+"""VPS operator CLI for one explicitly selected Qwen or Gemini web task. No public socket."""
 import argparse
 import base64
 import hashlib
@@ -15,10 +15,16 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = Path("/var/lib/ninja-image-hub/data")
 
 
-def read_task(db, tid):
+def provider_name(provider):
+    if provider not in ("qwen", "gemini"):
+        raise ValueError("unsupported_provider")
+    return provider
+
+
+def read_task(db, tid, provider="qwen"):
     row = db.execute(
         "SELECT id, prompt, aspect_ratio, reference, status FROM provider_handoffs "
-        "WHERE provider='qwen' AND id=?", (tid,)
+        "WHERE provider=? AND id=?", (provider_name(provider), tid)
     ).fetchone()
     if not row or row["status"] != "waiting":
         raise ValueError("not_waiting")
@@ -27,22 +33,22 @@ def read_task(db, tid):
     return dict(row)
 
 
-def selected(tid):
+def selected(tid, provider="qwen"):
     import sqlite3
     db = sqlite3.connect((DATA / "hub.db").as_uri() + "?mode=ro", uri=True, timeout=15)
     try:
         db.row_factory = sqlite3.Row
-        return read_task(db, tid)
+        return read_task(db, tid, provider)
     finally:
         db.close()
 
 
-def worker_cmd():
-    args = unit("qwen", "unused")
+def worker_cmd(provider="qwen"):
+    args = unit(provider_name(provider), "unused")
     return args[:args.index("/usr/bin/python3")] + [
-        "/usr/bin/flock", "-n", "/var/lib/nih-desk-qwen/.desktop.lock",
+        "/usr/bin/flock", "-n", f"/var/lib/nih-desk-{provider}/.desktop.lock",
         "/usr/bin/xvfb-run", "-a", "-s", "-screen 0 1280x900x24 -nolisten tcp",
-        "/usr/local/bin/node", str(ROOT / "scripts/qwen/worker.mjs"),
+        "/usr/local/bin/node", str(ROOT / "scripts/qwen/worker.mjs"), provider,
     ]
 
 
@@ -56,15 +62,16 @@ def verified(reply):
     return bits
 
 
-def run(tid):
+def run(tid, provider="qwen"):
+    provider_name(provider)
     if os.getuid() != 0:
         raise RuntimeError("operator_only")
     reader = ["runuser", "-u", "ninja-image", "--", str(ROOT / ".venv/bin/python"),
               "-B", "-m"]
     request = b'{"probe":true}' if not tid else sp.check_output(
-        reader + ["scripts.qwen_gateway", "--read", tid], cwd=ROOT, timeout=25
+        reader + ["scripts.qwen_gateway", "--provider", provider, "--read", tid], cwd=ROOT, timeout=25
     )
-    result = sp.run(worker_cmd(), input=request, stdout=sp.PIPE, timeout=480)
+    result = sp.run(worker_cmd(provider), input=request, stdout=sp.PIPE, timeout=480)
     reply = result.stdout.strip()
     if result.returncode or not tid:
         allowed = {b"login_required", b"session_unverified", b"challenge", b"rate_limited",
@@ -77,7 +84,7 @@ def run(tid):
         raise SystemExit(1)
     bits = verified(reply)
     receipt = json.loads(sp.check_output(
-        reader + ["scripts.desk_inbox", "qwen", tid], input=bits, cwd=ROOT, timeout=90
+        reader + ["scripts.desk_inbox", provider, tid], input=bits, cwd=ROOT, timeout=90
     ))
     if (receipt["id"] != tid or receipt["status"] != "review"
             or receipt["sha256"] != hashlib.sha256(bits).hexdigest()):
@@ -87,6 +94,7 @@ def run(tid):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--provider", choices=("qwen", "gemini"), default="qwen")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--probe", action="store_true")
     mode.add_argument("--read", type=uuid.UUID, help=argparse.SUPPRESS)
@@ -95,9 +103,9 @@ def main():
     if args.read:
         if not os.getuid():
             raise SystemExit("use the hub service identity")
-        print(json.dumps(selected(str(args.read))))
+        print(json.dumps(selected(str(args.read), args.provider)))
     else:
-        run(str(args.task) if args.task else None)
+        run(str(args.task) if args.task else None, args.provider)
 
 
 if __name__ == "__main__":
