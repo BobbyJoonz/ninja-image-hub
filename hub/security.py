@@ -1,4 +1,6 @@
+import hashlib
 import hmac
+import re
 import math
 import secrets
 import threading
@@ -25,6 +27,44 @@ def secret_bytes(value) -> bytes:
     secret comparisons go through this helper and compare bytes.
     """
     return str(value).encode("utf-8", "surrogatepass")
+
+
+_SCRYPT_PREFIX = "nih-scrypt-v1:"
+
+
+def _derive(password, salt):
+    return hashlib.scrypt(secret_bytes(password), salt=salt, n=65536, r=8, p=2,
+                          maxmem=96 * 1024**2, dklen=32)
+
+
+def admin_verifier(password):
+    """For provisioning only. Never log the input or the stored value."""
+    if not password:
+        raise ValueError("Empty password")
+    salt = secrets.token_bytes(16)
+    return _SCRYPT_PREFIX + salt.hex() + ":" + _derive(password, salt).hex()
+
+
+def _verifier_parts(value):
+    if not re.fullmatch(_SCRYPT_PREFIX + r"[0-9a-f]{32}:[0-9a-f]{64}", value):
+        raise ValueError("Invalid admin verifier")
+    _, salt, digest = value.split(":")
+    return bytes.fromhex(salt), bytes.fromhex(digest)
+
+
+def panel_session_key(ctx):
+    """Rotating the verifier invalidates old panel cookies without touching the app key."""
+    if not ctx.ADMIN_PASSWORD.startswith(_SCRYPT_PREFIX):
+        return ctx.SESSION_SECRET
+    _verifier_parts(ctx.ADMIN_PASSWORD)
+    return hmac.digest(secret_bytes(ctx.SESSION_SECRET), secret_bytes(ctx.ADMIN_PASSWORD), "sha256").hex()
+
+
+def admin_matches(password, stored):
+    if not stored.startswith(_SCRYPT_PREFIX):
+        return hmac.compare_digest(secret_bytes(password), secret_bytes(stored))
+    salt, expected = _verifier_parts(stored)
+    return hmac.compare_digest(_derive(password, salt), expected)
 
 
 def _client_ip(request) -> str:
@@ -96,9 +136,7 @@ def login(ctx, body: LoginBody, request: Request):
                 f"Too many attempts; retry after {retry_after} seconds.",
                 headers={"Retry-After": str(retry_after)},
             )
-        if not hmac.compare_digest(
-            secret_bytes(body.password), secret_bytes(ctx.ADMIN_PASSWORD)
-        ):
+        if not admin_matches(body.password, ctx.ADMIN_PASSWORD):
             ctx.login_failures[ip] = recent + [now]
             _prune_login_failures(ctx.login_failures, now)
             raise HTTPException(401, "Incorrect password.")

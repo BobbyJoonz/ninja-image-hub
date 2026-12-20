@@ -235,7 +235,7 @@ def create_app():
     )
     app.add_middleware(
         SessionMiddleware,
-        secret_key=ctx.SESSION_SECRET,
+        secret_key=security.panel_session_key(ctx),
         session_cookie="ninja_session",
         same_site="strict",
         https_only=os.getenv("COOKIE_SECURE", "false").lower() == "true",
