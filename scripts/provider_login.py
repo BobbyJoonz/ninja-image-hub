@@ -46,27 +46,39 @@ def panel():
     raise RuntimeError("Private panel unavailable")
 
 
-def run(provider, probe=False):
+def desktop_command(folder, provider, task):
+    cmd = unit(provider, folder+"/scripts/provider_desktop.py")
+    if task and provider == "qwen":
+        # Only the selected, validated task crosses the local pipe on the VPS.
+        # Neither the prompt nor file content enters shell history or argv.
+        tid = str(uuid.UUID(task))
+        read = ["runuser", "-u", "ninja-image", "--", folder+"/.venv/bin/python", "-B",
+                "-m", "scripts.qwen_gateway", "--provider", "qwen", "--read", tid]
+        return ("cd " + shlex.quote(folder) + " && (" + shlex.join(read) + " && cat) | "
+                + shlex.join(cmd + ["guide", tid]))
+    return shlex.join(cmd + (["collect"] if task else []))
+
+
+def run(provider, probe=False, login_only=False):
     if provider not in ("gemini","qwen"):
         raise ValueError("Unsupported provider")
     folder = base()
     origin = panel()
-    tasks = intake(folder,provider)
+    tasks = [] if login_only or probe else intake(folder,provider)
     task = None
     if tasks and not probe:
         print("Enter = sign in only. Or select one waiting task to import its download.")
         for i, t in enumerate(tasks,1):
-            print(i, t["id"][:8], t["language"], t["aspect_ratio"], ascii(t["prompt"][:40]))
+            print(i, t["id"][:8], t["language"], t["aspect_ratio"], "part", t.get("image_index", 1),
+                  "with reference" if t.get("has_reference") else "", ascii(t["prompt"][:40]))
         n = input("Task number or Enter: ").strip()
         if n:
             if not n.isdecimal() or not 1 <= int(n) <= len(tasks):
                 raise ValueError("Task number")
             task = tasks[int(n)-1]["id"]
     print("Starting the private server browser. Only one desktop can run at a time.",flush=True)
-    cmd = unit(provider,folder+"/scripts/provider_desktop.py")
-    if task:
-        cmd.append("collect")
-    desk = sp.Popen(SSH+[HOST,shlex.join(cmd)],stdin=sp.PIPE,stdout=sp.PIPE)
+    command = desktop_command(folder, provider, task)
+    desk = sp.Popen(SSH+[HOST,command],stdin=sp.PIPE,stdout=sp.PIPE)
     stop = threading.Event()
     closing = b"exit\n"
     try:
@@ -88,6 +100,8 @@ def run(provider, probe=False):
             raise RuntimeError("Could not open browser")
         print("Check the provider address. Sign in there. Never type passwords into this window.")
         print("If Chrome is not focused, click its window first. Clipboard sharing is off.")
+        if task and provider == "qwen":
+            print("Open the local guide tab. Check both model labels in Qwen before sending.")
         if task:
             print("Use the provider's Download button for one original. Wait for the Hub receipt.")
         print("When finished return here and press ENTER to disconnect. Limit: 20 minutes.")
@@ -135,7 +149,7 @@ def run(provider, probe=False):
 
 if __name__ == "__main__":
     try:
-        run(sys.argv[1], sys.argv[2:] == ["--probe"])
+        run(sys.argv[1], sys.argv[2:] == ["--probe"], sys.argv[2:] == ["--login-only"])
     except Exception as exc:
         print("Desktop unavailable:",type(exc).__name__,". Close other Hub desktops and check SSH.")
         sys.exit(1)

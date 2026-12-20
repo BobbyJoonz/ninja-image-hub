@@ -26,7 +26,7 @@ def finished(inbox):
     return path
 
 
-def run(provider, collect=False):
+def run(provider, collect=False, guide_id=None):
     import fcntl
     if provider not in SITES or os.getuid() == 0:
         raise RuntimeError("Run as a dedicated desktop user.")
@@ -80,10 +80,16 @@ def run(provider, collect=False):
             raise RuntimeError("Unexpected TCP display")
         for path, rights in ((tmp,"x"),(uds,"rw"),(tmp/"ticket","r")):
             sp.run(["setfacl","-m","u:ninja-image:"+rights,str(path)],check=True)
+        tabs = [SITES[provider]]
+        if guide_id:
+            if provider != "qwen" or not collect:
+                raise ValueError("Unexpected guide")
+            from qwen_guide import prepare
+            tabs.append(prepare(tmp, sys.stdin.buffer, guide_id).as_uri())
         browser = start(["google-chrome", "--user-data-dir="+str(profile), "--no-first-run",
                          "--no-default-browser-check", "--disable-dev-shm-usage",
                          "--window-position=0,0", "--window-size=1200,780", "--lang=en-US",
-                         SITES[provider]])
+                         *tabs])
         for _ in range(80):
             if any(p.poll() is not None for p in children):
                 raise RuntimeError("Desktop component failed")
@@ -131,4 +137,7 @@ def run(provider, collect=False):
 
 
 if __name__ == "__main__":
-    run(sys.argv[1], sys.argv[2:] == ["collect"])
+    if len(sys.argv) == 4 and sys.argv[2] == "guide":
+        run(sys.argv[1], True, sys.argv[3])
+    else:
+        run(sys.argv[1], sys.argv[2:] == ["collect"])
