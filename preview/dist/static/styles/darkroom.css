@@ -4964,12 +4964,18 @@ html[dir="rtl"] .onboarding-step .step-copy * {
 .qwen-mark { color: #c4b6ff; width: 40px; height: 40px; }
 .qwen-access strong { font: 700 18px/1.3 var(--font-ui); color: var(--txt); }
 .qwen-access p, .qwen-methods { color: var(--sub); font-size: 13px; line-height: 1.55; margin: 4px 0 0; }
-.qwen-methods { grid-column: 2 / -1; }
+.qwen-methods { grid-column: 2; }
 .qwen-methods summary { cursor: pointer; color: var(--accent2); }
 .qwen-methods a { color: var(--txt); text-decoration: underline; }
+.qwen-access [data-qwen-studio] { grid-column: 3; }
+.qwen-access [data-qwen-status] a, #webStudio [data-qwen-status] a { color: inherit; text-decoration: underline; }
+.qwen-methods .btn { margin-top: 10px; }
+#webTasks .qwen-guide { line-height: 1.6; color: var(--sub); max-width: 64ch; }
+#webTasks .qwen-return { display: block; overflow-wrap: anywhere; color: var(--accent2); }
+#webTasks input[type=file] { max-width: 100%; }
 [data-qwen-status]:empty { display: none; }
 .qwen-access [data-qwen-status] { color: var(--accent2); }
 @media (max-width: 700px) {
   .qwen-access { grid-template-columns: auto 1fr; gap: 12px; padding: 16px; }
-  .qwen-access .btn, .qwen-methods { grid-column: 1 / -1; }
+  .qwen-access .btn, .qwen-access [data-qwen-studio], .qwen-methods { grid-column: 1 / -1; }
 }

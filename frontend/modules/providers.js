@@ -34,7 +34,10 @@ async function run(action) {
     notice.textContent = result || "";
   } catch (error) {
     notice.textContent = error.message || "Refresh before trying again.";
-  } finally { busy = false; }
+  } finally {
+    busy = false;
+    if (resumeId && studio.open) loadStudio();
+  }
 }
 
 function button(label, fn) {
@@ -61,7 +64,30 @@ function card(t, sites) {
     block.append(button("Copy brief", async () => {
       await navigator.clipboard.writeText(brief);
       return "Copied. Attach the reference on the provider site if applicable.";
-    }), link("Open " + t.provider, sites[t.provider]));
+    }));
+    if (t.provider === "qwen") {
+      const open = element("button", "Open Qwen ↗");
+      open.type = "button";
+      open.className = "btn primary";
+      open.onclick = openLocalQwen;
+      const guide = element("p", "Paste the brief in Qwen, attach any reference and save the original. Return here to import it. This link opens only this task and requires Hub sign-in.");
+      guide.className = "qwen-guide";
+      const resume = element("a", "Return to this task · " + t.id.slice(0, 8));
+      resume.href = location.origin + "/#qwen-return=" + t.id;
+      resume.className = "qwen-return";
+      block.append(open, guide, resume, button("Copy return link", async () => {
+        try {
+          await navigator.clipboard.writeText(resume.href);
+          return "Task link copied. No sign-in data included.";
+        } catch {
+          resume.textContent = resume.href;
+          resume.focus();
+          return "Copy the task link above manually.";
+        }
+      }));
+    } else {
+      block.append(link("Open " + t.provider, sites[t.provider]));
+    }
     const input = element("input", "");
     input.type = "file";
     input.accept = "image/png,image/jpeg,image/webp";
@@ -107,14 +133,21 @@ function card(t, sites) {
   return block;
 }
 
-async function refresh(focus) {
+async function refresh(focus, returning = false) {
   const data = await api(base);
+  if (el("app").hidden) return;
   const items = data.tasks.map(t => {
     const node = card(t, data.sites);
-    node.open = t.id === focus;
+    node.open = t.id === focus && (!returning || t.provider === "qwen");
     return node;
   });
   el("webTasks").replaceChildren(...items);
+  if (returning) {
+    const active = items.find(node => node.open);
+    if (!active) throw Error("Qwen task unavailable. Check the task list or the link.");
+    active.querySelector("summary").focus();
+    active.scrollIntoView({ block: "center" });
+  }
   const m = await api("/api/queue-performance");
   el("webMetrics").textContent = "ChatGPT · " + m.completed.samples +
     " timed completions · p95 queue " + (m.completed.queue_p95_s ?? "—") +
@@ -146,9 +179,71 @@ el("webForm").onsubmit = (e) => {
   });
 };
 el("webRefresh").onclick = () => run(refresh);
-el("webStudio").ontoggle = () => {
-  if (el("webStudio").open) run(refresh);
-};
+const studio = el("webStudio");
+let resumeId;
+function loadStudio() {
+  if (!studio.open || busy) return;
+  run(async () => {
+    const id = resumeId;
+    resumeId = undefined;
+    await refresh(id, Boolean(id));
+  });
+}
+studio.ontoggle = loadStudio;
+
+function showQwen(id) {
+  if (studio.closest("[data-page]")?.hidden) {
+    document.addEventListener("ninja:view", event => {
+      if (event.detail.view === "studio") showQwen(id);
+    }, { once: true });
+    document.querySelector('[data-view="studio"]').click();
+    return;
+  }
+  const provider = el("webProvider");
+  if (!el("webPrompt").value && !el("webReference").files.length && provider.value !== "qwen") {
+    provider.value = "qwen";
+    pending = null;
+    syncCount();
+  }
+  resumeId = id;
+  if (studio.open) loadStudio();
+  else studio.open = true;
+  studio.scrollIntoView({ block: "start" });
+}
+function onReturn() {
+  if (el("app").hidden || !location.hash.startsWith("#qwen-return=")) return;
+  const match = /^#qwen-return=([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(location.hash);
+  history.replaceState(history.state, "", location.pathname + location.search);
+  if (match) showQwen(match[1]);
+}
+document.addEventListener("ninja:session-ready", onReturn);
+window.addEventListener("hashchange", onReturn);
+onReturn();
+document.addEventListener("ninja:session-lost", () => {
+  resumeId = undefined;
+  studio.open = false;
+  el("webTasks").replaceChildren();
+  el("webForm").reset();
+  pending = null;
+  syncCount();
+  notice.textContent = "";
+});
+document.querySelector("[data-qwen-studio]").onclick = () => showQwen();
+
+function openLocalQwen() {
+  const url = "https://qwen.ai/";
+  try {
+    window.open(url, "_blank", "popup,noopener,noreferrer,width=1024,height=800");
+  } catch {
+    // A browser policy may block popups. Keep a regular link available.
+  }
+  for (const label of document.querySelectorAll("[data-qwen-status]")) {
+    const fallback = link("Open in a tab", url);
+    fallback.className = "";
+    label.replaceChildren("Sign in at qwen.ai, then return here. No popup? ", fallback);
+  }
+}
+for (const button of document.querySelectorAll("[data-qwen-local]")) button.onclick = openLocalQwen;
 
 // Keep the single-use desktop capability out of query strings and persistent storage.
 const qwenButtons = document.querySelectorAll("[data-qwen-login]");

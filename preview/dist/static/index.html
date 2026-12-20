@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="/static/styles/features.css" />
     <link rel="stylesheet" href="/static/styles/command.css" />
     <link rel="stylesheet" href="/static/styles/craft.css" />
-    <link rel="stylesheet" href="/static/styles/darkroom.css?v=qwen-login1" />
+    <link rel="stylesheet" href="/static/styles/darkroom.css?v=qwen-local2" />
   </head>
   <body class="booting">
     <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -648,15 +648,17 @@
               </svg>
               <div>
                 <strong>Qwen</strong>
-                <p>Sign in on the VPS or check the saved account. Enter credentials only on the provider’s site.</p>
+                <p>Sign in at qwen.ai in your own browser. Your session stays on this device.</p>
                 <p role="status" data-qwen-status></p>
               </div>
-              <button class="btn primary" type="button" data-qwen-login>Sign in to Qwen ↗</button>
+              <button class="btn primary" type="button" data-qwen-local>Open Qwen on this device ↗</button>
               <details class="qwen-methods">
-                <summary>Other ways to sign in</summary>
+                <summary>Sign in on the server instead</summary>
+                <button class="btn" type="button" data-qwen-login>Sign in to Qwen on VPS ↗</button>
                 <p>On your PC, run <code>Qwen-Login.cmd</code> to open the same VPS profile.</p>
-                <p><a href="https://qwen.ai/" target="_blank" rel="noopener noreferrer">Open Qwen on this device ↗</a> · This session stays on this device.</p>
               </details>
+              <button class="btn" type="button" data-qwen-studio>Continue to Qwen tasks →</button>
+
             </section>
             <div id="accountsAlerts" class="alert-rail" aria-live="polite" aria-label="Account alerts"></div>
             <div class="notice info">
@@ -876,7 +878,8 @@
                 </form>
                 <details id="webStudio">
                   <summary>Web providers · Gemini, Qwen &amp; more</summary>
-                  <p class="fine-print">Manual submission. For Gemini use Gemini-VPS.cmd. For Qwen, sign in here and use Qwen-VPS.cmd to select a prepared task.</p>
+                  <p class="fine-print">Manual submission. For Gemini use Gemini-VPS.cmd. For Qwen, sign in on this device, prepare a task below and import the result here. Qwen-VPS.cmd uses a separate server profile.</p>
+                  <button class="btn primary" type="button" data-qwen-local>Open Qwen on this device ↗</button>
                   <button class="btn" type="button" data-qwen-login>Sign in to Qwen on VPS ↗</button>
                   <p class="fine-print" role="status" data-qwen-status></p>
                   <p id="webMetrics" class="fine-print"></p>
@@ -1531,6 +1534,6 @@ GET /v1/jobs/&lt;job UUID&gt;</pre>
       </p></noscript
     >
     <script type="module" src="/static/app.js"></script>
-    <script type="module" src="/static/modules/providers.js?v=qwen-login1"></script>
+    <script type="module" src="/static/modules/providers.js?v=qwen-local2"></script>
   </body>
 </html>
