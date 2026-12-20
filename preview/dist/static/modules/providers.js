@@ -49,9 +49,10 @@ function card(t, sites) {
   const path = base + "/" + t.id;
   const block = element("details", "");
   block.append(element("summary", [t.provider, t.language.toUpperCase(), t.aspect_ratio,
-    t.status, t.id.slice(0, 8)].join(" · ")));
+    t.status, t.n > 1 ? "#" + t.batch_id.slice(0, 8) + " · " + t.image_index + "/" + t.n : t.id.slice(0, 8)].join(" · ")));
   const brief = "Create one " + t.aspect_ratio + " image. Language for any lettering: " +
-    (t.language === "fa" ? "Persian" : "English") + ".\n" + t.prompt;
+    (t.language === "fa" ? "Persian" : "English") + ".\n" + t.prompt +
+    (t.n > 1 ? "\nVariation " + t.image_index + ". Return one image only." : "");
   const text = element("p", brief);
   text.dir = "auto";
   block.append(text);
@@ -121,20 +122,27 @@ async function refresh(focus) {
 }
 
 let pending;
+const count = el("webCount");
+function syncCount() {
+  count.disabled = !["gemini", "qwen"].includes(el("webProvider").value);
+  if (count.disabled) count.value = "1";
+}
+el("webProvider").addEventListener("change", syncCount);
+syncCount();
 el("webForm").addEventListener("input", () => { pending = null; });
 el("webForm").onsubmit = (e) => {
   e.preventDefault();
   run(async () => {
     const file = el("webReference").files[0];
     const request = pending ||= {
-      provider: el("webProvider").value, language: el("webLanguage").value,
+      n: count.disabled ? 1 : Number(count.value), provider: el("webProvider").value, language: el("webLanguage").value,
       prompt: el("webPrompt").value.trim(), aspect_ratio: el("webRatio").value,
       idempotency_key: crypto.randomUUID(),
     };
     if (file && !request.upload_id) request.upload_id = await upload(file);
     const task = await post(base, request);
     await refresh(task.id);
-    return "Handoff ready. No prompt has been submitted to the site.";
+    return task.n + " image request(s) ready. No prompt sent yet. Review each result separately.";
   });
 };
 el("webRefresh").onclick = () => run(refresh);

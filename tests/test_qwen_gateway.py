@@ -10,7 +10,7 @@ from scripts.qwen_gateway import read_task, verified, worker_cmd
 @pytest.mark.parametrize("provider,status,ratio,ref", [
     ("gemini", "waiting", "1:1", None),
     ("qwen", "review", "1:1", None),
-    ("qwen", "waiting", "16:9", None),
+    ("qwen", "waiting", "16:7", None),
     ("qwen", "waiting", "1:1", "reference"),
     ("qwen", "waiting", "1:1", None),
 ])
@@ -59,7 +59,7 @@ def test_operator_requires_explicit_selection(monkeypatch):
         with pytest.raises(ValueError):
             op.select_task(tasks, bad)
     with pytest.raises(ValueError):
-        op.select_task([dict(tasks[0], aspect_ratio="4:5")], "1")
+        op.select_task([dict(tasks[0], aspect_ratio="4:0")], "1")
     monkeypatch.setattr(op, "base", lambda: "/test")
     monkeypatch.setattr(op, "intake", lambda *_: tasks)
     called = []

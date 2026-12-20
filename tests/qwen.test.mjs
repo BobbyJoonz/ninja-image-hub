@@ -34,7 +34,7 @@ test('concurrency: only one click can cross the durable boundary',async()=>{
   assert.equal(attempts,1);
 });
 test('reference or wrong ratio never downgraded',async()=>{
-  for (const change of [{reference:'ref'},{aspect_ratio:'4:5'},{id:'../file'}])
+  for (const change of [{reference:'ref'},{aspect_ratio:'4:0'},{id:'../file'}])
     await assert.rejects(execute(await fresh(),{...task,...change},null),/unsupported_task/);
 });
 test('VPS Chrome isolated image UI', {skip:!process.env.NIH_QWEN_FIXTURE}, async t=>{

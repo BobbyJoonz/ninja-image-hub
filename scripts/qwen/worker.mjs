@@ -1,4 +1,5 @@
 // Private one-shot worker. No REST/MCP listener, browser debugging port or session export.
+import {optionsFor} from '../web_image.mjs';
 import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
 import {open, mkdir, rename, readFile, stat} from 'node:fs/promises';
@@ -24,12 +25,15 @@ async function syncDir(dir) {
 }
 export async function execute(home,task,make) {
   if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(task.id)
-      || typeof task.prompt!=='string' || !task.prompt.trim() || task.prompt.length>8000
-      || task.aspect_ratio!=='1:1' || task.reference!==null) throw new Error('unsupported_task');
+      || typeof task.prompt!=='string' || !task.prompt.trim() || task.prompt.length>8000) throw new Error('unsupported_task');
+  const opts=optionsFor(task);
   const dir=join(home,'gateway');
   await mkdir(dir,{recursive:true,mode:0o700});
   const base=join(dir,task.id);
-  const fingerprint=hash(JSON.stringify([task.id,task.prompt,task.aspect_ratio]));
+  const values=[task.id,task.prompt,task.aspect_ratio];
+  // Retain legacy fingerprints for existing unreferenced one-image tasks.
+  if(task.reference || task.position) values.push(task.reference,task.position,task.language);
+  const fingerprint=hash(JSON.stringify(values));
   const marker=await readFile(base+'.claim','utf8').catch(e=>{
     if(e.code!=='ENOENT') throw e;
     return null;
@@ -47,8 +51,9 @@ export async function execute(home,task,make) {
       await durable(base+'.claim',fingerprint);
       await syncDir(dir);
       claimed=true;
-    });
+    },opts);
     if(!claimed || !original.length || original.length>20*1024**2) throw new Error('invalid_output');
+    if(hash(original)===task.reference) throw Error('reference_echo');
     await durable(base+'.part',original);
     await durable(base+'.sha',hash(original));
     await rename(base+'.part',base+'.original');
@@ -88,14 +93,14 @@ async function main() {
     await browser(ready);
     console.log('session_ready');
   } else {
-    const bytes=await execute(home,task,(prompt,commit)=>browser(page=>generateImage(page,prompt,commit)));
+    const bytes=await execute(home,task,(prompt,commit,opts)=>browser(page=>generateImage(page,prompt,commit,240000,opts)));
     console.log('image '+hash(bytes)+' '+bytes.toString('base64'));
   }
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href)
   main().catch(e=>{
     const codes=['login_required','session_unverified','challenge','rate_limited','origin_changed',
-      'input_missing','not_fresh','existing_draft','unknown','unsupported_task','conflict'];
+      'input_missing','not_fresh','existing_draft','unknown','unsupported_task','conflict','reference_failed'];
     console.log(codes.includes(e.message)?e.message:'worker_error');
     process.exitCode=1;
   });

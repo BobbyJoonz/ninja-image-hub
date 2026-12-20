@@ -21,7 +21,7 @@ def test_gemini_desktop_isolated():
     ("gemini", "waiting", "1:1", None),
     ("qwen", "waiting", "1:1", None),
     ("gemini", "review", "1:1", None),
-    ("gemini", "waiting", "4:5", None),
+    ("gemini", "waiting", "4:0", None),
     ("gemini", "waiting", "1:1", "reference"),
 ])
 def test_gemini_tasks(owner, status, ratio, reference):

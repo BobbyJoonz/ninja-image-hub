@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess as sp
 import sys
@@ -21,16 +22,34 @@ def provider_name(provider):
     return provider
 
 
-def read_task(db, tid, provider="qwen"):
+RATIOS = {"1:1", "4:5", "5:4", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"}
+
+
+def read_task(db, tid, provider="qwen", data=DATA):
     row = db.execute(
         "SELECT id, prompt, aspect_ratio, reference, status FROM provider_handoffs "
         "WHERE provider=? AND id=?", (provider_name(provider), tid)
     ).fetchone()
     if not row or row["status"] != "waiting":
         raise ValueError("not_waiting")
-    if row["aspect_ratio"] != "1:1" or row["reference"] is not None:
+    if row["aspect_ratio"] not in RATIOS:
         raise ValueError("unsupported_task")
-    return dict(row)
+    result = dict(row)
+    if row["reference"] is not None:
+        from hub.uploads import probe_image
+        sha = row["reference"]
+        if not re.fullmatch("[0-9a-f]{64}", sha):
+            raise ValueError("invalid_reference")
+        path = data / "provider-deliveries" / sha
+        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+            raise ValueError("missing_reference")
+        with path.open("rb") as source:
+            bits = source.read(20 * 1024**2 + 1)
+        if len(bits) > 20 * 1024**2 or hashlib.sha256(bits).hexdigest() != sha:
+            raise ValueError("invalid_reference")
+        info = probe_image(bits)
+        result["attachment"] = dict(mime=info["mime"], payload=base64.b64encode(bits).decode())
+    return result
 
 
 def selected(tid, provider="qwen"):
@@ -38,7 +57,16 @@ def selected(tid, provider="qwen"):
     db = sqlite3.connect((DATA / "hub.db").as_uri() + "?mode=ro", uri=True, timeout=15)
     try:
         db.row_factory = sqlite3.Row
-        return read_task(db, tid, provider)
+        item = read_task(db, tid, provider, DATA)
+        part = db.execute(
+            "SELECT h.language,p.position FROM provider_handoffs h "
+            "LEFT JOIN provider_parts p ON h.id=p.task_id WHERE h.id=? AND h.status='waiting'",
+            (tid,)
+        ).fetchone()
+        if not part:
+            raise ValueError("task_changed")
+        item.update(language=part["language"], position=part["position"])
+        return item
     finally:
         db.close()
 
@@ -76,7 +104,7 @@ def run(tid, provider="qwen"):
     if result.returncode or not tid:
         allowed = {b"login_required", b"session_unverified", b"challenge", b"rate_limited",
                    b"origin_changed", b"input_missing", b"not_fresh", b"existing_draft",
-                   b"unknown", b"unsupported_task", b"conflict", b"worker_error"}
+                   b"unknown", b"unsupported_task", b"conflict", b"reference_failed", b"worker_error"}
         if not result.returncode and not tid and reply == b"session_ready":
             print("session_ready")
             return
@@ -98,7 +126,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--probe", action="store_true")
     mode.add_argument("--read", type=uuid.UUID, help=argparse.SUPPRESS)
-    mode.add_argument("--task", type=uuid.UUID, help="One authorized square text-to-image job")
+    mode.add_argument("--task", type=uuid.UUID, help="One authorized image job")
     args = parser.parse_args()
     if args.read:
         if not os.getuid():

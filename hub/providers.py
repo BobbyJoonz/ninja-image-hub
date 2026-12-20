@@ -30,7 +30,8 @@ class Task(BaseModel):
     provider: Literal["gemini", "qwen", "bing", "leonardo", "chatgpt"]
     language: Literal["fa", "en"]
     prompt: str = Field(min_length=3, max_length=4000)
-    aspect_ratio: Literal["1:1", "4:5", "16:9", "9:16"] = "1:1"
+    aspect_ratio: Literal["1:1", "4:5", "5:4", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"] = "1:1"
+    n: int = Field(default=1, ge=1, le=10, strict=True)
     idempotency_key: str = Field(pattern=r"^[a-zA-Z0-9._:-]{8,128}$")
     upload_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
 
@@ -48,6 +49,13 @@ class Review(BaseModel):
 
 def schema(ctx):
     ctx.handoff_guard = threading.Lock()
+    # Additive table so existing one-image rows and replay keys stay valid.
+    ctx.handoff_parts = Table(
+        "provider_parts", ctx.meta,
+        Column("task_id", String(36), primary_key=True),
+        Column("batch_id", String(36), nullable=False, index=True),
+        Column("position", Integer, nullable=False),
+    )
     ctx.handoffs = Table(
         "provider_handoffs", ctx.meta,
         Column("id", String(36), primary_key=True),
@@ -178,8 +186,24 @@ def register(app, ctx):
             raise HTTPException(404, "Unknown provider task.")
         return dict(row)
 
-    def public(row):
-        return {k: v for k, v in row.items() if k not in ("fingerprint", "key_hash")}
+    parts = ctx.handoff_parts
+
+    def metadata(conn, ids):
+        groups = {}
+        selected = select(parts.c.batch_id).where(parts.c.task_id.in_(ids))
+        for tid, group, _ in conn.execute(
+            select(parts).where(parts.c.batch_id.in_(selected)).order_by(parts.c.position)
+        ):
+            groups.setdefault(group, []).append(tid)
+        return {tid: dict(batch_id=group, image_index=i, n=len(members), task_ids=members)
+                for group, members in groups.items() for i, tid in enumerate(members, 1)}
+
+    def public(row, batches=None):
+        if batches is None:
+            with ctx.engine.connect() as conn:
+                batches = metadata(conn, [row["id"]])
+        data = {k: v for k, v in row.items() if k not in ("fingerprint", "key_hash")}
+        return {**data, **batches.get(row["id"], {"n": 1, "image_index": 1, "task_ids": [row["id"]]})}
 
     def transition(row, **values):
         try:
@@ -200,32 +224,39 @@ def register(app, ctx):
     def recent():
         with ctx.engine.connect() as c:
             rows = c.execute(select(t).where(t.c.status != "retired").order_by(t.c.status.in_(["waiting", "review"]).desc(),
-                                                t.c.created.desc()).limit(100)).mappings()
-            return dict(sites=SITES, mode="manual", quota=None, tasks=[public(r) for r in rows])
+                                                t.c.created.desc()).limit(100)).mappings().all()
+            batches = metadata(c, [r["id"] for r in rows])
+            return dict(sites=SITES, mode="manual", quota=None, tasks=[public(r, batches) for r in rows])
 
     @app.post("/v1/provider-tasks", dependencies=agent, status_code=202)
     @app.post("/api/provider-tasks", dependencies=change, status_code=202)
     def create(body: Task):
         key = hashlib.sha256(body.idempotency_key.encode()).hexdigest()
-        fp = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+        if body.n > 1 and body.provider not in {"gemini", "qwen"}:
+            raise HTTPException(422, "Multiple images require Gemini or Qwen.")
+        fp = hashlib.sha256(body.model_dump_json(exclude={"n"} if body.n == 1 else set()).encode()).hexdigest()
         with ctx.handoff_guard:
             with ctx.engine.connect() as c:
                 row = c.execute(select(t).where(t.c.key_hash == key)).mappings().first()
                 if row:
                     if row["fingerprint"] != fp:
                         raise HTTPException(409, "Key used with different parameters.")
-                    return public(row)
-                if c.scalar(select(func.count()).select_from(t).where(t.c.status.in_(["waiting", "review"]))) >= 80:
+                    return public(row, metadata(c, [row["id"]]))
+                if body.n + c.scalar(select(func.count()).select_from(t).where(t.c.status.in_(["waiting", "review"]))) > 80:
                     raise HTTPException(429, "Review pending handoffs first.")
-            values = body.model_dump(exclude={"idempotency_key", "upload_id"})
+            values = body.model_dump(exclude={"idempotency_key", "upload_id", "n"})
             if body.upload_id:
                 sha, size, _, _ = preserve(ctx, body.upload_id)
                 values.update(reference=sha, reference_size=size)
-            tid = str(uuid.uuid4())
+            ids = [str(uuid.uuid4()) for _ in range(body.n)]
             with ctx.engine.begin() as c:
-                c.execute(t.insert().values(**values, id=tid, key_hash=key, fingerprint=fp,
-                                             status="waiting", created=ctx.now(), updated=ctx.now()))
-            return public(get(tid))
+                for index, tid in enumerate(ids, 1):
+                    subkey = key if index == 1 else hashlib.sha256(f"part/{key}/{index}".encode()).hexdigest()
+                    c.execute(t.insert().values(**values, id=tid, key_hash=subkey, fingerprint=fp,
+                                                 status="waiting", created=ctx.now(), updated=ctx.now()))
+                    if body.n > 1:
+                        c.execute(parts.insert().values(task_id=tid, batch_id=ids[0], position=index))
+            return public(get(ids[0]))
 
     @app.get("/v1/provider-tasks/{tid}", dependencies=agent)
     @app.get("/api/provider-tasks/{tid}", dependencies=admin)

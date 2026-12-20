@@ -1,6 +1,7 @@
 // Gemini DOM and blob extraction adapted from StaticB1/browser-llm-api,
 // browser_llm/providers/gemini.py @ 7923314bfadd8fac8aea751cf538af33eaa2a548.
 // Copyright (c) 2026 Statotech Systems (in partnership with Ebenworks). MIT, see LICENSE.txt.
+import {attach,assertReference,brief} from '../web_image.mjs';
 import {setTimeout as wait} from 'node:timers/promises';
 
 const origin='https://gemini.google.com';
@@ -64,17 +65,19 @@ async function matchTurn(page,prompt) {
   check(normalize(text)===normalize(prompt),'wrong_turn');
   check(await response.locator(generated).count()===1,'ambiguous_image');
 }
-export async function generateImage(page,prompt,commit,timeout=240000) {
+export async function generateImage(page,prompt,commit,timeout=240000,opts=null) {
   await ready(page);
   await fresh(page);
   const box=page.locator(editor);
   check(!normalize(await box.innerText()),'existing_draft');
-  const request='Generate exactly one square (1:1) image. '+prompt;
+  await attach(page,'gemini',opts?.file,fresh);
+  const request=opts?brief(prompt,opts):'Generate exactly one square (1:1) image. '+prompt;
   await box.fill(request);
   const send=page.locator('button[aria-label="Send message"]:visible');
   await send.waitFor({timeout:5000});
   await fresh(page);
   check(normalize(await box.innerText())===normalize(request),'input_changed');
+  await assertReference(page,'gemini',opts?.file);
   await commit();
   await send.click({timeout:5000});
   const end=Date.now()+timeout;

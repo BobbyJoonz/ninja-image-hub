@@ -17,8 +17,10 @@ from hub import providers, uploads
 
 def pending(db, provider):
     return [dict(row) for row in db.execute(
-        "SELECT id, language, aspect_ratio, prompt FROM provider_handoffs "
-        "WHERE provider=? AND status='waiting' ORDER BY created LIMIT 80", (provider,))]
+        "SELECT h.id,h.language,h.aspect_ratio,h.prompt,(h.reference IS NOT NULL) AS has_reference,"
+        "p.batch_id,coalesce(p.position,1) AS image_index FROM provider_handoffs h "
+        "LEFT JOIN provider_parts p ON h.id=p.task_id "
+        "WHERE h.provider=? AND h.status='waiting' ORDER BY h.created,p.position LIMIT 80", (provider,))]
 
 
 def accept(db, data, provider, task, bits):

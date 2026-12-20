@@ -1,7 +1,9 @@
 // Adapted from yuga-hashimoto/qwen-chat-gateway @ bb47eedfe97cb4590077c9ed02df00d592e782b2.
 // src/browser/{challengeDetector,selectors,qwenGateway,downloadManager}.ts. MIT, see LICENSE.txt.
+import {attach,assertReference,brief} from '../web_image.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 
+const normalize=s=>s.replace(/\s+/gu,' ').trim();
 const input = 'textarea.message-input-textarea:visible';
 const turn = '.qwen-chat-message-assistant';
 const mode = '.mode-select-current-mode:visible';
@@ -76,18 +78,21 @@ async function downloadLatestFile(page, response) {
   check(size && !await file.failure(),'download_failed');
   return Buffer.concat(parts);
 }
-export async function generateImage(page,prompt,commit,timeout=240000) {
+export async function generateImage(page,prompt,commit,timeout=240000,opts=null) {
   await ready(page);
   const old = page.locator(turn+', .qwen-chat-message-user');
   check(await old.count()===0,'not_fresh');
   await switchToCreativeMode(page);
   const box=page.locator(input);
   check(await box.inputValue()==='','existing_draft');
+  await attach(page,'qwen',opts?.file,detectChallenge);
+  if(opts)prompt=brief(prompt,opts);
   await box.fill(prompt);
   const send=page.locator('button.send-button:visible:not(.disabled)');
   await send.waitFor({timeout:5000});
   await detectChallenge(page);
   check(!await old.count() && await box.inputValue()===prompt,'not_fresh');
+  await assertReference(page,'qwen',opts?.file);
   await commit(); // must survive a browser/host crash BEFORE a possible submission
   await send.click({timeout:5000});
   const end=Date.now()+timeout;
@@ -98,7 +103,7 @@ export async function generateImage(page,prompt,commit,timeout=240000) {
     check(await response.count()<=1 && await users.count()<=1,'ambiguous_response');
     if (await response.locator('img.qwen-image:visible').count()) {
       const match=users.locator('.user-message-content');
-      check(await match.count()===1 && (await match.innerText()).trim()===prompt.trim(),'wrong_turn');
+      check(await match.count()===1 && normalize(await match.innerText())===normalize(prompt),'wrong_turn');
       return downloadLatestFile(page,response);
     }
     await sleep(1000);
