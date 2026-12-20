@@ -1,0 +1,107 @@
+"""VPS operator CLI for one explicitly selected Qwen web task. No public socket."""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import uuid
+
+from scripts.provider_login import unit
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = Path("/var/lib/ninja-image-hub/data")
+
+
+def read_task(db, tid):
+    row = db.execute(
+        "SELECT id, prompt, aspect_ratio, reference, status FROM provider_handoffs "
+        "WHERE provider='qwen' AND id=?", (tid,)
+    ).fetchone()
+    if not row or row["status"] != "waiting":
+        raise ValueError("not_waiting")
+    if row["aspect_ratio"] != "1:1" or row["reference"] is not None:
+        raise ValueError("unsupported_task")
+    return dict(row)
+
+
+def selected(tid):
+    import sqlite3
+    db = sqlite3.connect((DATA / "hub.db").as_uri() + "?mode=ro", uri=True, timeout=15)
+    try:
+        db.row_factory = sqlite3.Row
+        return read_task(db, tid)
+    finally:
+        db.close()
+
+
+def worker_cmd():
+    args = unit("qwen", "unused")
+    return args[:args.index("/usr/bin/python3")] + [
+        "/usr/bin/flock", "-n", "/var/lib/nih-desk-qwen/.desktop.lock",
+        "/usr/bin/xvfb-run", "-a", "-s", "-screen 0 1280x900x24 -nolisten tcp",
+        "/usr/local/bin/node", str(ROOT / "scripts/qwen/worker.mjs"),
+    ]
+
+
+def verified(reply):
+    prefix, sha, payload = reply.strip().split(b" ", 2)
+    if prefix != b"image" or len(payload) > 28 * 1024**2:
+        raise ValueError("invalid_reply")
+    bits = base64.b64decode(payload, validate=True)
+    if not 0 < len(bits) <= 20 * 1024**2 or hashlib.sha256(bits).hexdigest().encode() != sha:
+        raise ValueError("invalid_image")
+    return bits
+
+
+def run(tid):
+    if os.getuid() != 0:
+        raise RuntimeError("operator_only")
+    reader = ["runuser", "-u", "ninja-image", "--", str(ROOT / ".venv/bin/python"),
+              "-B", "-m"]
+    request = b'{"probe":true}' if not tid else sp.check_output(
+        reader + ["scripts.qwen_gateway", "--read", tid], cwd=ROOT, timeout=25
+    )
+    result = sp.run(worker_cmd(), input=request, stdout=sp.PIPE, timeout=480)
+    reply = result.stdout.strip()
+    if result.returncode or not tid:
+        allowed = {b"login_required", b"session_unverified", b"challenge", b"rate_limited",
+                   b"origin_changed", b"input_missing", b"not_fresh", b"existing_draft",
+                   b"unknown", b"unsupported_task", b"conflict", b"worker_error"}
+        if not result.returncode and not tid and reply == b"session_ready":
+            print("session_ready")
+            return
+        print(reply.decode() if reply in allowed else "busy_or_unknown")
+        raise SystemExit(1)
+    bits = verified(reply)
+    receipt = json.loads(sp.check_output(
+        reader + ["scripts.desk_inbox", "qwen", tid], input=bits, cwd=ROOT, timeout=90
+    ))
+    if (receipt["id"] != tid or receipt["status"] != "review"
+            or receipt["sha256"] != hashlib.sha256(bits).hexdigest()):
+        raise RuntimeError("receipt_mismatch")
+    print(json.dumps(receipt))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--probe", action="store_true")
+    mode.add_argument("--read", type=uuid.UUID, help=argparse.SUPPRESS)
+    mode.add_argument("--task", type=uuid.UUID, help="One authorized square text-to-image job")
+    args = parser.parse_args()
+    if args.read:
+        if not os.getuid():
+            raise SystemExit("use the hub service identity")
+        print(json.dumps(selected(str(args.read))))
+    else:
+        run(str(args.task) if args.task else None)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, sp.SubprocessError):
+        sys.exit("No receipt. Check the same task before any further action.")
